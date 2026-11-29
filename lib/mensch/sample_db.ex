@@ -40,6 +40,8 @@ defmodule Mensch.SampleDb do
 
   alias Mensch.SampleDb.GeneratedXxxChordMatrix20261129134539924943
 
+  alias Mensch.SampleDb.GeneratedChordMatrixChordMatrix20261129135156948ChordMatrix20261129135156948974
+
   @default_frame_mbeats 50
   @legacy_created_at ~U[2026-01-01 00:00:00Z]
 
@@ -72,8 +74,11 @@ defmodule Mensch.SampleDb do
     GeneratedChordMatrixChordMatrix20261129133218903ChordMatrix20261129133218903918.sample(
       @default_frame_mbeats
     ),
-    GeneratedChordMatrixChordMatrix20261129134539924ChordMatrix20261129134539924934.sample(@default_frame_mbeats),
+    GeneratedChordMatrixChordMatrix20261129134539924ChordMatrix20261129134539924934.sample(
+      @default_frame_mbeats
+    ),
     GeneratedXxxChordMatrix20261129134539924943.sample(@default_frame_mbeats),
+    GeneratedChordMatrixChordMatrix20261129135156948ChordMatrix20261129135156948974.sample(@default_frame_mbeats),
   ]
 
   @doc "Returns sample total length in mbeats, honoring optional `:total_length_bars` or `:total_length_mbeats`."

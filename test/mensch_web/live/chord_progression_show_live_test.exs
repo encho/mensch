@@ -70,9 +70,11 @@ defmodule MenschWeb.ChordProgressionShowLiveTest do
       }
     })
 
-    assert_redirect(view, ~p"/chord-progressions/selected_subset")
+    {redirected_to, _flash} = assert_redirect(view)
+    assert String.starts_with?(redirected_to, "/chord-progressions/")
+    saved_id = String.replace_prefix(redirected_to, "/chord-progressions/", "")
 
-    assert {:ok, saved} = ChordProgressions.fetch_progression("selected_subset")
+    assert {:ok, saved} = ChordProgressions.fetch_progression(saved_id)
     roots = Enum.map(saved.progression.chords, &ChordSpec.root/1)
 
     assert roots == [:e, :c]

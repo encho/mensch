@@ -63,7 +63,11 @@ defmodule MenschWeb.ProgressionLiveTest do
 
     assert render(view) =~ "Progression saved"
 
-    assert {:ok, saved} = ChordProgressions.fetch_progression("blueprint_name_variation")
+    [saved] =
+      ChordProgressions.list_progressions()
+      |> Enum.filter(&(&1.name == "Blueprint Name (variation)"))
+
+    assert {:ok, saved} = ChordProgressions.fetch_progression(saved.id)
 
     roots = Enum.map(saved.progression.chords, &ChordSpec.root/1)
     assert roots == [:c, :g]

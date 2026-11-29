@@ -16,6 +16,8 @@ defmodule Mensch.ChordProgressions do
           progression: ChordProgression.t()
         }
 
+  @current_version 2
+
   @spec list_progressions() :: [map()]
   def list_progressions do
     storage_dir()
@@ -85,11 +87,11 @@ defmodule Mensch.ChordProgressions do
           storage_dir()
           |> ensure_storage_dir!()
 
-          id = unique_id_for_name(cleaned_name)
+          id = unique_id()
           now = now_iso8601()
 
           record = %{
-            version: 1,
+            version: @current_version,
             id: id,
             inserted_at: now,
             updated_at: now,
@@ -135,19 +137,35 @@ defmodule Mensch.ChordProgressions do
   def merge_progressions(_name, _description, _source_ids), do: {:error, :invalid_params}
 
   defp normalize_loaded_record(id, %{} = record) do
-    with progression_value when not is_nil(progression_value) <- Map.get(record, :progression),
+    with {:ok, version} <- fetch_required_field(record, :version),
+         {:ok, stored_id} <- fetch_required_field(record, :id),
+         true <- is_binary(stored_id),
+         true <- stored_id == id,
+         {:ok, inserted_at} <- fetch_required_field(record, :inserted_at),
+         true <- is_binary(inserted_at),
+         {:ok, updated_at} <- fetch_required_field(record, :updated_at),
+         true <- is_binary(updated_at),
+         {:ok, progression_value} <- fetch_required_field(record, :progression),
          {:ok, progression} <- normalize_progression(progression_value) do
       {:ok,
        %{
-         version: Map.get(record, :version, 1),
-         id: Map.get(record, :id, id),
-         inserted_at: Map.get(record, :inserted_at, now_iso8601()),
-         updated_at: Map.get(record, :updated_at, now_iso8601()),
+         version: version,
+         id: stored_id,
+         inserted_at: inserted_at,
+         updated_at: updated_at,
          progression: progression
        }}
     else
-      nil -> {:error, :missing_progression}
+      false -> {:error, :invalid_progression_format}
       {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp fetch_required_field(record, key) when is_map(record) and is_atom(key) do
+    if Map.has_key?(record, key) do
+      {:ok, Map.fetch!(record, key)}
+    else
+      {:error, {:missing_required_field, key}}
     end
   end
 
@@ -157,28 +175,12 @@ defmodule Mensch.ChordProgressions do
   defp normalize_progression(%{} = progression_map), do: ChordProgression.new(progression_map)
   defp normalize_progression(_), do: {:error, :invalid_progression}
 
-  defp unique_id_for_name(name) do
-    base = slugify(name)
+  defp unique_id do
+    timestamp =
+      DateTime.utc_now() |> DateTime.truncate(:second) |> Calendar.strftime("%Y_%m_%d_%H_%M_%S")
 
-    Enum.reduce_while(0..9999, nil, fn idx, _acc ->
-      candidate = if idx == 0, do: base, else: "#{base}_#{idx + 1}"
-
-      if File.exists?(progression_path(candidate)) do
-        {:cont, nil}
-      else
-        {:halt, candidate}
-      end
-    end)
-  end
-
-  defp slugify(name) do
-    slug =
-      name
-      |> String.downcase()
-      |> String.replace(~r/[^a-z0-9]+/u, "_")
-      |> String.trim("_")
-
-    if slug == "", do: "chord_progression", else: slug
+    suffix = System.unique_integer([:positive, :monotonic])
+    "chord_progression_#{timestamp}_#{suffix}"
   end
 
   defp write_term_file(path, term) do

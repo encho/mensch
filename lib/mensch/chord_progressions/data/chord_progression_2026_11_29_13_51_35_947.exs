@@ -1,9 +1,9 @@
 %{
-  id: "adfs",
-  version: 1,
+  id: "chord_progression_2026_11_29_13_51_35_947",
+  version: 2,
   progression: %Mensch.Harmony.ChordProgression{
-    name: "adfs",
-    description: "adsf",
+    name: "Progression 2026-11-29 14:51:17 (step 2)",
+    description: "Created from empty source at 2026-11-29 14:51:17, after step 2.",
     chords: [
       %Mensch.Harmony.ChordSpec{
         harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
@@ -147,6 +147,6 @@
       }
     ]
   },
-  inserted_at: "2026-10-31T15:11:52Z",
-  updated_at: "2026-10-31T15:11:52Z"
+  updated_at: "2026-11-29T13:51:35Z",
+  inserted_at: "2026-11-29T13:51:35Z"
 }
