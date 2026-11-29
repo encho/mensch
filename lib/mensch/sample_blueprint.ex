@@ -10,6 +10,7 @@ defmodule Mensch.SampleBlueprint do
   alias Mensch.Harmony.ChordSpec
   alias Mensch.Harmony.ChordSpec.Parameters
   alias Mensch.SampleDefinition
+  alias Mensch.SampleDb
   alias Mensch.SampleBlueprints.Registry
   alias Mensch.SampleEntry
   alias Mensch.SampleContext
@@ -87,19 +88,12 @@ defmodule Mensch.SampleBlueprint do
 
   @spec export_to_sample_db(map(), keyword()) :: {:ok, map()} | {:error, String.t()}
   def export_to_sample_db(opts, export_opts \\ []) when is_map(opts) and is_list(export_opts) do
-    register? = Keyword.get(export_opts, :register, true)
-    module_suffix = Keyword.get(export_opts, :module_suffix)
-    preserve_frame_mbeats = Keyword.get(export_opts, :preserve_frame_mbeats, false)
+    _ = export_opts
 
     with {:ok, normalized} <- normalize_build_opts(opts),
          {:ok, sample} <- build_from_normalized(normalized),
-         {:ok, module_name, file_name} <- module_and_file_name(sample, module_suffix),
-         :ok <-
-           write_export_module(module_name, file_name, sample,
-             preserve_frame_mbeats: preserve_frame_mbeats
-           ),
-         :ok <- maybe_register_module(module_name, register?) do
-      {:ok, %{sample: sample, module: module_name, file: file_name, registered: register?}}
+         {:ok, persisted} <- SampleDb.save_sample_definition(sample) do
+      {:ok, %{sample: persisted.sample, id: persisted.id, file: persisted.file}}
     end
   end
 
@@ -110,17 +104,10 @@ defmodule Mensch.SampleBlueprint do
         export_opts \\ []
       )
       when is_list(export_opts) do
-    register? = Keyword.get(export_opts, :register, true)
-    module_suffix = Keyword.get(export_opts, :module_suffix)
-    preserve_frame_mbeats = Keyword.get(export_opts, :preserve_frame_mbeats, false)
+    _ = export_opts
 
-    with {:ok, module_name, file_name} <- module_and_file_name(sample, module_suffix),
-         :ok <-
-           write_export_module(module_name, file_name, sample,
-             preserve_frame_mbeats: preserve_frame_mbeats
-           ),
-         :ok <- maybe_register_module(module_name, register?) do
-      {:ok, %{sample: sample, module: module_name, file: file_name, registered: register?}}
+    with {:ok, persisted} <- SampleDb.save_sample_definition(sample) do
+      {:ok, %{sample: persisted.sample, id: persisted.id, file: persisted.file}}
     end
   end
 
@@ -523,30 +510,13 @@ defmodule Mensch.SampleBlueprint do
   defp normalize_chord(_), do: {:error, :invalid_chord}
 
   defp generated_id(name) do
-    base = slugify(name)
-    suffix = :erlang.unique_integer([:positive, :monotonic])
-    "#{base}-#{suffix}"
-  end
+    _ = name
 
-  defp module_and_file_name(sample, nil) do
-    id = Map.fetch!(sample, :id)
-    suffix = id |> slugify() |> Macro.camelize()
-    module_name = "Mensch.SampleDb.Generated#{suffix}"
-    file_name = "lib/mensch/sample_db/generated_#{slugify(id)}.ex"
-    {:ok, module_name, file_name}
-  end
+    timestamp =
+      DateTime.utc_now() |> DateTime.truncate(:second) |> Calendar.strftime("%Y_%m_%d_%H_%M_%S")
 
-  defp module_and_file_name(sample, module_suffix) when is_binary(module_suffix) do
-    trimmed = String.trim(module_suffix)
-
-    if trimmed == "" do
-      module_and_file_name(sample, nil)
-    else
-      module_piece = Macro.camelize(slugify(trimmed))
-      module_name = "Mensch.SampleDb.Generated#{module_piece}"
-      file_name = "lib/mensch/sample_db/generated_#{slugify(trimmed)}.ex"
-      {:ok, module_name, file_name}
-    end
+    suffix = System.unique_integer([:positive, :monotonic])
+    "sample_#{timestamp}_#{suffix}"
   end
 
   defp write_export_module(module_name, file_name, %SampleDefinition{} = sample, opts \\ []) do
@@ -659,79 +629,6 @@ defmodule Mensch.SampleBlueprint do
     case Code.ensure_loaded(module) do
       {:module, loaded} -> {:ok, loaded}
       {:error, reason} -> {:error, "could not load #{inspect(module)}: #{inspect(reason)}"}
-    end
-  end
-
-  defp maybe_register_module(_module_name, false), do: :ok
-
-  defp maybe_register_module(module_name, true) do
-    sample_db_path = "lib/mensch/sample_db.ex"
-    content = File.read!(sample_db_path)
-    module_alias = module_name |> String.split(".") |> List.last()
-    alias_line = "  alias #{module_name}\n"
-    sample_line = "    #{module_alias}.sample(@default_frame_mbeats),\n"
-
-    content =
-      if String.contains?(content, alias_line) do
-        content
-      else
-        String.replace(
-          content,
-          "\n  @default_frame_mbeats",
-          "\n#{alias_line}\n  @default_frame_mbeats"
-        )
-      end
-
-    content =
-      if String.contains?(content, sample_line) do
-        content
-      else
-        Regex.replace(
-          ~r/@samples \[\n(.*?)\n  \]/ms,
-          content,
-          fn _, body ->
-            normalized_body = ensure_samples_body_trailing_comma(body)
-            "@samples [\n#{normalized_body}\n#{sample_line}  ]"
-          end,
-          global: false
-        )
-      end
-
-    File.write!(sample_db_path, content)
-    :ok
-  end
-
-  defp ensure_samples_body_trailing_comma(body) when is_binary(body) do
-    lines = String.split(body, "\n")
-
-    last_content_index =
-      lines
-      |> Enum.with_index()
-      |> Enum.reduce(nil, fn {line, idx}, acc ->
-        if String.trim(line) == "", do: acc, else: idx
-      end)
-
-    case last_content_index do
-      nil ->
-        body
-
-      idx ->
-        List.update_at(lines, idx, fn line ->
-          trimmed = String.trim_trailing(line)
-          if String.ends_with?(trimmed, ","), do: trimmed, else: trimmed <> ","
-        end)
-        |> Enum.join("\n")
-    end
-  end
-
-  defp slugify(value) when is_binary(value) do
-    value
-    |> String.downcase()
-    |> String.replace(~r/[^a-z0-9]+/u, "_")
-    |> String.trim("_")
-    |> case do
-      "" -> "sample"
-      slug -> slug
     end
   end
 end

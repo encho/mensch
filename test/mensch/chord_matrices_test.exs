@@ -6,10 +6,12 @@ defmodule Mensch.ChordMatricesTest do
   alias Mensch.Machines.Strum
   alias Mensch.Machines.StrumParams
   alias Mensch.SampleBlueprint
+  alias Mensch.SampleDb
   alias Mensch.TimelineContext
 
   setup do
     original_dir = Application.get_env(:mensch, :chord_matrices_dir)
+    original_samples_dir = Application.get_env(:mensch, :samples_dir)
 
     temp_dir =
       Path.join(
@@ -17,8 +19,16 @@ defmodule Mensch.ChordMatricesTest do
         "mensch_chord_matrices_test_#{System.unique_integer([:positive])}"
       )
 
+    temp_samples_dir =
+      Path.join(
+        System.tmp_dir!(),
+        "mensch_samples_test_#{System.unique_integer([:positive])}"
+      )
+
     Application.put_env(:mensch, :chord_matrices_dir, temp_dir)
+    Application.put_env(:mensch, :samples_dir, temp_samples_dir)
     File.mkdir_p!(temp_dir)
+    File.mkdir_p!(temp_samples_dir)
 
     on_exit(fn ->
       if original_dir do
@@ -27,7 +37,14 @@ defmodule Mensch.ChordMatricesTest do
         Application.delete_env(:mensch, :chord_matrices_dir)
       end
 
+      if original_samples_dir do
+        Application.put_env(:mensch, :samples_dir, original_samples_dir)
+      else
+        Application.delete_env(:mensch, :samples_dir)
+      end
+
       File.rm_rf(temp_dir)
+      File.rm_rf(temp_samples_dir)
     end)
 
     :ok
@@ -244,8 +261,6 @@ defmodule Mensch.ChordMatricesTest do
                %{}
              )
 
-    module_suffix = "test_matrix_export_#{System.unique_integer([:positive])}"
-
     assert {:ok, result} =
              ChordMatrices.export_matrix_to_sample_db(
                matrix_record.id,
@@ -254,18 +269,16 @@ defmodule Mensch.ChordMatricesTest do
                  pad_sound_mbeats: 3000,
                  slice_silence_mbeats: 500
                },
-               register: false,
-               module_suffix: module_suffix
+               register: false
              )
 
-    on_exit(fn -> File.rm(result.file) end)
+    assert File.exists?(result.file)
 
-    module = Module.concat(String.split(result.module, "."))
-    Code.require_file(result.file)
+    sample = result.sample
 
-    sample = apply(module, :sample, [50])
+    assert {:ok, stored_record} = SampleDb.fetch_sample(sample.id)
+    assert stored_record.sample.id == sample.id
 
-    assert result.registered == false
     assert sample.sample_context.frame_mbeats == 25
     assert sample.total_length_mbeats == 10_500
     assert length(sample.sample_entries) == 2
@@ -307,8 +320,6 @@ defmodule Mensch.ChordMatricesTest do
                %{}
              )
 
-    module_suffix = "test_matrix_export_chord_spec_#{System.unique_integer([:positive])}"
-
     assert {:ok, result} =
              ChordMatrices.export_matrix_to_sample_db(
                matrix_record.id,
@@ -317,16 +328,12 @@ defmodule Mensch.ChordMatricesTest do
                  pad_sound_mbeats: 4000,
                  slice_silence_mbeats: 0
                },
-               register: false,
-               module_suffix: module_suffix
+               register: false
              )
 
-    on_exit(fn -> File.rm(result.file) end)
+    assert File.exists?(result.file)
 
-    module = Module.concat(String.split(result.module, "."))
-    Code.require_file(result.file)
-
-    sample = apply(module, :sample, [50])
+    sample = result.sample
     [entry] = sample.sample_entries
 
     assert entry.chord_spec.voicing.inversion_resolution_mode == :anchor_then_wander

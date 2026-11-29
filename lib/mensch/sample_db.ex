@@ -1,85 +1,26 @@
 defmodule Mensch.SampleDb do
   @moduledoc """
-  Pseudo-database of built-in sample definitions.
+  File-backed sample definition storage.
 
-  This module stores sample context, timeline defaults, and sample entry
-  collections as in-memory Elixir data structures for local development
-  and UI selection.
+  Samples are persisted as Elixir terms under
+  `lib/mensch/samples/data` by default.
   """
 
   alias Mensch.SampleContext
   alias Mensch.SampleDefinition
   alias Mensch.SampleEntry
   alias Mensch.TimelineContext
-  alias Mensch.SampleDb.Sample10DynamicVoicingBFlatIIiivv
-  alias Mensch.SampleDb.Sample11DynamicVoicingEMajorIIiivv
-  alias Mensch.SampleDb.Sample12RootNote
-  alias Mensch.SampleDb.Sample13Strum
-  alias Mensch.SampleDb.Sample14StrumCMajorSixteenChords
-  alias Mensch.SampleDb.Sample15StrumCMajorIViIiVProgression
-  alias Mensch.SampleDb.Sample16StrumBFlatIiVILandingPad
-  alias Mensch.SampleDb.Sample17DynamicVoicingBFlatIiVILandingPad
-  alias Mensch.SampleDb.Sample18DynamicVoicingTwoBar80Bpm
-  alias Mensch.SampleDb.Sample7DynamicVoicing
-  alias Mensch.SampleDb.Sample8DynamicVoicingOneBar
-  alias Mensch.SampleDb.Sample9DynamicVoicingCMajor
 
-  alias Mensch.SampleDb.GeneratedEncho1ChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825845
+  @type sample_record :: %{
+          version: pos_integer(),
+          id: String.t(),
+          inserted_at: String.t(),
+          updated_at: String.t(),
+          sample: SampleDefinition.t()
+        }
 
-  alias Mensch.SampleDb.GeneratedChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825850
-
-  alias Mensch.SampleDb.GeneratedXxxChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825857
-
-  alias Mensch.SampleDb.GeneratedChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825883
-
-  alias Mensch.SampleDb.GeneratedAaaaaChordMatrix20261129110616825890
-
-  alias Mensch.SampleDb.GeneratedChordMatrixChordMatrix20261129133218903ChordMatrix20261129133218903918
-
-  alias Mensch.SampleDb.GeneratedChordMatrixChordMatrix20261129134539924ChordMatrix20261129134539924934
-
-  alias Mensch.SampleDb.GeneratedXxxChordMatrix20261129134539924943
-
-  alias Mensch.SampleDb.GeneratedChordMatrixChordMatrix20261129135156948ChordMatrix20261129135156948974
-
+  @current_version 1
   @default_frame_mbeats 50
-  @legacy_created_at ~U[2026-01-01 00:00:00Z]
-
-  @samples [
-    Sample7DynamicVoicing.sample(@default_frame_mbeats),
-    Sample9DynamicVoicingCMajor.sample(@default_frame_mbeats),
-    Sample8DynamicVoicingOneBar.sample(@default_frame_mbeats),
-    Sample10DynamicVoicingBFlatIIiivv.sample(@default_frame_mbeats),
-    Sample11DynamicVoicingEMajorIIiivv.sample(@default_frame_mbeats),
-    Sample12RootNote.sample(@default_frame_mbeats),
-    Sample13Strum.sample(@default_frame_mbeats),
-    Sample14StrumCMajorSixteenChords.sample(@default_frame_mbeats),
-    Sample15StrumCMajorIViIiVProgression.sample(@default_frame_mbeats),
-    Sample16StrumBFlatIiVILandingPad.sample(@default_frame_mbeats),
-    Sample17DynamicVoicingBFlatIiVILandingPad.sample(@default_frame_mbeats),
-    Sample18DynamicVoicingTwoBar80Bpm.sample(@default_frame_mbeats),
-    GeneratedEncho1ChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825845.sample(
-      @default_frame_mbeats
-    ),
-    GeneratedChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825850.sample(
-      @default_frame_mbeats
-    ),
-    GeneratedXxxChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825857.sample(
-      @default_frame_mbeats
-    ),
-    GeneratedChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825883.sample(
-      @default_frame_mbeats
-    ),
-    GeneratedAaaaaChordMatrix20261129110616825890.sample(@default_frame_mbeats),
-    GeneratedChordMatrixChordMatrix20261129133218903ChordMatrix20261129133218903918.sample(
-      @default_frame_mbeats
-    ),
-    GeneratedChordMatrixChordMatrix20261129134539924ChordMatrix20261129134539924934.sample(
-      @default_frame_mbeats
-    ),
-    GeneratedXxxChordMatrix20261129134539924943.sample(@default_frame_mbeats),
-    GeneratedChordMatrixChordMatrix20261129135156948ChordMatrix20261129135156948974.sample(@default_frame_mbeats),
-  ]
 
   @doc "Returns sample total length in mbeats, honoring optional `:total_length_bars` or `:total_length_mbeats`."
   @spec sample_total_length_mbeats(SampleDefinition.t()) :: non_neg_integer()
@@ -104,14 +45,186 @@ defmodule Mensch.SampleDb do
 
   def sample_total_length_mbeats(_sample), do: 0
 
-  defp with_normalized_total_length(%SampleDefinition{} = sample) do
-    sample =
-      if is_nil(Map.get(sample, :created_at)) do
-        Map.put(sample, :created_at, @legacy_created_at)
-      else
-        sample
-      end
+  @doc "Persists a sample definition by id, writing to `<id>.exs` in samples storage."
+  @spec save_sample_definition(SampleDefinition.t()) :: {:ok, map()} | {:error, String.t()}
+  def save_sample_definition(%SampleDefinition{} = sample) do
+    with {:ok, normalized_id} <- normalize_non_empty(sample.id, "sample_id") do
+      storage_dir()
+      |> ensure_storage_dir!()
 
+      now = now_iso8601()
+
+      inserted_at =
+        case fetch_sample(normalized_id) do
+          {:ok, existing} -> existing.inserted_at
+          _ -> now
+        end
+
+      sample = with_normalized_total_length(sample)
+
+      record = %{
+        version: @current_version,
+        id: normalized_id,
+        inserted_at: inserted_at,
+        updated_at: now,
+        sample: sample
+      }
+
+      file_path = sample_path(normalized_id)
+
+      with :ok <- write_term_file(file_path, record) do
+        {:ok, %{id: normalized_id, file: file_path, record: record, sample: sample}}
+      else
+        {:error, reason} -> {:error, inspect(reason)}
+      end
+    end
+  end
+
+  @doc "Fetches a persisted sample record by id."
+  @spec fetch_sample(String.t()) :: {:ok, sample_record()} | {:error, term()}
+  def fetch_sample(id) when is_binary(id) do
+    path = sample_path(id)
+
+    if File.exists?(path) do
+      case read_term_file(path) do
+        {:ok, %{} = record} -> normalize_loaded_record(id, record)
+        {:ok, _other} -> {:error, :invalid_sample_format}
+        {:error, reason} -> {:error, reason}
+      end
+    else
+      {:error, :not_found}
+    end
+  end
+
+  def fetch_sample(_id), do: {:error, :invalid_params}
+
+  @doc "Returns all persisted samples for selection in the UI."
+  @spec default_samples() :: [SampleDefinition.t()]
+  def default_samples do
+    storage_dir()
+    |> ensure_storage_dir!()
+
+    storage_dir()
+    |> File.ls!()
+    |> Enum.filter(&String.ends_with?(&1, ".exs"))
+    |> Enum.map(fn filename ->
+      id = Path.rootname(filename)
+
+      case fetch_sample(id) do
+        {:ok, record} -> with_normalized_total_length(record.sample)
+        _ -> nil
+      end
+    end)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.sort_by(
+      fn sample ->
+        case sample.created_at do
+          %DateTime{} = created_at -> DateTime.to_unix(created_at, :microsecond)
+          _ -> 0
+        end
+      end,
+      :desc
+    )
+  end
+
+  @doc "Returns default context used by ad hoc single-chord rendering."
+  @spec default_sample_context() :: SampleContext.t()
+  def default_sample_context do
+    case Enum.at(default_samples(), 0) do
+      %SampleDefinition{sample_context: %SampleContext{} = sample_context} ->
+        sample_context
+
+      _ ->
+        SampleContext.new!(%{
+          bpm: 120,
+          time_signature: {4, 4},
+          frame_mbeats: @default_frame_mbeats
+        })
+    end
+  end
+
+  @doc "Returns entries from the first sample if present, otherwise an empty list."
+  @spec default_sample_entries() :: [SampleEntry.t()]
+  def default_sample_entries do
+    case Enum.at(default_samples(), 0) do
+      %SampleDefinition{sample_entries: sample_entries} when is_list(sample_entries) ->
+        sample_entries
+
+      _ ->
+        []
+    end
+  end
+
+  @doc "Updates a sample title by sample id in persisted storage."
+  @spec rename_sample_title(String.t(), String.t()) :: :ok | {:error, String.t()}
+  def rename_sample_title(sample_id, new_title)
+      when is_binary(sample_id) and is_binary(new_title) do
+    with {:ok, normalized_id} <- normalize_non_empty(sample_id, "sample_id"),
+         {:ok, normalized_title} <- normalize_sample_title(new_title),
+         {:ok, record} <- fetch_sample(normalized_id),
+         {:ok, updated_sample} <- update_sample_name(record.sample, normalized_title),
+         now <- now_iso8601(),
+         updated_record <- %{record | updated_at: now, sample: updated_sample},
+         :ok <- write_term_file(sample_path(normalized_id), updated_record) do
+      :ok
+    else
+      {:error, reason} when is_binary(reason) -> {:error, reason}
+      {:error, reason} -> {:error, inspect(reason)}
+    end
+  rescue
+    error in [File.Error, ArgumentError] -> {:error, Exception.message(error)}
+  end
+
+  def rename_sample_title(_sample_id, _new_title),
+    do: {:error, "sample_id and title must be strings"}
+
+  defp normalize_loaded_record(id, %{} = record) do
+    with {:ok, version} <- fetch_required_field(record, :version),
+         {:ok, stored_id} <- fetch_required_field(record, :id),
+         true <- is_binary(stored_id),
+         true <- stored_id == id,
+         {:ok, inserted_at} <- fetch_required_field(record, :inserted_at),
+         true <- is_binary(inserted_at),
+         {:ok, updated_at} <- fetch_required_field(record, :updated_at),
+         true <- is_binary(updated_at),
+         {:ok, sample_value} <- fetch_required_field(record, :sample),
+         {:ok, sample} <- normalize_sample(sample_value) do
+      {:ok,
+       %{
+         version: version,
+         id: stored_id,
+         inserted_at: inserted_at,
+         updated_at: updated_at,
+         sample: sample
+       }}
+    else
+      false -> {:error, :invalid_sample_format}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp normalize_sample(%SampleDefinition{} = sample_definition),
+    do: sample_definition |> Map.from_struct() |> SampleDefinition.new()
+
+  defp normalize_sample(%{} = sample_map), do: SampleDefinition.new(sample_map)
+  defp normalize_sample(_), do: {:error, :invalid_sample}
+
+  defp fetch_required_field(record, key) when is_map(record) and is_atom(key) do
+    if Map.has_key?(record, key) do
+      {:ok, Map.fetch!(record, key)}
+    else
+      {:error, {:missing_required_field, key}}
+    end
+  end
+
+  defp update_sample_name(%SampleDefinition{} = sample, normalized_title) do
+    sample
+    |> Map.from_struct()
+    |> Map.put(:name, normalized_title)
+    |> SampleDefinition.new()
+  end
+
+  defp with_normalized_total_length(%SampleDefinition{} = sample) do
     %SampleDefinition{sample | total_length_mbeats: sample_total_length_mbeats(sample)}
   end
 
@@ -138,49 +251,6 @@ defmodule Mensch.SampleDb do
     |> Enum.max(fn -> 0 end)
   end
 
-  @doc "Returns default context used by sample-1 and ad hoc single-chord rendering."
-  @spec default_sample_context() :: SampleContext.t()
-  def default_sample_context do
-    default_samples()
-    |> Enum.at(0, %{})
-    |> Map.fetch!(:sample_context)
-  end
-
-  @doc "Returns sample-1 entries."
-  @spec default_sample_entries() :: [SampleEntry.t()]
-  def default_sample_entries do
-    default_samples()
-    |> Enum.at(0, %{})
-    |> Map.fetch!(:sample_entries)
-  end
-
-  @doc "Returns all built-in samples for selection in the UI."
-  @spec default_samples() :: [SampleDefinition.t()]
-  def default_samples do
-    Enum.map(@samples, &with_normalized_total_length/1)
-  end
-
-  @doc "Updates a sample title in its source file by sample id."
-  @spec rename_sample_title(String.t(), String.t()) :: :ok | {:error, String.t()}
-  def rename_sample_title(sample_id, new_title)
-      when is_binary(sample_id) and is_binary(new_title) do
-    with {:ok, normalized_id} <- normalize_non_empty(sample_id, "sample_id"),
-         {:ok, normalized_title} <- normalize_sample_title(new_title),
-         {:ok, sample_file_path} <- sample_file_path_by_id(normalized_id),
-         {:ok, content} <- File.read(sample_file_path),
-         {:ok, updated_content} <- replace_name_for_id(content, normalized_id, normalized_title) do
-      File.write!(sample_file_path, updated_content)
-      :ok
-    else
-      {:error, reason} -> {:error, reason}
-    end
-  rescue
-    error in [File.Error, ArgumentError] -> {:error, Exception.message(error)}
-  end
-
-  def rename_sample_title(_sample_id, _new_title),
-    do: {:error, "sample_id and title must be strings"}
-
   defp normalize_non_empty(value, field_name) when is_binary(value) do
     trimmed = String.trim(value)
 
@@ -201,52 +271,49 @@ defmodule Mensch.SampleDb do
     end
   end
 
-  defp sample_file_path_by_id(sample_id) when is_binary(sample_id) do
-    needle = "id: #{inspect(sample_id)}"
+  defp write_term_file(path, term) do
+    tmp_path = path <> ".tmp"
 
-    matches =
-      "lib/mensch/sample_db/*.ex"
-      |> Path.wildcard()
-      |> Enum.filter(fn file_path ->
-        case File.read(file_path) do
-          {:ok, content} -> String.contains?(content, needle)
-          {:error, _reason} -> false
-        end
-      end)
+    content =
+      inspect(term,
+        pretty: true,
+        limit: :infinity,
+        printable_limit: :infinity,
+        width: 100,
+        charlists: :as_lists
+      )
 
-    case matches do
-      [file_path] -> {:ok, file_path}
-      [] -> {:error, "sample file not found for id #{sample_id}"}
-      _many -> {:error, "multiple sample files matched id #{sample_id}"}
+    with :ok <- File.write(tmp_path, IO.iodata_to_binary(content) <> "\n"),
+         :ok <- File.rename(tmp_path, path) do
+      :ok
     end
   end
 
-  defp replace_name_for_id(content, sample_id, new_title)
-       when is_binary(content) and is_binary(sample_id) and is_binary(new_title) do
-    id_literal = Regex.escape(inspect(sample_id))
-
-    pattern =
-      Regex.compile!(
-        "(id:\\s*#{id_literal}\\s*,.*?name:\\s*)\"(?:[^\"\\\\]|\\\\.)*\"",
-        [:dotall]
-      )
-
-    if Regex.match?(pattern, content) do
-      replacement_name_literal = inspect(new_title)
-
-      updated_content =
-        Regex.replace(
-          pattern,
-          content,
-          fn _match, prefix ->
-            prefix <> replacement_name_literal
-          end,
-          global: false
-        )
-
-      {:ok, updated_content}
-    else
-      {:error, "could not locate name field for sample id #{sample_id}"}
+  defp read_term_file(path) do
+    try do
+      {term, _binding} = Code.eval_file(path)
+      {:ok, term}
+    rescue
+      error -> {:error, {:parse_error, Exception.message(error)}}
     end
+  end
+
+  defp ensure_storage_dir!(dir) do
+    File.mkdir_p!(dir)
+    dir
+  end
+
+  defp sample_path(id), do: Path.join(storage_dir(), id <> ".exs")
+
+  defp storage_dir do
+    Application.get_env(
+      :mensch,
+      :samples_dir,
+      Path.expand("lib/mensch/samples/data", File.cwd!())
+    )
+  end
+
+  defp now_iso8601 do
+    DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
   end
 end
