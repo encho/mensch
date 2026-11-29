@@ -3,7 +3,7 @@ defmodule Mensch.ChordMatrices do
   File-backed chord matrix storage.
 
   Matrices are persisted as Elixir terms under
-  `lib/mensch/chord_matrices/data` by default.
+  `lib/mensch/db/chord_matrices/data` by default.
   """
 
   alias Mensch.Harmony.ChordMatrix
@@ -669,7 +669,7 @@ defmodule Mensch.ChordMatrices do
     Application.get_env(
       :mensch,
       :chord_matrices_dir,
-      Path.expand("lib/mensch/chord_matrices/data", File.cwd!())
+      Path.expand("lib/mensch/db/chord_matrices/data", File.cwd!())
     )
   end
 

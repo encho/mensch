@@ -3,7 +3,7 @@ defmodule Mensch.ChordProgressions do
   File-backed chord progression storage.
 
   Progressions are persisted as Elixir terms under
-  `lib/mensch/chord_progressions/data` by default.
+  `lib/mensch/db/chord_progressions/data` by default.
   """
 
   alias Mensch.Harmony.ChordProgression
@@ -221,7 +221,7 @@ defmodule Mensch.ChordProgressions do
     Application.get_env(
       :mensch,
       :chord_progressions_dir,
-      Path.expand("lib/mensch/chord_progressions/data", File.cwd!())
+      Path.expand("lib/mensch/db/chord_progressions/data", File.cwd!())
     )
   end
 

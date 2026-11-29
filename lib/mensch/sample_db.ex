@@ -3,7 +3,7 @@ defmodule Mensch.SampleDb do
   File-backed sample definition storage.
 
   Samples are persisted as Elixir terms under
-  `lib/mensch/samples/data` by default.
+  `lib/mensch/db/samples/data` by default.
   """
 
   alias Mensch.SampleContext
@@ -309,7 +309,7 @@ defmodule Mensch.SampleDb do
     Application.get_env(
       :mensch,
       :samples_dir,
-      Path.expand("lib/mensch/samples/data", File.cwd!())
+      Path.expand("lib/mensch/db/samples/data", File.cwd!())
     )
   end
 
