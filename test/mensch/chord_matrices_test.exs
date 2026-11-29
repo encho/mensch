@@ -35,6 +35,7 @@ defmodule Mensch.ChordMatricesTest do
 
   test "assign_chord_to_pad persists pad chord snapshot" do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
+    assert matrix_record.name == "Chord Matrix #{matrix_record.id}"
     assert matrix_record.chord_matrix.bpm == 120
     assert matrix_record.chord_matrix.frame_mbeats == 50
     assert matrix_record.chord_matrix.pad_sound_mbeats == 4000
@@ -91,7 +92,7 @@ defmodule Mensch.ChordMatricesTest do
     assert Map.get(cleared_record.chord_matrix.assignments, {1, 1}) == nil
   end
 
-  test "fetch_chord_matrix normalizes v1 files without assignments" do
+  test "fetch_chord_matrix rejects legacy files missing required fields" do
     now = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
 
     legacy_record =
@@ -107,14 +108,8 @@ defmodule Mensch.ChordMatricesTest do
     path = Path.join(Application.fetch_env!(:mensch, :chord_matrices_dir), "legacy.exs")
     assert :ok = File.write(path, legacy_record <> "\n")
 
-    assert {:ok, loaded} = ChordMatrices.fetch_chord_matrix("legacy")
-    assert loaded.chord_matrix.number_rows == 3
-    assert loaded.chord_matrix.number_columns == 4
-    assert loaded.chord_matrix.bpm == 120
-    assert loaded.chord_matrix.frame_mbeats == 50
-    assert loaded.chord_matrix.pad_sound_mbeats == 4000
-    assert loaded.chord_matrix.time_signature == {4, 4}
-    assert loaded.chord_matrix.assignments == %{}
+    assert {:error, {:missing_required_field, :name}} =
+             ChordMatrices.fetch_chord_matrix("legacy")
   end
 
   test "update_bpm persists valid bpm and rejects invalid values" do
@@ -170,6 +165,18 @@ defmodule Mensch.ChordMatricesTest do
 
     assert {:error, :invalid_frame_mbeats} =
              ChordMatrices.update_frame_mbeats(matrix_record.id, 30)
+  end
+
+  test "update_name persists valid values and rejects blank names" do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
+
+    assert {:ok, updated_record} = ChordMatrices.update_name(matrix_record.id, "Intro Matrix")
+    assert updated_record.name == "Intro Matrix"
+
+    assert {:ok, reloaded_record} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert reloaded_record.name == "Intro Matrix"
+
+    assert {:error, :name_required} = ChordMatrices.update_name(matrix_record.id, "   ")
   end
 
   test "update_machine persists blueprint-backed machine settings" do

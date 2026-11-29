@@ -43,6 +43,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
      |> assign(:progressions, ChordProgressions.list_progressions())
      |> assign(:expanded_progression_ids, MapSet.new())
      |> assign(:progression_records, %{})
+     |> assign(:name_form, matrix_name_form(""))
      |> assign(:bpm_form, to_form(%{"bpm" => "120"}, as: :chord_matrix))
      |> assign(:frame_mbeats_form, frame_mbeats_form(50))
      |> assign(:pad_sound_form, pad_sound_form(4000))
@@ -63,6 +64,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
         {:noreply,
          socket
          |> assign(:record, record)
+         |> assign(:name_form, matrix_name_form(record.name))
          |> assign(:bpm_form, bpm_form(record.chord_matrix.bpm))
          |> assign(:frame_mbeats_form, frame_mbeats_form(record.chord_matrix.frame_mbeats))
          |> assign(:pad_sound_form, pad_sound_form(record.chord_matrix.pad_sound_mbeats))
@@ -227,6 +229,33 @@ defmodule MenschWeb.ChordMatrixShowLive do
          |> assign(:show_export_sample_modal, true)
          |> assign(:export_sample_form, export_sample_form(name, pad_sound_value, silence_value))
          |> put_flash(:error, "Export failed: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("update_name", %{"chord_matrix" => %{"name" => value}}, socket) do
+    with {:ok, normalized_name} <- parse_required_string(value),
+         {:ok, record} <- ChordMatrices.update_name(socket.assigns.record.id, normalized_name) do
+      {:noreply,
+       socket
+       |> assign(:record, record)
+       |> assign(:name_form, matrix_name_form(record.name))
+       |> put_flash(:info, "Name updated")}
+    else
+      {:error, "name is required"} ->
+        {:noreply,
+         socket
+         |> assign(:name_form, matrix_name_form(value))
+         |> put_flash(:error, "Name is required")}
+
+      {:error, :name_required} ->
+        {:noreply,
+         socket
+         |> assign(:name_form, matrix_name_form(value))
+         |> put_flash(:error, "Name is required")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to update name: #{inspect(reason)}")}
     end
   end
 
@@ -797,8 +826,13 @@ defmodule MenschWeb.ChordMatrixShowLive do
     <Layouts.app flash={@flash} midi_status={@midi_status} nav_active={:chord_matrix}>
       <section class="mx-auto w-full max-w-7xl space-y-4">
         <.page_heading
-          title={if @record, do: "Chord Matrix #{@record.id}", else: "Chord Matrix"}
-          subtitle={if(@record, do: "Updated #{format_timestamp(@record.updated_at)}", else: "")}
+          title={if @record, do: @record.name, else: "Chord Matrix"}
+          subtitle={
+            if(@record,
+              do: "ID #{@record.id} · Updated #{format_timestamp(@record.updated_at)}",
+              else: ""
+            )
+          }
         />
 
         <div :if={@record} class="grid gap-3 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">
@@ -829,6 +863,28 @@ defmodule MenschWeb.ChordMatrixShowLive do
               </div>
 
               <div class="mt-3 flex flex-wrap items-end gap-4">
+                <.form
+                  for={@name_form}
+                  id="matrix-name-form"
+                  phx-submit="update_name"
+                  class="flex flex-wrap items-end gap-2"
+                >
+                  <.input
+                    field={@name_form[:name]}
+                    type="text"
+                    label="Name"
+                    required
+                  />
+
+                  <button
+                    id="matrix-name-save"
+                    type="submit"
+                    class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                  >
+                    Save Name
+                  </button>
+                </.form>
+
                 <.form
                   for={@bpm_form}
                   id="matrix-bpm-form"
@@ -1843,6 +1899,10 @@ defmodule MenschWeb.ChordMatrixShowLive do
 
   defp bpm_form(value) do
     to_form(%{"bpm" => to_string(value)}, as: :chord_matrix)
+  end
+
+  defp matrix_name_form(value) do
+    to_form(%{"name" => to_string(value)}, as: :chord_matrix)
   end
 
   defp export_sample_form(name, pad_sound_mbeats, slice_silence_mbeats) do

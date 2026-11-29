@@ -113,6 +113,42 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert persisted.chord_matrix.bpm == 138
   end
 
+  test "shows default matrix name and allows updating it", %{conn: conn} do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
+
+    assert render(view) =~ "Chord Matrix #{matrix_record.id}"
+
+    view
+    |> form("#matrix-name-form", %{"chord_matrix" => %{"name" => "Verse Matrix"}})
+    |> render_submit()
+
+    assert render(view) =~ "Name updated"
+    assert render(view) =~ "Verse Matrix"
+    assert render(view) =~ "ID #{matrix_record.id}"
+
+    assert has_element?(view, "input[name='chord_matrix[name]'][value='Verse Matrix']")
+
+    assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert persisted.name == "Verse Matrix"
+  end
+
+  test "rejects blank matrix name updates", %{conn: conn} do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
+
+    view
+    |> form("#matrix-name-form", %{"chord_matrix" => %{"name" => "   "}})
+    |> render_submit()
+
+    assert render(view) =~ "Name is required"
+
+    assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert persisted.name == "Chord Matrix #{matrix_record.id}"
+  end
+
   test "rejects invalid bpm updates", %{conn: conn} do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
 

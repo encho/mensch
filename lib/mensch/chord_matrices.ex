@@ -14,12 +14,13 @@ defmodule Mensch.ChordMatrices do
   @type chord_matrix_record :: %{
           version: pos_integer(),
           id: String.t(),
+          name: String.t(),
           inserted_at: String.t(),
           updated_at: String.t(),
           chord_matrix: ChordMatrix.t()
         }
 
-  @current_version 8
+  @current_version 9
 
   @spec list_chord_matrices() :: [map()]
   def list_chord_matrices do
@@ -36,6 +37,7 @@ defmodule Mensch.ChordMatrices do
         {:ok, record} ->
           %{
             id: record.id,
+            name: record.name,
             number_rows: record.chord_matrix.number_rows,
             number_columns: record.chord_matrix.number_columns,
             updated_at: record.updated_at
@@ -88,6 +90,7 @@ defmodule Mensch.ChordMatrices do
       record = %{
         version: @current_version,
         id: id,
+        name: default_name(id),
         inserted_at: now,
         updated_at: now,
         chord_matrix: chord_matrix
@@ -256,6 +259,25 @@ defmodule Mensch.ChordMatrices do
 
   def update_pad_sound_mbeats(_id, _pad_sound_mbeats), do: {:error, :invalid_params}
 
+  @spec update_name(String.t(), String.t()) :: {:ok, chord_matrix_record()} | {:error, term()}
+  def update_name(id, name) when is_binary(id) do
+    with {:ok, normalized_name} <- parse_required_string(name, "name"),
+         {:ok, record} <- fetch_chord_matrix(id) do
+      updated_record = %{
+        record
+        | version: @current_version,
+          name: normalized_name,
+          updated_at: now_iso8601()
+      }
+
+      with :ok <- write_term_file(chord_matrix_path(id), updated_record) do
+        {:ok, updated_record}
+      end
+    end
+  end
+
+  def update_name(_id, _name), do: {:error, :invalid_params}
+
   @spec export_matrix_to_sample_db(String.t(), map(), keyword()) ::
           {:ok, map()} | {:error, term()}
   def export_matrix_to_sample_db(id, opts, export_opts \\ [])
@@ -342,19 +364,38 @@ defmodule Mensch.ChordMatrices do
       do: {:error, :invalid_params}
 
   defp normalize_loaded_record(id, %{} = record) do
-    with chord_matrix_value when not is_nil(chord_matrix_value) <- Map.get(record, :chord_matrix),
+    with {:ok, version} <- fetch_required_field(record, :version),
+         {:ok, stored_id} <- fetch_required_field(record, :id),
+         true <- is_binary(stored_id),
+         true <- stored_id == id,
+         {:ok, name} <- fetch_required_field(record, :name),
+         {:ok, normalized_name} <- parse_required_string(name, "name"),
+         {:ok, inserted_at} <- fetch_required_field(record, :inserted_at),
+         true <- is_binary(inserted_at),
+         {:ok, updated_at} <- fetch_required_field(record, :updated_at),
+         true <- is_binary(updated_at),
+         {:ok, chord_matrix_value} <- fetch_required_field(record, :chord_matrix),
          {:ok, chord_matrix} <- normalize_chord_matrix(chord_matrix_value) do
       {:ok,
        %{
-         version: Map.get(record, :version, 1),
-         id: Map.get(record, :id, id),
-         inserted_at: Map.get(record, :inserted_at, now_iso8601()),
-         updated_at: Map.get(record, :updated_at, now_iso8601()),
+         version: version,
+         id: stored_id,
+         name: normalized_name,
+         inserted_at: inserted_at,
+         updated_at: updated_at,
          chord_matrix: chord_matrix
        }}
     else
-      nil -> {:error, :missing_chord_matrix}
+      false -> {:error, :invalid_chord_matrix_format}
       {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp fetch_required_field(record, key) when is_map(record) and is_atom(key) do
+    if Map.has_key?(record, key) do
+      {:ok, Map.fetch!(record, key)}
+    else
+      {:error, {:missing_required_field, key}}
     end
   end
 
@@ -572,6 +613,15 @@ defmodule Mensch.ChordMatrices do
       Map.put(acc, normalized_key, value)
     end)
   end
+
+  defp parse_required_string(value, _field) when is_binary(value) do
+    trimmed = String.trim(value)
+    if trimmed == "", do: {:error, :name_required}, else: {:ok, trimmed}
+  end
+
+  defp parse_required_string(_value, _field), do: {:error, :name_required}
+
+  defp default_name(id) when is_binary(id), do: "Chord Matrix #{id}"
 
   defp unique_id do
     timestamp =
