@@ -6,7 +6,7 @@
     number_columns: 4,
     bpm: 120,
     frame_mbeats: 50,
-    pad_sound_mbeats: 8000,
+    pad_sound_mbeats: 4000,
     time_signature: {4, 4},
     machine: %{
       blueprint_id: "progression__alternating_wander__dv1",
@@ -85,6 +85,6 @@
       }
     }
   },
-  updated_at: "2026-11-29T11:47:48Z",
+  updated_at: "2026-11-29T13:21:46Z",
   inserted_at: "2026-11-29T11:06:16Z"
 }
