@@ -7,7 +7,7 @@
     id:
       "chord-matrix-chord-matrix-2026-11-29-14-54-01-998-aaaaassssss-aaaaassssss-999-chord_matrix_2026_11_29_14_54_01_998-1006",
     folder: "Generated",
-    name: "Chord Matrix chord_matrix_2026_11_29_14_54_01_998 - aaaaassssss (aaaaassssss_999)",
+    name: "aaaaa - aaaaassssss",
     chord_matrix_id: "chord_matrix_2026_11_29_14_54_01_998",
     chord_matrix_preset_id: "aaaaassssss_999",
     created_at: ~U[2026-11-29 15:05:39Z],

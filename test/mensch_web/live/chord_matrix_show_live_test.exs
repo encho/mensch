@@ -345,13 +345,11 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert has_element?(view, "#export-matrix-sample-modal")
     assert has_element?(view, "#export-matrix-sample-form")
 
-    assert has_element?(
-             view,
-             "input[name='export[name]'][value='Chord Matrix #{matrix_record.id} - Default (preset_default)']"
-           )
+    assert render(view) =~ "Sample name:"
+    assert render(view) =~ "Chord Matrix #{matrix_record.id} - Default"
 
     assert render(view) =~ "Active Preset"
-    assert render(view) =~ "Default (preset_default)"
+    assert render(view) =~ "Default"
 
     assert render(view) =~ "Total slices: 4"
     assert render(view) =~ "Slice length: 4000 mbeats"
@@ -377,7 +375,7 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
     assert has_element?(view, "#matrix-samples-list")
-    assert has_element?(view, "#matrix-sample-#{sample.id}", "Matrix Sample A")
+    assert has_element?(view, "#matrix-sample-#{sample.id}", sample.name)
     assert has_element?(view, "a[href='/chord-matrix/#{matrix_record.id}/samples/#{sample.id}']")
 
     {:ok, sample_view, _html} =

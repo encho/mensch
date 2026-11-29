@@ -48,7 +48,9 @@ defmodule Mensch.SampleDb do
   @doc "Persists a sample definition by id, writing to `<id>.exs` in samples storage."
   @spec save_sample_definition(SampleDefinition.t()) :: {:ok, map()} | {:error, String.t()}
   def save_sample_definition(%SampleDefinition{} = sample) do
-    with {:ok, normalized_id} <- normalize_non_empty(sample.id, "sample_id") do
+    with {:ok, validated_sample} <- SampleDefinition.new(Map.from_struct(sample)),
+         :ok <- validate_persisted_sample_links(validated_sample),
+         {:ok, normalized_id} <- normalize_non_empty(validated_sample.id, "sample_id") do
       storage_dir()
       |> ensure_storage_dir!()
 
@@ -60,10 +62,7 @@ defmodule Mensch.SampleDb do
           _ -> now
         end
 
-      sample =
-        sample
-        |> normalize_chord_matrix_links()
-        |> with_normalized_total_length()
+      sample = with_normalized_total_length(validated_sample)
 
       record = %{
         version: @current_version,
@@ -202,29 +201,6 @@ defmodule Mensch.SampleDb do
     end
   end
 
-  @doc "Updates a sample title by sample id in persisted storage."
-  @spec rename_sample_title(String.t(), String.t()) :: :ok | {:error, String.t()}
-  def rename_sample_title(sample_id, new_title)
-      when is_binary(sample_id) and is_binary(new_title) do
-    with {:ok, normalized_id} <- normalize_non_empty(sample_id, "sample_id"),
-         {:ok, normalized_title} <- normalize_sample_title(new_title),
-         {:ok, record} <- fetch_sample(normalized_id),
-         {:ok, updated_sample} <- update_sample_name(record.sample, normalized_title),
-         now <- now_iso8601(),
-         updated_record <- %{record | updated_at: now, sample: updated_sample},
-         :ok <- write_term_file(sample_path(normalized_id), updated_record) do
-      :ok
-    else
-      {:error, reason} when is_binary(reason) -> {:error, reason}
-      {:error, reason} -> {:error, inspect(reason)}
-    end
-  rescue
-    error in [File.Error, ArgumentError] -> {:error, Exception.message(error)}
-  end
-
-  def rename_sample_title(_sample_id, _new_title),
-    do: {:error, "sample_id and title must be strings"}
-
   @doc "Deletes a persisted sample record by id."
   @spec delete_sample(String.t()) :: :ok | {:error, term()}
   def delete_sample(sample_id) when is_binary(sample_id) do
@@ -251,7 +227,8 @@ defmodule Mensch.SampleDb do
          {:ok, updated_at} <- fetch_required_field(record, :updated_at),
          true <- is_binary(updated_at),
          {:ok, sample_value} <- fetch_required_field(record, :sample),
-         {:ok, sample} <- normalize_sample(sample_value) do
+         {:ok, sample} <- normalize_sample(sample_value),
+         :ok <- validate_persisted_sample_links(sample) do
       {:ok,
        %{
          version: version,
@@ -269,8 +246,16 @@ defmodule Mensch.SampleDb do
   defp normalize_sample(%SampleDefinition{} = sample_definition),
     do: sample_definition |> Map.from_struct() |> SampleDefinition.new()
 
-  defp normalize_sample(%{} = sample_map), do: SampleDefinition.new(sample_map)
   defp normalize_sample(_), do: {:error, :invalid_sample}
+
+  defp validate_persisted_sample_links(%SampleDefinition{} = sample) do
+    with {:ok, _chord_matrix_id} <-
+           normalize_non_empty(sample.chord_matrix_id || "", "chord_matrix_id"),
+         {:ok, _chord_matrix_preset_id} <-
+           normalize_non_empty(sample.chord_matrix_preset_id || "", "chord_matrix_preset_id") do
+      :ok
+    end
+  end
 
   defp fetch_required_field(record, key) when is_map(record) and is_atom(key) do
     if Map.has_key?(record, key) do
@@ -280,18 +265,9 @@ defmodule Mensch.SampleDb do
     end
   end
 
-  defp update_sample_name(%SampleDefinition{} = sample, normalized_title) do
-    sample
-    |> Map.from_struct()
-    |> Map.put(:name, normalized_title)
-    |> SampleDefinition.new()
-  end
-
   defp with_normalized_total_length(%SampleDefinition{} = sample) do
     %SampleDefinition{sample | total_length_mbeats: sample_total_length_mbeats(sample)}
   end
-
-  defp with_normalized_total_length(sample), do: sample
 
   defp configured_total_mbeats_from_bars(
          %SampleDefinition{} = sample,
@@ -321,32 +297,6 @@ defmodule Mensch.SampleDb do
       {:error, "#{field_name} is required"}
     else
       {:ok, trimmed}
-    end
-  end
-
-  defp normalize_sample_title(value) when is_binary(value) do
-    trimmed = String.trim(value)
-
-    cond do
-      trimmed == "" -> {:error, "sample title is required"}
-      String.length(trimmed) > 120 -> {:error, "sample title must be at most 120 characters"}
-      true -> {:ok, trimmed}
-    end
-  end
-
-  defp normalize_chord_matrix_links(%SampleDefinition{} = sample) do
-    sample
-    |> normalize_optional_string_field(:chord_matrix_id)
-    |> normalize_optional_string_field(:chord_matrix_preset_id)
-  end
-
-  defp normalize_optional_string_field(%SampleDefinition{} = sample, field) do
-    value = Map.get(sample, field)
-
-    case value do
-      nil -> sample
-      value when is_binary(value) -> Map.put(sample, field, String.trim(value))
-      _ -> sample
     end
   end
 

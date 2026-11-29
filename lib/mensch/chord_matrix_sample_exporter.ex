@@ -21,12 +21,12 @@ defmodule Mensch.ChordMatrixSampleExporter do
   def export_to_sample_db(record, opts, export_opts)
       when is_map(record) and is_map(opts) and is_list(export_opts) do
     with {:ok, chord_matrix} <- fetch_chord_matrix(record),
-         {:ok, name} <- parse_required_string(opts[:name] || opts["name"], "name"),
          {:ok, preset} <-
            resolve_export_preset(
              chord_matrix,
              opts[:preset_id] || opts["preset_id"]
            ),
+         name <- derived_sample_name(record, preset),
          sample <-
            build_sample_definition(
              record,
@@ -196,10 +196,27 @@ defmodule Mensch.ChordMatrixSampleExporter do
     end
   end
 
-  defp parse_required_string(value, field) when is_binary(value) do
-    trimmed = String.trim(value)
-    if trimmed == "", do: {:error, "#{field} is required"}, else: {:ok, trimmed}
-  end
+  defp derived_sample_name(record, preset) do
+    matrix_name =
+      case Map.get(record, :name) do
+        value when is_binary(value) ->
+          trimmed = String.trim(value)
+          if trimmed == "", do: "Chord Matrix", else: trimmed
 
-  defp parse_required_string(_value, field), do: {:error, "#{field} is required"}
+        _ ->
+          "Chord Matrix"
+      end
+
+    preset_name =
+      case Map.get(preset, :name) do
+        value when is_binary(value) ->
+          trimmed = String.trim(value)
+          if trimmed == "", do: Map.get(preset, :id, "preset"), else: trimmed
+
+        _ ->
+          Map.get(preset, :id, "preset")
+      end
+
+    "#{matrix_name} - #{preset_name}"
+  end
 end

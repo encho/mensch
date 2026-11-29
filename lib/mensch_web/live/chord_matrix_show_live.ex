@@ -55,7 +55,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
      |> assign(:bulk_assign_confirm, nil)
      |> assign(:new_preset_form, new_preset_form("", ""))
      |> assign(:show_export_sample_modal, false)
-     |> assign(:export_sample_form, export_sample_form("Chord Matrix Sample", ""))
+     |> assign(:export_sample_form, export_sample_form(""))
      |> assign(:matrix_samples, [])
      |> assign(:preview_note_channels, [])
      |> assign(:preview_stop_ref, nil)}
@@ -82,10 +82,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
          |> assign(:time_signature_form, time_signature_form(record.chord_matrix.time_signature))
          |> assign(
            :export_sample_form,
-           export_sample_form(
-             default_export_sample_name(record),
-             record.chord_matrix.active_preset_id
-           )
+           export_sample_form(record.chord_matrix.active_preset_id)
          )
          |> assign_machine_settings(record.chord_matrix.machine)
          |> assign_keyboard_from_selected_pad()}
@@ -184,10 +181,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
      |> assign(:show_export_sample_modal, true)
      |> assign(
        :export_sample_form,
-       export_sample_form(
-         default_export_sample_name(record),
-         record.chord_matrix.active_preset_id
-       )
+       export_sample_form(record.chord_matrix.active_preset_id)
      )}
   end
 
@@ -197,27 +191,13 @@ defmodule MenschWeb.ChordMatrixShowLive do
   end
 
   @impl true
-  def handle_event("change_export_sample_form", %{"export" => params}, socket) do
-    name = Map.get(params, "name", "")
+  def handle_event("export_matrix_sample", _params, socket) do
     preset_id = socket.assigns.record.chord_matrix.active_preset_id
 
-    {:noreply,
-     socket
-     |> assign(:show_export_sample_modal, true)
-     |> assign(:export_sample_form, export_sample_form(name, preset_id))}
-  end
-
-  @impl true
-  def handle_event("export_matrix_sample", %{"export" => params}, socket) do
-    name = Map.get(params, "name", "")
-    preset_id = socket.assigns.record.chord_matrix.active_preset_id
-
-    with {:ok, normalized_name} <- parse_required_string(name),
-         {:ok, result} <-
+    with {:ok, result} <-
            ChordMatrices.export_matrix_to_sample_db(
              socket.assigns.record.id,
              %{
-               name: normalized_name,
                preset_id: preset_id
              },
              register: true
@@ -234,14 +214,14 @@ defmodule MenschWeb.ChordMatrixShowLive do
         {:noreply,
          socket
          |> assign(:show_export_sample_modal, true)
-         |> assign(:export_sample_form, export_sample_form(name, preset_id))
+         |> assign(:export_sample_form, export_sample_form(preset_id))
          |> put_flash(:error, "This preset already has a materialized sample")}
 
       {:error, reason} ->
         {:noreply,
          socket
          |> assign(:show_export_sample_modal, true)
-         |> assign(:export_sample_form, export_sample_form(name, preset_id))
+         |> assign(:export_sample_form, export_sample_form(preset_id))
          |> put_flash(:error, "Export failed: #{inspect(reason)}")}
     end
   end
@@ -288,10 +268,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
          |> assign(:pad_sound_form, pad_sound_form(record.chord_matrix.pad_sound_mbeats))
          |> assign(
            :export_sample_form,
-           export_sample_form(
-             default_export_sample_name(record),
-             record.chord_matrix.active_preset_id
-           )
+           export_sample_form(record.chord_matrix.active_preset_id)
          )
          |> assign_machine_settings(record.chord_matrix.machine)
          |> put_flash(:info, "Preset activated")}
@@ -1888,16 +1865,14 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 for={@export_sample_form}
                 id="export-matrix-sample-form"
                 as={:export}
-                phx-change="change_export_sample_form"
                 phx-submit="export_matrix_sample"
                 class="mt-3 space-y-3"
               >
-                <.input
-                  field={@export_sample_form[:name]}
-                  type="text"
-                  label="Sample Name"
-                  required
-                />
+                <div class="rounded-sm border border-zinc-700/60 bg-zinc-950/80 p-2 font-mono text-xs text-zinc-300">
+                  <p>
+                    Sample name: {default_export_sample_name(@record)}
+                  </p>
+                </div>
 
                 <div class="grid gap-3 sm:grid-cols-2">
                   <div class="space-y-1">
@@ -2196,10 +2171,9 @@ defmodule MenschWeb.ChordMatrixShowLive do
     to_form(%{"name" => to_string(value)}, as: :chord_matrix)
   end
 
-  defp export_sample_form(name, preset_id) do
+  defp export_sample_form(preset_id) do
     to_form(
       %{
-        "name" => to_string(name),
         "preset_id" => to_string(preset_id)
       },
       as: :export
@@ -2213,7 +2187,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
   defp active_preset_name(record) do
     case Enum.find(record.chord_matrix.presets, &(&1.id == record.chord_matrix.active_preset_id)) do
       nil -> record.chord_matrix.active_preset_id
-      preset -> "#{preset.name} (#{preset.id})"
+      preset -> preset.name
     end
   end
 

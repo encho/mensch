@@ -8,14 +8,14 @@
     bpm: 100,
     frame_mbeats: 50,
     pad_total_duration_mbeats: 4000,
-    pad_sound_mbeats: 4000,
+    pad_sound_mbeats: 2000,
     time_signature: {4, 4},
     machine: %{
-      blueprint_id: "progression__alternating_wander__dv1",
+      blueprint_id: "progression__steady_strum__strum1",
       additional_params: %{
-        "direction_mode" => "alternate",
-        "number_of_inversions" => 8,
-        "pressure_attack_mbeats" => 50.0
+        "pressure_attack_mbeats" => 120.0,
+        "pressure_curve" => "sine",
+        "velocity" => 100
       }
     },
     presets: [
@@ -46,7 +46,7 @@
         pad_sound_mbeats: 2000
       }
     ],
-    active_preset_id: "preset_default",
+    active_preset_id: "aaaaassssss_999",
     assignments: %{
       {0, 0} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -94,6 +94,6 @@
       }
     }
   },
-  updated_at: "2026-11-29T15:09:01Z",
+  updated_at: "2026-11-29T15:16:39Z",
   inserted_at: "2026-11-29T14:54:01Z"
 }

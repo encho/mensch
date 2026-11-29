@@ -5,7 +5,7 @@
   sample: %Mensch.SampleDefinition{
     id: "aaaaa-chord_matrix_2026_11_29_14_07_14_984-991",
     folder: "Generated",
-    name: "aaaaa",
+    name: "Chord Matrix chord_matrix_2026_11_29_14_07_14_984 - Default",
     chord_matrix_id: "chord_matrix_2026_11_29_14_07_14_984",
     chord_matrix_preset_id: "preset_default",
     created_at: ~U[2026-11-29 14:15:38Z],

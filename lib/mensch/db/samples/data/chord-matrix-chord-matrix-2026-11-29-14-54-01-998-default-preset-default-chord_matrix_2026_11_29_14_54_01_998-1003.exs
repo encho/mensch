@@ -7,7 +7,7 @@
     id:
       "chord-matrix-chord-matrix-2026-11-29-14-54-01-998-default-preset-default-chord_matrix_2026_11_29_14_54_01_998-1003",
     folder: "Generated",
-    name: "Chord Matrix chord_matrix_2026_11_29_14_54_01_998 - Default (preset_default)",
+    name: "aaaaa - Default",
     chord_matrix_id: "chord_matrix_2026_11_29_14_54_01_998",
     chord_matrix_preset_id: "preset_default",
     created_at: ~U[2026-11-29 14:59:40Z],
