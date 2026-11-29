@@ -40,31 +40,23 @@ defmodule MenschWeb.ChordMatrixLive do
     ~H"""
     <Layouts.app flash={@flash} midi_status={@midi_status} nav_active={:chord_matrix}>
       <section class="mx-auto w-full max-w-7xl space-y-4">
-        <.page_heading
-          title="Chord Matrix"
-          subtitle="Create and browse chord matrix objects."
-        />
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <.page_heading
+            title="Chord Matrix"
+            subtitle="Create and browse chord matrix objects."
+          />
 
-        <div class="space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
-          <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-            Create New Chord Matrix
-          </h3>
-
-          <form phx-submit="create_chord_matrix" class="flex flex-wrap items-end gap-3">
+          <form phx-submit="create_chord_matrix" class="sm:ml-4">
             <button
               type="submit"
-              class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+              class="w-full cursor-pointer rounded-sm border border-emerald-300/70 bg-emerald-500/80 px-5 py-2.5 font-mono text-sm font-semibold text-zinc-950 transition-colors duration-150 hover:border-emerald-200 hover:bg-emerald-400 sm:w-auto"
             >
-              Create New Chord Matrix
+              Create New
             </button>
           </form>
         </div>
 
         <div class="space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
-          <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-            Existing Chord Matrices
-          </h3>
-
           <div
             :if={@chord_matrices == []}
             class="rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-3"
@@ -73,10 +65,11 @@ defmodule MenschWeb.ChordMatrixLive do
           </div>
 
           <div :if={@chord_matrices != []} class="overflow-x-auto">
-            <table class="w-full min-w-[560px] text-left font-mono text-[11px] text-zinc-200">
+            <table class="w-full min-w-[720px] text-left font-mono text-[11px] text-zinc-200">
               <thead>
                 <tr class="border-b border-zinc-700/70 text-zinc-400">
                   <th class="px-2 py-1.5 font-normal">ID</th>
+                  <th class="px-2 py-1.5 font-normal">Name</th>
                   <th class="px-2 py-1.5 font-normal">Updated At</th>
                 </tr>
               </thead>
@@ -93,6 +86,7 @@ defmodule MenschWeb.ChordMatrixLive do
                       {matrix.id}
                     </.link>
                   </td>
+                  <td class="px-2 py-1.5 text-zinc-200">{matrix.name}</td>
                   <td class="px-2 py-1.5 text-zinc-400">{matrix.updated_at}</td>
                 </tr>
               </tbody>
