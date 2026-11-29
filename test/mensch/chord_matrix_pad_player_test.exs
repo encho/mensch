@@ -56,10 +56,33 @@ defmodule Mensch.ChordMatrixPadPlayerTest do
   end
 
   defp new_matrix!(attrs) do
+    machine =
+      Map.get(attrs, :machine, %{
+        blueprint_id: "progression__alternating_wander__dv1",
+        additional_params: %{}
+      })
+
+    pad_sound_mbeats = Map.get(attrs, :pad_sound_mbeats, 4000)
+
+    attrs =
+      attrs
+      |> Map.put_new(:pad_total_duration_mbeats, 4000)
+      |> Map.put_new(:presets, [default_preset(machine, pad_sound_mbeats)])
+      |> Map.put_new(:active_preset_id, "preset_default")
+
     case ChordMatrix.new(attrs) do
       {:ok, chord_matrix} -> chord_matrix
       {:error, reason} -> raise "invalid matrix for test: #{inspect(reason)}"
     end
+  end
+
+  defp default_preset(machine, pad_sound_mbeats) do
+    %{
+      id: "preset_default",
+      name: "Default",
+      machine: machine,
+      pad_sound_mbeats: pad_sound_mbeats
+    }
   end
 
   defp assign_chord!(chord_matrix, row, column, %ChordSpec{} = chord_spec) do

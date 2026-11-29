@@ -62,7 +62,7 @@ defmodule Mensch.SampleDb do
 
       sample =
         sample
-        |> normalize_chord_matrix_id()
+        |> normalize_chord_matrix_links()
         |> with_normalized_total_length()
 
       record = %{
@@ -285,16 +285,19 @@ defmodule Mensch.SampleDb do
     end
   end
 
-  defp normalize_chord_matrix_id(%SampleDefinition{} = sample) do
-    case sample.chord_matrix_id do
-      nil ->
-        sample
+  defp normalize_chord_matrix_links(%SampleDefinition{} = sample) do
+    sample
+    |> normalize_optional_string_field(:chord_matrix_id)
+    |> normalize_optional_string_field(:chord_matrix_preset_id)
+  end
 
-      value when is_binary(value) ->
-        %SampleDefinition{sample | chord_matrix_id: String.trim(value)}
+  defp normalize_optional_string_field(%SampleDefinition{} = sample, field) do
+    value = Map.get(sample, field)
 
-      _ ->
-        sample
+    case value do
+      nil -> sample
+      value when is_binary(value) -> Map.put(sample, field, String.trim(value))
+      _ -> sample
     end
   end
 

@@ -14,6 +14,8 @@ defmodule Mensch.Harmony.ChordMatrix do
 
   @default_time_signature {4, 4}
   @default_machine %{blueprint_id: "progression__alternating_wander__dv1", additional_params: %{}}
+  @default_pad_total_duration_mbeats 4000
+  @default_preset_id "preset_default"
 
   @enforce_keys [:number_rows, :number_columns]
   defstruct [
@@ -21,9 +23,12 @@ defmodule Mensch.Harmony.ChordMatrix do
     :number_columns,
     bpm: 120,
     frame_mbeats: 50,
+    pad_total_duration_mbeats: @default_pad_total_duration_mbeats,
     pad_sound_mbeats: 4000,
     time_signature: @default_time_signature,
     machine: @default_machine,
+    presets: [],
+    active_preset_id: @default_preset_id,
     assignments: %{}
   ]
 
@@ -36,9 +41,12 @@ defmodule Mensch.Harmony.ChordMatrix do
           number_columns: pos_integer(),
           bpm: pos_integer(),
           frame_mbeats: pos_integer(),
+          pad_total_duration_mbeats: pos_integer(),
           pad_sound_mbeats: pos_integer(),
           time_signature: {pos_integer(), pos_integer()},
           machine: %{blueprint_id: String.t(), additional_params: map()},
+          presets: [map()],
+          active_preset_id: String.t(),
           assignments: %{optional(pad_key()) => pad_assignment()}
         }
 
@@ -54,11 +62,17 @@ defmodule Mensch.Harmony.ChordMatrix do
          {:ok, number_columns} <- parse_positive_integer(Map.get(attrs_map, :number_columns)),
          {:ok, bpm} <- parse_positive_integer(Map.get(attrs_map, :bpm, 120)),
          {:ok, frame_mbeats} <- parse_frame_mbeats(Map.get(attrs_map, :frame_mbeats, 50)),
-         {:ok, pad_sound_mbeats} <-
-           parse_positive_integer(Map.get(attrs_map, :pad_sound_mbeats, 4000)),
+         {:ok, pad_total_duration_mbeats} <-
+           parse_positive_integer(
+             Map.get(attrs_map, :pad_total_duration_mbeats, @default_pad_total_duration_mbeats)
+           ),
          {:ok, time_signature} <-
            parse_time_signature(Map.get(attrs_map, :time_signature, @default_time_signature)),
-         {:ok, machine} <- parse_machine_config(Map.get(attrs_map, :machine, @default_machine)),
+         {:ok, presets} <-
+           parse_presets(Map.get(attrs_map, :presets), pad_total_duration_mbeats),
+         {:ok, active_preset_id} <-
+           parse_active_preset_id(Map.get(attrs_map, :active_preset_id), presets),
+         {:ok, active_preset} <- fetch_preset(presets, active_preset_id),
          {:ok, assignments} <-
            parse_assignments(
              Map.get(attrs_map, :assignments, %{}),
@@ -71,9 +85,12 @@ defmodule Mensch.Harmony.ChordMatrix do
          number_columns: number_columns,
          bpm: bpm,
          frame_mbeats: frame_mbeats,
-         pad_sound_mbeats: pad_sound_mbeats,
+         pad_total_duration_mbeats: pad_total_duration_mbeats,
+         pad_sound_mbeats: active_preset.pad_sound_mbeats,
          time_signature: time_signature,
-         machine: machine,
+         machine: active_preset.machine,
+         presets: presets,
+         active_preset_id: active_preset_id,
          assignments: assignments
        }}
     end
@@ -158,7 +175,16 @@ defmodule Mensch.Harmony.ChordMatrix do
   @spec set_pad_sound_mbeats(t(), integer()) :: {:ok, t()} | {:error, term()}
   def set_pad_sound_mbeats(%__MODULE__{} = chord_matrix, pad_sound_mbeats) do
     with {:ok, normalized_pad_sound_mbeats} <- parse_positive_integer(pad_sound_mbeats) do
-      {:ok, %__MODULE__{chord_matrix | pad_sound_mbeats: normalized_pad_sound_mbeats}}
+      if normalized_pad_sound_mbeats <= chord_matrix.pad_total_duration_mbeats do
+        updated =
+          chord_matrix
+          |> update_active_preset(%{pad_sound_mbeats: normalized_pad_sound_mbeats})
+          |> sync_active_preset_fields()
+
+        {:ok, updated}
+      else
+        {:error, :invalid_pad_sound_mbeats}
+      end
     else
       {:error, :invalid_dimension} -> {:error, :invalid_pad_sound_mbeats}
     end
@@ -181,13 +207,60 @@ defmodule Mensch.Harmony.ChordMatrix do
   @spec set_machine(t(), map()) :: {:ok, t()} | {:error, term()}
   def set_machine(%__MODULE__{} = chord_matrix, machine_config) do
     with {:ok, normalized_machine} <- parse_machine_config(machine_config) do
-      {:ok, %__MODULE__{chord_matrix | machine: normalized_machine}}
+      updated =
+        chord_matrix
+        |> update_active_preset(%{machine: normalized_machine})
+        |> sync_active_preset_fields()
+
+      {:ok, updated}
     else
       {:error, :invalid_machine} -> {:error, :invalid_machine}
     end
   end
 
   def set_machine(_chord_matrix, _machine_config), do: {:error, :invalid_machine}
+
+  @spec set_pad_total_duration_mbeats(t(), integer()) :: {:ok, t()} | {:error, term()}
+  def set_pad_total_duration_mbeats(%__MODULE__{} = chord_matrix, value) do
+    with {:ok, normalized_total} <- parse_positive_integer(value),
+         :ok <- ensure_presets_fit_total_duration(chord_matrix.presets, normalized_total) do
+      {:ok, %__MODULE__{chord_matrix | pad_total_duration_mbeats: normalized_total}}
+    else
+      {:error, :invalid_dimension} -> {:error, :invalid_pad_total_duration_mbeats}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def set_pad_total_duration_mbeats(_chord_matrix, _value),
+    do: {:error, :invalid_pad_total_duration_mbeats}
+
+  @spec add_preset(t(), map()) :: {:ok, t()} | {:error, term()}
+  def add_preset(%__MODULE__{} = chord_matrix, attrs) when is_map(attrs) do
+    with {:ok, preset} <- parse_preset(attrs, chord_matrix.pad_total_duration_mbeats),
+         false <- Enum.any?(chord_matrix.presets, &(&1.id == preset.id)) do
+      {:ok, %__MODULE__{chord_matrix | presets: chord_matrix.presets ++ [preset]}}
+    else
+      true -> {:error, :preset_id_taken}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def add_preset(_chord_matrix, _attrs), do: {:error, :invalid_preset}
+
+  @spec activate_preset(t(), String.t()) :: {:ok, t()} | {:error, term()}
+  def activate_preset(%__MODULE__{} = chord_matrix, preset_id) when is_binary(preset_id) do
+    normalized = String.trim(preset_id)
+
+    with {:ok, _preset} <- fetch_preset(chord_matrix.presets, normalized) do
+      {:ok, chord_matrix |> Map.put(:active_preset_id, normalized) |> sync_active_preset_fields()}
+    end
+  end
+
+  def activate_preset(_chord_matrix, _preset_id), do: {:error, :invalid_preset_id}
+
+  @spec active_preset(t()) :: {:ok, map()} | {:error, term()}
+  def active_preset(%__MODULE__{} = chord_matrix),
+    do: fetch_preset(chord_matrix.presets, chord_matrix.active_preset_id)
 
   @spec insert_row_before(t(), integer()) :: {:ok, t()} | {:error, term()}
   def insert_row_before(%__MODULE__{} = chord_matrix, row_index) do
@@ -388,6 +461,119 @@ defmodule Mensch.Harmony.ChordMatrix do
   end
 
   defp parse_machine_config(_value), do: {:error, :invalid_machine}
+
+  defp parse_presets(nil, _pad_total_duration_mbeats), do: {:error, :invalid_preset}
+
+  defp parse_presets(presets, pad_total_duration_mbeats)
+       when is_list(presets) do
+    with {:ok, normalized} <-
+           Enum.reduce_while(presets, {:ok, []}, fn raw_preset, {:ok, acc} ->
+             case parse_preset(raw_preset, pad_total_duration_mbeats) do
+               {:ok, preset} -> {:cont, {:ok, acc ++ [preset]}}
+               {:error, reason} -> {:halt, {:error, reason}}
+             end
+           end),
+         true <- normalized != [],
+         true <- unique_preset_ids?(normalized) do
+      {:ok, normalized}
+    else
+      false -> {:error, :invalid_preset}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp parse_presets(_presets, _pad_total_duration_mbeats),
+    do: {:error, :invalid_preset}
+
+  defp parse_active_preset_id(nil, _presets), do: {:error, :invalid_preset_id}
+
+  defp parse_active_preset_id(value, presets) when is_binary(value) do
+    normalized = String.trim(value)
+
+    case fetch_preset(presets, normalized) do
+      {:ok, _preset} -> {:ok, normalized}
+      {:error, _reason} -> {:error, :invalid_preset_id}
+    end
+  end
+
+  defp parse_active_preset_id(_value, _presets), do: {:error, :invalid_preset_id}
+
+  defp parse_preset(%{} = attrs, pad_total_duration_mbeats) do
+    id = Map.get(attrs, :id) || Map.get(attrs, "id")
+    name = Map.get(attrs, :name) || Map.get(attrs, "name")
+    machine = Map.get(attrs, :machine) || Map.get(attrs, "machine")
+
+    pad_sound_value =
+      Map.get(attrs, :pad_sound_mbeats) ||
+        Map.get(attrs, "pad_sound_mbeats")
+
+    with {:ok, normalized_id} <- parse_non_empty_string(id),
+         {:ok, normalized_name} <- parse_non_empty_string(name),
+         {:ok, normalized_machine} <- parse_machine_config(machine),
+         {:ok, normalized_pad_sound_mbeats} <- parse_positive_integer(pad_sound_value),
+         true <- normalized_pad_sound_mbeats <= pad_total_duration_mbeats do
+      {:ok,
+       %{
+         id: normalized_id,
+         name: normalized_name,
+         machine: normalized_machine,
+         pad_sound_mbeats: normalized_pad_sound_mbeats
+       }}
+    else
+      false -> {:error, :invalid_pad_sound_mbeats}
+      {:error, :invalid_string} -> {:error, :invalid_preset}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp parse_preset(_attrs, _pad_total_duration_mbeats), do: {:error, :invalid_preset}
+
+  defp unique_preset_ids?(presets) do
+    ids = Enum.map(presets, & &1.id)
+    length(ids) == length(Enum.uniq(ids))
+  end
+
+  defp fetch_preset(presets, preset_id) do
+    case Enum.find(presets, &(&1.id == preset_id)) do
+      nil -> {:error, :preset_not_found}
+      preset -> {:ok, preset}
+    end
+  end
+
+  defp ensure_presets_fit_total_duration(presets, total) do
+    if Enum.all?(presets, &(&1.pad_sound_mbeats <= total)) do
+      :ok
+    else
+      {:error, :preset_exceeds_total_duration}
+    end
+  end
+
+  defp update_active_preset(%__MODULE__{} = chord_matrix, updates) do
+    presets =
+      Enum.map(chord_matrix.presets, fn preset ->
+        if preset.id == chord_matrix.active_preset_id do
+          Map.merge(preset, updates)
+        else
+          preset
+        end
+      end)
+
+    %__MODULE__{chord_matrix | presets: presets}
+  end
+
+  defp sync_active_preset_fields(%__MODULE__{} = chord_matrix) do
+    case fetch_preset(chord_matrix.presets, chord_matrix.active_preset_id) do
+      {:ok, preset} ->
+        %__MODULE__{
+          chord_matrix
+          | machine: preset.machine,
+            pad_sound_mbeats: preset.pad_sound_mbeats
+        }
+
+      {:error, _reason} ->
+        chord_matrix
+    end
+  end
 
   defp parse_non_empty_string(value) when is_binary(value) do
     trimmed = String.trim(value)

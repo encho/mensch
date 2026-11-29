@@ -46,14 +46,16 @@ defmodule MenschWeb.ChordMatrixShowLive do
      |> assign(:progression_records, %{})
      |> assign(:name_form, matrix_name_form(""))
      |> assign(:bpm_form, to_form(%{"bpm" => "120"}, as: :chord_matrix))
+     |> assign(:pad_total_duration_form, pad_total_duration_form(4000))
      |> assign(:frame_mbeats_form, frame_mbeats_form(50))
      |> assign(:pad_sound_form, pad_sound_form(4000))
      |> assign(:time_signature_form, time_signature_form({4, 4}))
      |> assign(:machine_settings, machine_settings)
      |> assign(:machine_schema, machine_settings_schema(machine_settings))
      |> assign(:bulk_assign_confirm, nil)
+     |> assign(:new_preset_form, new_preset_form("", ""))
      |> assign(:show_export_sample_modal, false)
-     |> assign(:export_sample_form, export_sample_form("Chord Matrix Sample", 4000, 0))
+     |> assign(:export_sample_form, export_sample_form("Chord Matrix Sample", ""))
      |> assign(:matrix_samples, [])
      |> assign(:preview_note_channels, [])
      |> assign(:preview_stop_ref, nil)}
@@ -71,6 +73,10 @@ defmodule MenschWeb.ChordMatrixShowLive do
          |> assign(:matrix_samples, matrix_samples)
          |> assign(:name_form, matrix_name_form(record.name))
          |> assign(:bpm_form, bpm_form(record.chord_matrix.bpm))
+         |> assign(
+           :pad_total_duration_form,
+           pad_total_duration_form(record.chord_matrix.pad_total_duration_mbeats)
+         )
          |> assign(:frame_mbeats_form, frame_mbeats_form(record.chord_matrix.frame_mbeats))
          |> assign(:pad_sound_form, pad_sound_form(record.chord_matrix.pad_sound_mbeats))
          |> assign(:time_signature_form, time_signature_form(record.chord_matrix.time_signature))
@@ -78,8 +84,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
            :export_sample_form,
            export_sample_form(
              default_export_sample_name(record),
-             record.chord_matrix.pad_sound_mbeats,
-             0
+             record.chord_matrix.active_preset_id
            )
          )
          |> assign_machine_settings(record.chord_matrix.machine)
@@ -181,8 +186,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
        :export_sample_form,
        export_sample_form(
          default_export_sample_name(record),
-         record.chord_matrix.pad_sound_mbeats,
-         0
+         record.chord_matrix.active_preset_id
        )
      )}
   end
@@ -195,45 +199,121 @@ defmodule MenschWeb.ChordMatrixShowLive do
   @impl true
   def handle_event("change_export_sample_form", %{"export" => params}, socket) do
     name = Map.get(params, "name", "")
-    pad_sound_value = Map.get(params, "pad_sound_mbeats", "")
-    silence_value = Map.get(params, "slice_silence_mbeats", "")
+    preset_id = socket.assigns.record.chord_matrix.active_preset_id
 
     {:noreply,
      socket
      |> assign(:show_export_sample_modal, true)
-     |> assign(:export_sample_form, export_sample_form(name, pad_sound_value, silence_value))}
+     |> assign(:export_sample_form, export_sample_form(name, preset_id))}
   end
 
   @impl true
   def handle_event("export_matrix_sample", %{"export" => params}, socket) do
     name = Map.get(params, "name", "")
-    pad_sound_value = Map.get(params, "pad_sound_mbeats", "")
-    silence_value = Map.get(params, "slice_silence_mbeats", "")
+    preset_id = socket.assigns.record.chord_matrix.active_preset_id
 
     with {:ok, normalized_name} <- parse_required_string(name),
-         {:ok, pad_sound_mbeats} <- parse_positive_integer(pad_sound_value),
-         {:ok, slice_silence_mbeats} <- parse_non_negative_integer(silence_value),
          {:ok, result} <-
            ChordMatrices.export_matrix_to_sample_db(
              socket.assigns.record.id,
              %{
                name: normalized_name,
-               pad_sound_mbeats: pad_sound_mbeats,
-               slice_silence_mbeats: slice_silence_mbeats
+               preset_id: preset_id
              },
              register: true
            ) do
+      matrix_samples = SampleDb.list_samples_for_chord_matrix(socket.assigns.record.id)
+
       {:noreply,
        socket
        |> assign(:show_export_sample_modal, false)
+       |> assign(:matrix_samples, matrix_samples)
        |> put_flash(:info, "Exported matrix sample to #{result.file}")}
     else
       {:error, reason} ->
         {:noreply,
          socket
          |> assign(:show_export_sample_modal, true)
-         |> assign(:export_sample_form, export_sample_form(name, pad_sound_value, silence_value))
+         |> assign(:export_sample_form, export_sample_form(name, preset_id))
          |> put_flash(:error, "Export failed: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event(
+        "update_pad_total_duration",
+        %{"chord_matrix" => %{"pad_total_duration_mbeats" => value}},
+        socket
+      ) do
+    with {:ok, parsed_value} <- parse_positive_integer(value),
+         {:ok, record} <-
+           ChordMatrices.update_pad_total_duration_mbeats(socket.assigns.record.id, parsed_value) do
+      {:noreply,
+       socket
+       |> assign(:record, record)
+       |> assign(
+         :pad_total_duration_form,
+         pad_total_duration_form(record.chord_matrix.pad_total_duration_mbeats)
+       )
+       |> put_flash(:info, "Pad total duration updated")}
+    else
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> assign(:pad_total_duration_form, pad_total_duration_form(value))
+         |> put_flash(:error, "Failed to update total duration: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("activate_preset", %{"preset_id" => preset_id}, socket) do
+    case ChordMatrices.activate_preset(socket.assigns.record.id, preset_id) do
+      {:ok, record} ->
+        {:noreply,
+         socket
+         |> assign(:record, record)
+         |> assign(:pad_sound_form, pad_sound_form(record.chord_matrix.pad_sound_mbeats))
+         |> assign(
+           :export_sample_form,
+           export_sample_form(
+             default_export_sample_name(record),
+             record.chord_matrix.active_preset_id
+           )
+         )
+         |> assign_machine_settings(record.chord_matrix.machine)
+         |> put_flash(:info, "Preset activated")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to activate preset: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event(
+        "add_preset",
+        %{"preset" => %{"name" => name, "pad_sound_mbeats" => pad_sound}},
+        socket
+      ) do
+    with {:ok, normalized_name} <- parse_required_string(name),
+         {:ok, parsed_pad_sound} <- parse_positive_integer(pad_sound),
+         attrs <- %{
+           id: generated_preset_id(normalized_name),
+           name: normalized_name,
+           machine: socket.assigns.record.chord_matrix.machine,
+           pad_sound_mbeats: parsed_pad_sound
+         },
+         {:ok, record} <- ChordMatrices.add_preset(socket.assigns.record.id, attrs) do
+      {:noreply,
+       socket
+       |> assign(:record, record)
+       |> assign(:new_preset_form, new_preset_form("", ""))
+       |> put_flash(:info, "Preset added")}
+    else
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> assign(:new_preset_form, new_preset_form(name, pad_sound))
+         |> put_flash(:error, "Failed to add preset: #{inspect(reason)}")}
     end
   end
 
@@ -857,7 +937,10 @@ defmodule MenschWeb.ChordMatrixShowLive do
                   Frame {@record.chord_matrix.frame_mbeats} mbeats
                 </span>
                 <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                  Pad Sound {@record.chord_matrix.pad_sound_mbeats} mbeats
+                  Pad Total {@record.chord_matrix.pad_total_duration_mbeats} mbeats
+                </span>
+                <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
+                  Active Preset Sound {@record.chord_matrix.pad_sound_mbeats} mbeats
                 </span>
                 <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
                   TS {elem(@record.chord_matrix.time_signature, 0)}/{elem(
@@ -937,6 +1020,29 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 </.form>
 
                 <.form
+                  for={@pad_total_duration_form}
+                  id="matrix-pad-total-duration-form"
+                  phx-submit="update_pad_total_duration"
+                  class="flex flex-wrap items-end gap-2"
+                >
+                  <.input
+                    field={@pad_total_duration_form[:pad_total_duration_mbeats]}
+                    type="number"
+                    min="1"
+                    label="Pad Total (mbeats)"
+                    required
+                  />
+
+                  <button
+                    id="matrix-pad-total-duration-save"
+                    type="submit"
+                    class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                  >
+                    Save Pad Total
+                  </button>
+                </.form>
+
+                <.form
                   for={@pad_sound_form}
                   id="matrix-pad-sound-form"
                   phx-submit="update_pad_sound_mbeats"
@@ -946,7 +1052,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
                     field={@pad_sound_form[:pad_sound_mbeats]}
                     type="number"
                     min="1"
-                    label="Pad Sound (mbeats)"
+                    label="Preset Sound (mbeats)"
                     required
                   />
 
@@ -1000,6 +1106,70 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 </button>
               </div>
 
+              <div class="mt-4 space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3">
+                <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                  Presets
+                </h4>
+
+                <div class="space-y-2">
+                  <div
+                    :for={preset <- @record.chord_matrix.presets}
+                    class="flex items-center justify-between gap-2 rounded-sm border border-zinc-700/70 bg-zinc-900/60 px-2 py-1.5"
+                  >
+                    <div class="min-w-0">
+                      <p class="truncate font-mono text-xs text-zinc-100">{preset.name}</p>
+                      <p class="font-mono text-[10px] text-zinc-500">
+                        {preset.id} · sound {preset.pad_sound_mbeats} · silence {preset_silence_mbeats(
+                          @record.chord_matrix,
+                          preset.id
+                        )}
+                      </p>
+                    </div>
+
+                    <button
+                      id={"activate-preset-#{preset.id}"}
+                      type="button"
+                      phx-click="activate_preset"
+                      phx-value-preset_id={preset.id}
+                      disabled={@record.chord_matrix.active_preset_id == preset.id}
+                      class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:opacity-40"
+                    >
+                      {if @record.chord_matrix.active_preset_id == preset.id,
+                        do: "Active",
+                        else: "Activate"}
+                    </button>
+                  </div>
+                </div>
+
+                <.form
+                  for={@new_preset_form}
+                  id="matrix-new-preset-form"
+                  phx-submit="add_preset"
+                  class="grid gap-2 lg:grid-cols-[1fr_10rem_auto]"
+                >
+                  <.input
+                    field={@new_preset_form[:name]}
+                    type="text"
+                    label="New Preset Name"
+                    required
+                  />
+                  <.input
+                    field={@new_preset_form[:pad_sound_mbeats]}
+                    type="number"
+                    min="1"
+                    label="Preset Sound (mbeats)"
+                    required
+                  />
+                  <button
+                    id="matrix-new-preset-save"
+                    type="submit"
+                    class="self-end rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                  >
+                    Add Preset
+                  </button>
+                </.form>
+              </div>
+
               <form
                 id="matrix-machine-form"
                 phx-change="set_machine_settings"
@@ -1007,7 +1177,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 class="mt-4 space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3"
               >
                 <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                  Global Machine
+                  Active Preset Machine
                 </h4>
 
                 <label class="space-y-1">
@@ -1642,36 +1812,39 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 />
 
                 <div class="grid gap-3 sm:grid-cols-2">
-                  <.input
-                    field={@export_sample_form[:pad_sound_mbeats]}
-                    type="number"
-                    min="1"
-                    label="Pad Sound (mbeats)"
-                    required
-                  />
-
-                  <.input
-                    field={@export_sample_form[:slice_silence_mbeats]}
-                    type="number"
-                    min="0"
-                    label="Slice Silence (mbeats)"
-                    required
-                  />
+                  <div class="space-y-1">
+                    <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                      Active Preset
+                    </span>
+                    <p class="rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100">
+                      {active_preset_export_label(@record)}
+                    </p>
+                    <input
+                      type="hidden"
+                      name="export[preset_id]"
+                      value={@record.chord_matrix.active_preset_id}
+                    />
+                  </div>
                 </div>
 
                 <div class="rounded-sm border border-zinc-700/60 bg-zinc-950/80 p-2 font-mono text-xs text-zinc-300">
                   <p>Total slices: {matrix_total_slices(@record.chord_matrix)}</p>
                   <p>
                     Slice length: {export_slice_mbeats(
-                      @export_sample_form[:pad_sound_mbeats].value,
-                      @export_sample_form[:slice_silence_mbeats].value
+                      @record.chord_matrix,
+                      @record.chord_matrix.active_preset_id
+                    )} mbeats
+                  </p>
+                  <p>
+                    Preset silence: {preset_silence_mbeats(
+                      @record.chord_matrix,
+                      @record.chord_matrix.active_preset_id
                     )} mbeats
                   </p>
                   <p>
                     Total duration: {export_total_mbeats(
                       @record.chord_matrix,
-                      @export_sample_form[:pad_sound_mbeats].value,
-                      @export_sample_form[:slice_silence_mbeats].value
+                      @record.chord_matrix.active_preset_id
                     )} mbeats
                   </p>
                 </div>
@@ -1935,20 +2108,28 @@ defmodule MenschWeb.ChordMatrixShowLive do
     to_form(%{"name" => to_string(value)}, as: :chord_matrix)
   end
 
-  defp export_sample_form(name, pad_sound_mbeats, slice_silence_mbeats) do
+  defp export_sample_form(name, preset_id) do
     to_form(
       %{
         "name" => to_string(name),
-        "pad_sound_mbeats" => to_string(pad_sound_mbeats),
-        "slice_silence_mbeats" => to_string(slice_silence_mbeats)
+        "preset_id" => to_string(preset_id)
       },
       as: :export
     )
   end
 
   defp default_export_sample_name(record) do
-    "Chord Matrix #{record.id}"
+    "Chord Matrix #{record.id} - #{active_preset_name(record)}"
   end
+
+  defp active_preset_name(record) do
+    case Enum.find(record.chord_matrix.presets, &(&1.id == record.chord_matrix.active_preset_id)) do
+      nil -> record.chord_matrix.active_preset_id
+      preset -> "#{preset.name} (#{preset.id})"
+    end
+  end
+
+  defp active_preset_export_label(record), do: active_preset_name(record)
 
   defp parse_required_string(value) when is_binary(value) do
     trimmed = String.trim(value)
@@ -1961,6 +2142,17 @@ defmodule MenschWeb.ChordMatrixShowLive do
     to_form(%{"pad_sound_mbeats" => to_string(value)}, as: :chord_matrix)
   end
 
+  defp pad_total_duration_form(value) do
+    to_form(%{"pad_total_duration_mbeats" => to_string(value)}, as: :chord_matrix)
+  end
+
+  defp new_preset_form(name, pad_sound_mbeats) do
+    to_form(
+      %{"name" => to_string(name), "pad_sound_mbeats" => to_string(pad_sound_mbeats)},
+      as: :preset
+    )
+  end
+
   defp frame_mbeats_form(value) do
     to_form(%{"frame_mbeats" => to_string(value)}, as: :chord_matrix)
   end
@@ -1969,18 +2161,33 @@ defmodule MenschWeb.ChordMatrixShowLive do
     chord_matrix.number_rows * chord_matrix.number_columns
   end
 
-  defp export_slice_mbeats(pad_sound_value, silence_value) do
-    case {parse_non_negative_integer(pad_sound_value), parse_non_negative_integer(silence_value)} do
-      {{:ok, pad_sound_mbeats}, {:ok, slice_silence_mbeats}} ->
-        pad_sound_mbeats + slice_silence_mbeats
-
-      _ ->
-        0
+  defp export_slice_mbeats(%ChordMatrix{} = chord_matrix, preset_id) do
+    case Enum.find(chord_matrix.presets, &(&1.id == preset_id)) do
+      nil -> chord_matrix.pad_total_duration_mbeats
+      _preset -> chord_matrix.pad_total_duration_mbeats
     end
   end
 
-  defp export_total_mbeats(%ChordMatrix{} = chord_matrix, pad_sound_value, silence_value) do
-    matrix_total_slices(chord_matrix) * export_slice_mbeats(pad_sound_value, silence_value)
+  defp export_total_mbeats(%ChordMatrix{} = chord_matrix, preset_id) do
+    matrix_total_slices(chord_matrix) * export_slice_mbeats(chord_matrix, preset_id)
+  end
+
+  defp preset_silence_mbeats(%ChordMatrix{} = chord_matrix, preset_id) do
+    case Enum.find(chord_matrix.presets, &(&1.id == preset_id)) do
+      nil -> 0
+      preset -> chord_matrix.pad_total_duration_mbeats - preset.pad_sound_mbeats
+    end
+  end
+
+  defp generated_preset_id(name) do
+    slug =
+      name
+      |> String.downcase()
+      |> String.replace(~r/[^a-z0-9]+/u, "_")
+      |> String.trim("_")
+
+    suffix = System.unique_integer([:positive, :monotonic])
+    "#{if(slug == "", do: "preset", else: slug)}_#{suffix}"
   end
 
   defp time_signature_form({num, den}) do

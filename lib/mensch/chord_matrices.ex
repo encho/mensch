@@ -75,11 +75,22 @@ defmodule Mensch.ChordMatrices do
           {:ok, chord_matrix_record()} | {:error, term()}
   def create_chord_matrix(number_rows, number_columns)
       when is_integer(number_rows) and is_integer(number_columns) do
+    machine = default_machine_config()
+
     with {:ok, chord_matrix} <-
            ChordMatrix.new(%{
              number_rows: number_rows,
              number_columns: number_columns,
-             machine: default_machine_config()
+             pad_total_duration_mbeats: 4000,
+             presets: [
+               %{
+                 id: "preset_default",
+                 name: "Default",
+                 machine: machine,
+                 pad_sound_mbeats: 4000
+               }
+             ],
+             active_preset_id: "preset_default"
            }) do
       storage_dir()
       |> ensure_storage_dir!()
@@ -259,6 +270,18 @@ defmodule Mensch.ChordMatrices do
 
   def update_pad_sound_mbeats(_id, _pad_sound_mbeats), do: {:error, :invalid_params}
 
+  @spec update_pad_total_duration_mbeats(String.t(), integer()) ::
+          {:ok, chord_matrix_record()} | {:error, term()}
+  def update_pad_total_duration_mbeats(id, pad_total_duration_mbeats)
+      when is_binary(id) and is_integer(pad_total_duration_mbeats) do
+    update_chord_matrix(id, fn chord_matrix ->
+      ChordMatrix.set_pad_total_duration_mbeats(chord_matrix, pad_total_duration_mbeats)
+    end)
+  end
+
+  def update_pad_total_duration_mbeats(_id, _pad_total_duration_mbeats),
+    do: {:error, :invalid_params}
+
   @spec update_name(String.t(), String.t()) :: {:ok, chord_matrix_record()} | {:error, term()}
   def update_name(id, name) when is_binary(id) do
     with {:ok, normalized_name} <- parse_required_string(name, "name"),
@@ -314,6 +337,24 @@ defmodule Mensch.ChordMatrices do
   end
 
   def update_machine(_id, _blueprint_id, _additional_params), do: {:error, :invalid_params}
+
+  @spec add_preset(String.t(), map()) :: {:ok, chord_matrix_record()} | {:error, term()}
+  def add_preset(id, preset_attrs) when is_binary(id) and is_map(preset_attrs) do
+    update_chord_matrix(id, fn chord_matrix ->
+      ChordMatrix.add_preset(chord_matrix, preset_attrs)
+    end)
+  end
+
+  def add_preset(_id, _preset_attrs), do: {:error, :invalid_params}
+
+  @spec activate_preset(String.t(), String.t()) :: {:ok, chord_matrix_record()} | {:error, term()}
+  def activate_preset(id, preset_id) when is_binary(id) and is_binary(preset_id) do
+    update_chord_matrix(id, fn chord_matrix ->
+      ChordMatrix.activate_preset(chord_matrix, preset_id)
+    end)
+  end
+
+  def activate_preset(_id, _preset_id), do: {:error, :invalid_params}
 
   @spec assign_progression_to_row(String.t(), integer(), String.t(), String.t(), [ChordSpec.t()]) ::
           {:ok, chord_matrix_record()} | {:error, term()}

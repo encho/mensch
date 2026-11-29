@@ -87,15 +87,17 @@ defmodule Mensch.ChordMatrixPadPlayer do
   end
 
   defp build_pad_performance(%ChordMatrix{} = chord_matrix, %ChordSpec{} = chord_spec) do
+    {:ok, active_preset} = ChordMatrix.active_preset(chord_matrix)
+
     materialize_opts = %{
       name: "Chord Matrix Pad Preview",
-      blueprint_id: machine_blueprint_id(chord_matrix),
+      blueprint_id: machine_blueprint_id(active_preset),
       bpm: chord_matrix.bpm,
       time_signature: chord_matrix.time_signature,
       frame_mbeats: chord_matrix.frame_mbeats,
-      chord_duration_mbeats: chord_matrix.pad_sound_mbeats,
+      chord_duration_mbeats: active_preset.pad_sound_mbeats,
       silence_after_chord_mbeats: 0,
-      blueprint_additional_params: machine_additional_params(chord_matrix),
+      blueprint_additional_params: machine_additional_params(active_preset),
       chord: chord_spec
     }
 
@@ -119,20 +121,20 @@ defmodule Mensch.ChordMatrixPadPlayer do
     error in [ArgumentError, RuntimeError] -> {:error, Exception.message(error)}
   end
 
-  defp machine_blueprint_id(%ChordMatrix{machine: machine}) when is_map(machine) do
+  defp machine_blueprint_id(%{machine: machine}) when is_map(machine) do
     Map.get(machine, :blueprint_id) || Map.get(machine, "blueprint_id") ||
       SampleBlueprint.default_blueprint_id()
   end
 
-  defp machine_blueprint_id(_chord_matrix), do: SampleBlueprint.default_blueprint_id()
+  defp machine_blueprint_id(_preset), do: SampleBlueprint.default_blueprint_id()
 
-  defp machine_additional_params(%ChordMatrix{machine: machine}) when is_map(machine) do
+  defp machine_additional_params(%{machine: machine}) when is_map(machine) do
     value = Map.get(machine, :additional_params) || Map.get(machine, "additional_params") || %{}
 
     if is_map(value), do: value, else: %{}
   end
 
-  defp machine_additional_params(_chord_matrix), do: %{}
+  defp machine_additional_params(_preset), do: %{}
 
   defp cache_key(record, row, column) do
     id = Map.get(record, :id)

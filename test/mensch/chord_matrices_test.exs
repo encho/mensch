@@ -160,11 +160,11 @@ defmodule Mensch.ChordMatricesTest do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
     assert matrix_record.chord_matrix.pad_sound_mbeats == 4000
 
-    assert {:ok, updated_record} = ChordMatrices.update_pad_sound_mbeats(matrix_record.id, 8000)
-    assert updated_record.chord_matrix.pad_sound_mbeats == 8000
+    assert {:ok, updated_record} = ChordMatrices.update_pad_sound_mbeats(matrix_record.id, 3000)
+    assert updated_record.chord_matrix.pad_sound_mbeats == 3000
 
     assert {:ok, reloaded_record} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
-    assert reloaded_record.chord_matrix.pad_sound_mbeats == 8000
+    assert reloaded_record.chord_matrix.pad_sound_mbeats == 3000
 
     assert {:error, :invalid_pad_sound_mbeats} =
              ChordMatrices.update_pad_sound_mbeats(matrix_record.id, 0)
@@ -232,6 +232,10 @@ defmodule Mensch.ChordMatricesTest do
 
     assert {:ok, _record} = ChordMatrices.update_frame_mbeats(matrix_record.id, 25)
 
+    assert {:ok, _record} = ChordMatrices.update_pad_sound_mbeats(matrix_record.id, 3000)
+
+    assert {:ok, _record} = ChordMatrices.update_pad_total_duration_mbeats(matrix_record.id, 3500)
+
     assert {:ok, _record} =
              ChordMatrices.update_machine(
                matrix_record.id,
@@ -264,11 +268,7 @@ defmodule Mensch.ChordMatricesTest do
     assert {:ok, result} =
              ChordMatrices.export_matrix_to_sample_db(
                matrix_record.id,
-               %{
-                 name: "Matrix Export Test",
-                 pad_sound_mbeats: 3000,
-                 slice_silence_mbeats: 500
-               },
+               %{name: "Matrix Export Test"},
                register: false
              )
 
@@ -276,6 +276,7 @@ defmodule Mensch.ChordMatricesTest do
 
     sample = result.sample
     assert sample.chord_matrix_id == matrix_record.id
+    assert sample.chord_matrix_preset_id == matrix_record.chord_matrix.active_preset_id
 
     assert {:ok, stored_record} = SampleDb.fetch_sample(sample.id)
     assert stored_record.sample.id == sample.id
@@ -325,11 +326,7 @@ defmodule Mensch.ChordMatricesTest do
     assert {:ok, result} =
              ChordMatrices.export_matrix_to_sample_db(
                matrix_record.id,
-               %{
-                 name: "Matrix Export Chord Spec",
-                 pad_sound_mbeats: 4000,
-                 slice_silence_mbeats: 0
-               },
+               %{name: "Matrix Export Chord Spec"},
                register: false
              )
 

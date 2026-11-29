@@ -186,17 +186,17 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
-    assert render(view) =~ "Pad Sound 4000 mbeats"
+    assert render(view) =~ "Active Preset Sound 4000 mbeats"
 
     view
-    |> form("#matrix-pad-sound-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "6000"}})
+    |> form("#matrix-pad-sound-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "3000"}})
     |> render_submit()
 
     assert render(view) =~ "Pad sound updated"
-    assert render(view) =~ "Pad Sound 6000 mbeats"
+    assert render(view) =~ "Active Preset Sound 3000 mbeats"
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
-    assert persisted.chord_matrix.pad_sound_mbeats == 6000
+    assert persisted.chord_matrix.pad_sound_mbeats == 3000
   end
 
   test "shows default frame mbeats and allows updating it", %{conn: conn} do
@@ -347,28 +347,15 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
 
     assert has_element?(
              view,
-             "input[name='export[name]'][value='Chord Matrix #{matrix_record.id}']"
+             "input[name='export[name]'][value='Chord Matrix #{matrix_record.id} - Default (preset_default)']"
            )
 
-    assert has_element?(view, "input[name='export[pad_sound_mbeats]'][value='4000']")
-    assert has_element?(view, "input[name='export[slice_silence_mbeats]'][value='0']")
+    assert render(view) =~ "Active Preset"
+    assert render(view) =~ "Default (preset_default)"
 
     assert render(view) =~ "Total slices: 4"
     assert render(view) =~ "Slice length: 4000 mbeats"
     assert render(view) =~ "Total duration: 16000 mbeats"
-
-    view
-    |> form("#export-matrix-sample-form", %{
-      "export" => %{
-        "name" => "Chord Matrix #{matrix_record.id}",
-        "pad_sound_mbeats" => "4000",
-        "slice_silence_mbeats" => "4000"
-      }
-    })
-    |> render_change()
-
-    assert render(view) =~ "Slice length: 8000 mbeats"
-    assert render(view) =~ "Total duration: 32000 mbeats"
   end
 
   test "shows samples linked to the matrix", %{conn: conn} do

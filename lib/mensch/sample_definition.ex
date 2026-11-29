@@ -12,6 +12,7 @@ defmodule Mensch.SampleDefinition do
     :folder,
     :name,
     :chord_matrix_id,
+    :chord_matrix_preset_id,
     :created_at,
     :sample_context,
     :sample_entries,
@@ -25,6 +26,7 @@ defmodule Mensch.SampleDefinition do
           folder: String.t(),
           name: String.t(),
           chord_matrix_id: String.t() | nil,
+          chord_matrix_preset_id: String.t() | nil,
           created_at: DateTime.t() | nil,
           sample_context: SampleContext.t(),
           sample_entries: [SampleEntry.t()],
@@ -51,6 +53,11 @@ defmodule Mensch.SampleDefinition do
           (not is_binary(definition.chord_matrix_id) or
              String.trim(definition.chord_matrix_id) == "") ->
         {:error, {:invalid_chord_matrix_id, definition.chord_matrix_id}}
+
+      not is_nil(definition.chord_matrix_preset_id) and
+          (not is_binary(definition.chord_matrix_preset_id) or
+             String.trim(definition.chord_matrix_preset_id) == "") ->
+        {:error, {:invalid_chord_matrix_preset_id, definition.chord_matrix_preset_id}}
 
       not is_nil(definition.created_at) and not match?(%DateTime{}, definition.created_at) ->
         {:error, {:invalid_created_at, definition.created_at}}

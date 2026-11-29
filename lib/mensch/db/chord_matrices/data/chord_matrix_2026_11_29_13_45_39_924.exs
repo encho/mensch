@@ -7,6 +7,7 @@
     number_columns: 8,
     bpm: 120,
     frame_mbeats: 50,
+    pad_total_duration_mbeats: 4000,
     pad_sound_mbeats: 4000,
     time_signature: {4, 4},
     machine: %{
@@ -17,6 +18,18 @@
         "pressure_attack_mbeats" => 50.0
       }
     },
+    presets: [
+      %{
+        id: "preset_default",
+        name: "Default",
+        machine: %{
+          blueprint_id: "progression__alternating_wander__dv1",
+          additional_params: %{"direction_mode" => "alternate", "number_of_inversions" => 8}
+        },
+        pad_sound_mbeats: 4000
+      }
+    ],
+    active_preset_id: "preset_default",
     assignments: %{
       {0, 0} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{

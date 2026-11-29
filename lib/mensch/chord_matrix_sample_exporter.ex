@@ -22,23 +22,17 @@ defmodule Mensch.ChordMatrixSampleExporter do
       when is_map(record) and is_map(opts) and is_list(export_opts) do
     with {:ok, chord_matrix} <- fetch_chord_matrix(record),
          {:ok, name} <- parse_required_string(opts[:name] || opts["name"], "name"),
-         {:ok, pad_sound_mbeats} <-
-           parse_positive_integer(
-             opts[:pad_sound_mbeats] || opts["pad_sound_mbeats"],
-             "pad_sound_mbeats"
-           ),
-         {:ok, slice_silence_mbeats} <-
-           parse_non_negative_integer(
-             opts[:slice_silence_mbeats] || opts["slice_silence_mbeats"] || 0,
-             "slice_silence_mbeats"
+         {:ok, preset} <-
+           resolve_export_preset(
+             chord_matrix,
+             opts[:preset_id] || opts["preset_id"]
            ),
          sample <-
            build_sample_definition(
              record,
              chord_matrix,
              name,
-             pad_sound_mbeats,
-             slice_silence_mbeats
+             preset
            ),
          {:ok, result} <-
            SampleBlueprint.export_sample_definition_to_sample_db(
@@ -51,7 +45,7 @@ defmodule Mensch.ChordMatrixSampleExporter do
 
   def export_to_sample_db(_record, _opts, _export_opts), do: {:error, :invalid_params}
 
-  defp build_sample_definition(record, chord_matrix, name, pad_sound_mbeats, slice_silence_mbeats) do
+  defp build_sample_definition(record, chord_matrix, name, preset) do
     sample_context =
       SampleContext.new!(%{
         bpm: chord_matrix.bpm,
@@ -59,7 +53,9 @@ defmodule Mensch.ChordMatrixSampleExporter do
         frame_mbeats: chord_matrix.frame_mbeats
       })
 
-    slice_mbeats = pad_sound_mbeats + slice_silence_mbeats
+    pad_sound_mbeats = preset.pad_sound_mbeats
+    slice_mbeats = chord_matrix.pad_total_duration_mbeats
+    slice_silence_mbeats = slice_mbeats - pad_sound_mbeats
     total_slices = chord_matrix.number_rows * chord_matrix.number_columns
     total_length_mbeats = total_slices * slice_mbeats
 
@@ -77,7 +73,7 @@ defmodule Mensch.ChordMatrixSampleExporter do
               })
 
             %{chord_spec: built_chord_spec, machine: machine} =
-              entry_material_for_chord(chord_matrix, chord_spec, pad_sound_mbeats)
+              entry_material_for_chord(chord_matrix, preset, chord_spec, pad_sound_mbeats)
 
             entry =
               SampleEntry.new!(%{
@@ -101,12 +97,14 @@ defmodule Mensch.ChordMatrixSampleExporter do
       folder: @default_folder,
       name: name,
       chord_matrix_id: Map.get(record, :id),
+      chord_matrix_preset_id: preset.id,
       sample_context: sample_context,
       sample_entries: entries,
       total_length_mbeats: total_length_mbeats,
       blueprint_meta: %{
         source: "chord_matrix",
         chord_matrix_id: Map.get(record, :id),
+        chord_matrix_preset_id: preset.id,
         pad_sound_mbeats: pad_sound_mbeats,
         slice_silence_mbeats: slice_silence_mbeats,
         slice_mbeats: slice_mbeats,
@@ -116,16 +114,16 @@ defmodule Mensch.ChordMatrixSampleExporter do
     })
   end
 
-  defp entry_material_for_chord(chord_matrix, chord_spec, pad_sound_mbeats) do
+  defp entry_material_for_chord(chord_matrix, preset, chord_spec, pad_sound_mbeats) do
     opts = %{
       name: "Chord Matrix Export Template",
-      blueprint_id: machine_blueprint_id(chord_matrix),
+      blueprint_id: machine_blueprint_id(preset),
       bpm: chord_matrix.bpm,
       time_signature: chord_matrix.time_signature,
       frame_mbeats: chord_matrix.frame_mbeats,
       chord_duration_mbeats: pad_sound_mbeats,
       silence_after_chord_mbeats: 0,
-      blueprint_additional_params: machine_additional_params(chord_matrix),
+      blueprint_additional_params: machine_additional_params(preset),
       chord: chord_spec
     }
 
@@ -152,20 +150,36 @@ defmodule Mensch.ChordMatrixSampleExporter do
     end
   end
 
-  defp machine_blueprint_id(%ChordMatrix{machine: machine}) when is_map(machine) do
+  defp machine_blueprint_id(%{machine: machine}) when is_map(machine) do
     Map.get(machine, :blueprint_id) || Map.get(machine, "blueprint_id") ||
       SampleBlueprint.default_blueprint_id()
   end
 
-  defp machine_blueprint_id(_chord_matrix), do: SampleBlueprint.default_blueprint_id()
+  defp machine_blueprint_id(_preset), do: SampleBlueprint.default_blueprint_id()
 
-  defp machine_additional_params(%ChordMatrix{machine: machine}) when is_map(machine) do
+  defp machine_additional_params(%{machine: machine}) when is_map(machine) do
     value = Map.get(machine, :additional_params) || Map.get(machine, "additional_params") || %{}
 
     if is_map(value), do: value, else: %{}
   end
 
-  defp machine_additional_params(_chord_matrix), do: %{}
+  defp machine_additional_params(_preset), do: %{}
+
+  defp resolve_export_preset(%ChordMatrix{} = chord_matrix, nil) do
+    ChordMatrix.active_preset(chord_matrix)
+  end
+
+  defp resolve_export_preset(%ChordMatrix{} = chord_matrix, preset_id)
+       when is_binary(preset_id) do
+    normalized = String.trim(preset_id)
+
+    case Enum.find(chord_matrix.presets, &(&1.id == normalized)) do
+      nil -> {:error, :preset_not_found}
+      preset -> {:ok, preset}
+    end
+  end
+
+  defp resolve_export_preset(_chord_matrix, _preset_id), do: {:error, :preset_not_found}
 
   defp generated_id(name, record_id) do
     base =
@@ -188,29 +202,4 @@ defmodule Mensch.ChordMatrixSampleExporter do
   end
 
   defp parse_required_string(_value, field), do: {:error, "#{field} is required"}
-
-  defp parse_positive_integer(value, _field) when is_integer(value) and value > 0,
-    do: {:ok, value}
-
-  defp parse_positive_integer(value, field) when is_binary(value) do
-    case Integer.parse(value) do
-      {parsed, ""} when parsed > 0 -> {:ok, parsed}
-      _ -> {:error, "#{field} must be a positive integer"}
-    end
-  end
-
-  defp parse_positive_integer(_value, field), do: {:error, "#{field} must be a positive integer"}
-
-  defp parse_non_negative_integer(value, _field) when is_integer(value) and value >= 0,
-    do: {:ok, value}
-
-  defp parse_non_negative_integer(value, field) when is_binary(value) do
-    case Integer.parse(value) do
-      {parsed, ""} when parsed >= 0 -> {:ok, parsed}
-      _ -> {:error, "#{field} must be a non-negative integer"}
-    end
-  end
-
-  defp parse_non_negative_integer(_value, field),
-    do: {:error, "#{field} must be a non-negative integer"}
 end

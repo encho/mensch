@@ -8,6 +8,8 @@
       "chord-matrix-chord-matrix-2026-11-29-13-51-56-948-chord_matrix_2026_11_29_13_51_56_948-982",
     folder: "Generated",
     name: "Chord Matrix chord_matrix_2026_11_29_13_51_56_948",
+    chord_matrix_id: "chord_matrix_2026_11_29_13_51_56_948",
+    chord_matrix_preset_id: "preset_default",
     created_at: ~U[2026-11-29 14:00:19Z],
     sample_context: %Mensch.SampleContext{bpm: 120, time_signature: {4, 4}, frame_mbeats: 50},
     sample_entries: [
@@ -350,6 +352,7 @@
       slice_mbeats: 4000,
       total_slices: 16,
       chord_matrix_id: "chord_matrix_2026_11_29_13_51_56_948",
+      chord_matrix_preset_id: "preset_default",
       traversal: "row_major"
     }
   },

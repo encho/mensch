@@ -7,6 +7,7 @@
     folder: "Generated",
     name: "aaaaa",
     chord_matrix_id: "chord_matrix_2026_11_29_14_07_14_984",
+    chord_matrix_preset_id: "preset_default",
     created_at: ~U[2026-11-29 14:15:38Z],
     sample_context: %Mensch.SampleContext{bpm: 120, time_signature: {4, 4}, frame_mbeats: 50},
     sample_entries: [
@@ -39,20 +40,21 @@
           params: %Mensch.Machines.DynamicVoicingParams{
             direction: :down,
             number_of_inversions: 8,
-            modulation_strategy: %Mensch.Machines.DynamicVoicing.NoteModulationStrategies.DynamicVoicingEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              pressure_curve: :sine,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "dynamic_voicing"
-            }
+            modulation_strategy:
+              %Mensch.Machines.DynamicVoicing.NoteModulationStrategies.DynamicVoicingEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                pressure_curve: :sine,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "dynamic_voicing"
+              }
           }
         }
       },
@@ -85,20 +87,21 @@
           params: %Mensch.Machines.DynamicVoicingParams{
             direction: :down,
             number_of_inversions: 8,
-            modulation_strategy: %Mensch.Machines.DynamicVoicing.NoteModulationStrategies.DynamicVoicingEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              pressure_curve: :sine,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "dynamic_voicing"
-            }
+            modulation_strategy:
+              %Mensch.Machines.DynamicVoicing.NoteModulationStrategies.DynamicVoicingEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                pressure_curve: :sine,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "dynamic_voicing"
+              }
           }
         }
       }
@@ -112,6 +115,7 @@
       slice_mbeats: 4000,
       total_slices: 16,
       chord_matrix_id: "chord_matrix_2026_11_29_14_07_14_984",
+      chord_matrix_preset_id: "preset_default",
       traversal: "row_major"
     }
   },
