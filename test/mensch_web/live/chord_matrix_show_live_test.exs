@@ -6,10 +6,12 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
   alias Mensch.ChordMatrices
   alias Mensch.ChordProgressions
   alias Mensch.Harmony.ChordSpec
+  alias Mensch.SampleDb
 
   setup do
     original_matrices_dir = Application.get_env(:mensch, :chord_matrices_dir)
     original_progressions_dir = Application.get_env(:mensch, :chord_progressions_dir)
+    original_samples_dir = Application.get_env(:mensch, :samples_dir)
 
     matrices_dir =
       Path.join(
@@ -23,11 +25,19 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
         "mensch_chord_matrix_show_progressions_#{System.unique_integer([:positive])}"
       )
 
+    samples_dir =
+      Path.join(
+        System.tmp_dir!(),
+        "mensch_chord_matrix_show_samples_#{System.unique_integer([:positive])}"
+      )
+
     Application.put_env(:mensch, :chord_matrices_dir, matrices_dir)
     Application.put_env(:mensch, :chord_progressions_dir, progressions_dir)
+    Application.put_env(:mensch, :samples_dir, samples_dir)
 
     File.mkdir_p!(matrices_dir)
     File.mkdir_p!(progressions_dir)
+    File.mkdir_p!(samples_dir)
 
     on_exit(fn ->
       if original_matrices_dir do
@@ -42,8 +52,15 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
         Application.delete_env(:mensch, :chord_progressions_dir)
       end
 
+      if original_samples_dir do
+        Application.put_env(:mensch, :samples_dir, original_samples_dir)
+      else
+        Application.delete_env(:mensch, :samples_dir)
+      end
+
       File.rm_rf(matrices_dir)
       File.rm_rf(progressions_dir)
+      File.rm_rf(samples_dir)
     end)
 
     :ok
@@ -352,6 +369,28 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
 
     assert render(view) =~ "Slice length: 8000 mbeats"
     assert render(view) =~ "Total duration: 32000 mbeats"
+  end
+
+  test "shows samples linked to the matrix", %{conn: conn} do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+
+    assert {:ok, _result} =
+             ChordMatrices.export_matrix_to_sample_db(
+               matrix_record.id,
+               %{
+                 name: "Matrix Sample A",
+                 pad_sound_mbeats: 2000,
+                 slice_silence_mbeats: 0
+               },
+               register: false
+             )
+
+    [sample] = SampleDb.list_samples_for_chord_matrix(matrix_record.id)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
+
+    assert has_element?(view, "#matrix-samples-list")
+    assert has_element?(view, "#matrix-sample-#{sample.id}", "Matrix Sample A")
   end
 
   test "shows detail mpe charts only when enabled and a pad is pressed", %{conn: conn} do

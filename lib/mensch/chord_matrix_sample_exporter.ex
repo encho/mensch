@@ -1,6 +1,6 @@
 defmodule Mensch.ChordMatrixSampleExporter do
   @moduledoc """
-  Exports a chord matrix as a generated sample module in `sample_db`.
+  Exports a chord matrix as a persisted sample record in `db/samples/data`.
 
   Exported samples use equal slices across the full matrix grid.
   Unassigned pads consume full silent slices by reserving timeline space.
@@ -100,6 +100,7 @@ defmodule Mensch.ChordMatrixSampleExporter do
       created_at: DateTime.utc_now() |> DateTime.truncate(:second),
       folder: @default_folder,
       name: name,
+      chord_matrix_id: Map.get(record, :id),
       sample_context: sample_context,
       sample_entries: entries,
       total_length_mbeats: total_length_mbeats,

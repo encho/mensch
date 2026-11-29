@@ -10,6 +10,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
   alias Mensch.SampleContext
   alias Mensch.SampleBlueprint
   alias Mensch.PerformanceAssembler
+  alias Mensch.SampleDb
   alias MenschWeb.FullPianoKeyboard
 
   @mpe_chart_colors ["#FF7A1A", "#2FD5C8", "#75B8FF", "#B188FF", "#9BF25A", "#FF5D8F"]
@@ -53,6 +54,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
      |> assign(:bulk_assign_confirm, nil)
      |> assign(:show_export_sample_modal, false)
      |> assign(:export_sample_form, export_sample_form("Chord Matrix Sample", 4000, 0))
+     |> assign(:matrix_samples, [])
      |> assign(:preview_note_channels, [])
      |> assign(:preview_stop_ref, nil)}
   end
@@ -61,9 +63,12 @@ defmodule MenschWeb.ChordMatrixShowLive do
   def handle_params(%{"id" => id}, _uri, socket) do
     case ChordMatrices.fetch_chord_matrix(id) do
       {:ok, record} ->
+        matrix_samples = SampleDb.list_samples_for_chord_matrix(record.id)
+
         {:noreply,
          socket
          |> assign(:record, record)
+         |> assign(:matrix_samples, matrix_samples)
          |> assign(:name_form, matrix_name_form(record.name))
          |> assign(:bpm_form, bpm_form(record.chord_matrix.bpm))
          |> assign(:frame_mbeats_form, frame_mbeats_form(record.chord_matrix.frame_mbeats))
@@ -1461,6 +1466,31 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 <% nil -> %>
                   <p class="mt-2 font-mono text-xs text-zinc-400">Select a pad on the board.</p>
               <% end %>
+            </div>
+
+            <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
+              <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                Samples
+              </h3>
+
+              <div
+                :if={@matrix_samples == []}
+                class="mt-2 rounded-sm border border-zinc-700/60 bg-zinc-950/70 p-2"
+              >
+                <p class="font-mono text-xs text-zinc-400">No samples linked to this matrix.</p>
+              </div>
+
+              <div :if={@matrix_samples != []} id="matrix-samples-list" class="mt-2 space-y-2">
+                <.link
+                  :for={sample <- @matrix_samples}
+                  id={"matrix-sample-#{sample.id}"}
+                  navigate={~p"/samples/#{sample.id}"}
+                  class="block rounded-sm border border-zinc-700/70 bg-zinc-950/70 px-2.5 py-2 transition-colors duration-150 hover:border-zinc-500"
+                >
+                  <p class="truncate font-mono text-xs text-zinc-100">{sample.name}</p>
+                  <p class="mt-1 truncate font-mono text-[10px] text-zinc-500">{sample.id}</p>
+                </.link>
+              </div>
             </div>
 
             <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">

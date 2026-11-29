@@ -275,9 +275,11 @@ defmodule Mensch.ChordMatricesTest do
     assert File.exists?(result.file)
 
     sample = result.sample
+    assert sample.chord_matrix_id == matrix_record.id
 
     assert {:ok, stored_record} = SampleDb.fetch_sample(sample.id)
     assert stored_record.sample.id == sample.id
+    assert stored_record.sample.chord_matrix_id == matrix_record.id
 
     assert sample.sample_context.frame_mbeats == 25
     assert sample.total_length_mbeats == 10_500
@@ -334,6 +336,7 @@ defmodule Mensch.ChordMatricesTest do
     assert File.exists?(result.file)
 
     sample = result.sample
+    assert sample.chord_matrix_id == matrix_record.id
     [entry] = sample.sample_entries
 
     assert entry.chord_spec.voicing.inversion_resolution_mode == :anchor_then_wander

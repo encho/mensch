@@ -12,7 +12,7 @@
     machine: %{
       blueprint_id: "progression__alternating_wander__dv1",
       additional_params: %{
-        "direction_mode" => "alternate",
+        "direction_mode" => "down",
         "number_of_inversions" => 8,
         "pressure_attack_mbeats" => 50.0
       }
@@ -64,6 +64,6 @@
       }
     }
   },
-  updated_at: "2026-11-29T14:07:19Z",
+  updated_at: "2026-11-29T14:15:23Z",
   inserted_at: "2026-11-29T14:07:14Z"
 }

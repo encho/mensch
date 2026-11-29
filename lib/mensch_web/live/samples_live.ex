@@ -8,7 +8,15 @@ defmodule MenschWeb.SamplesLive do
 
   @default_sort "created_at"
   @default_dir "desc"
-  @sortable_columns ["name", "bpm", "time_signature", "duration", "created_at", "machines"]
+  @sortable_columns [
+    "name",
+    "bpm",
+    "time_signature",
+    "duration",
+    "created_at",
+    "machines",
+    "chord_matrix"
+  ]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -67,6 +75,14 @@ defmodule MenschWeb.SamplesLive do
                 <th class="px-3 py-2 font-normal">
                   <.sort_header label="Machines" column="machines" sort={@sort} dir={@dir} />
                 </th>
+                <th class="px-3 py-2 font-normal">
+                  <.sort_header
+                    label="Chord matrix"
+                    column="chord_matrix"
+                    sort={@sort}
+                    dir={@dir}
+                  />
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -84,6 +100,18 @@ defmodule MenschWeb.SamplesLive do
                 <td class="px-3 py-2">{row.duration_label}</td>
                 <td class="px-3 py-2">{row.created_at_label}</td>
                 <td class="px-3 py-2">{row.machines_label}</td>
+                <td class="px-3 py-2">
+                  <%= if row.chord_matrix_id do %>
+                    <.link
+                      navigate={~p"/chord-matrix/#{row.chord_matrix_id}"}
+                      class="text-zinc-100 transition-colors duration-150 hover:text-cyan-200"
+                    >
+                      {row.chord_matrix_id}
+                    </.link>
+                  <% else %>
+                    <span class="text-zinc-500">-</span>
+                  <% end %>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -152,7 +180,9 @@ defmodule MenschWeb.SamplesLive do
         created_at: sample.created_at,
         created_at_label: created_at_label(sample.created_at),
         machines: machines,
-        machines_label: Enum.join(machines, ", ")
+        machines_label: Enum.join(machines, ", "),
+        chord_matrix_id: sample.chord_matrix_id,
+        chord_matrix_sort: String.downcase(sample.chord_matrix_id || "")
       }
     end)
   end
@@ -166,6 +196,7 @@ defmodule MenschWeb.SamplesLive do
         "duration" -> &{&1.duration_mbeats, String.downcase(&1.name)}
         "created_at" -> &{created_at_sort_value(&1.created_at), String.downcase(&1.name)}
         "machines" -> &{&1.machines_label, String.downcase(&1.name)}
+        "chord_matrix" -> &{&1.chord_matrix_sort, String.downcase(&1.name)}
         _ -> &{created_at_sort_value(&1.created_at), String.downcase(&1.name)}
       end
 

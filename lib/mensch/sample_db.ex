@@ -60,7 +60,10 @@ defmodule Mensch.SampleDb do
           _ -> now
         end
 
-      sample = with_normalized_total_length(sample)
+      sample =
+        sample
+        |> normalize_chord_matrix_id()
+        |> with_normalized_total_length()
 
       record = %{
         version: @current_version,
@@ -126,6 +129,17 @@ defmodule Mensch.SampleDb do
       :desc
     )
   end
+
+  @doc "Returns all samples generated from a specific chord matrix id."
+  @spec list_samples_for_chord_matrix(String.t()) :: [SampleDefinition.t()]
+  def list_samples_for_chord_matrix(chord_matrix_id) when is_binary(chord_matrix_id) do
+    normalized_id = String.trim(chord_matrix_id)
+
+    default_samples()
+    |> Enum.filter(&(&1.chord_matrix_id == normalized_id))
+  end
+
+  def list_samples_for_chord_matrix(_chord_matrix_id), do: []
 
   @doc "Returns default context used by ad hoc single-chord rendering."
   @spec default_sample_context() :: SampleContext.t()
@@ -268,6 +282,19 @@ defmodule Mensch.SampleDb do
       trimmed == "" -> {:error, "sample title is required"}
       String.length(trimmed) > 120 -> {:error, "sample title must be at most 120 characters"}
       true -> {:ok, trimmed}
+    end
+  end
+
+  defp normalize_chord_matrix_id(%SampleDefinition{} = sample) do
+    case sample.chord_matrix_id do
+      nil ->
+        sample
+
+      value when is_binary(value) ->
+        %SampleDefinition{sample | chord_matrix_id: String.trim(value)}
+
+      _ ->
+        sample
     end
   end
 
