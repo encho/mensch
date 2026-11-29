@@ -378,6 +378,16 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
 
     assert has_element?(view, "#matrix-samples-list")
     assert has_element?(view, "#matrix-sample-#{sample.id}", "Matrix Sample A")
+    assert has_element?(view, "a[href='/chord-matrix/#{matrix_record.id}/samples/#{sample.id}']")
+
+    {:ok, sample_view, _html} =
+      live(conn, ~p"/chord-matrix/#{matrix_record.id}/samples/#{sample.id}")
+
+    assert has_element?(
+             sample_view,
+             "a[href='/chord-matrix/#{matrix_record.id}']",
+             "Back to Chord Matrix"
+           )
   end
 
   test "deletes sample attached to active preset", %{conn: conn} do

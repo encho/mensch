@@ -91,6 +91,7 @@ defmodule MenschWeb.HomeLive do
       |> assign(:chart_grid, %{subbeat_xs: [], beat_xs: [], bar_xs: []})
       |> assign(:note_matrix_grid, %{subbeat_pcts: [], beat_pcts: [], bar_pcts: []})
       |> assign(:samples, samples)
+      |> assign(:chord_matrix_id, nil)
       |> assign(:active_sample_index, active_sample_index)
       |> assign(:sample_title_form, sample_title_form(Map.get(active_sample, :name, "")))
       |> assign(:sample_entries, sample_entries)
@@ -117,20 +118,24 @@ defmodule MenschWeb.HomeLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
+    chord_matrix_id = Map.get(params, "id")
     sample_id = Map.get(params, "sample_id")
 
-    case sample_index_from_param(socket.assigns.samples, sample_id) do
+    case sample_index_from_param(socket.assigns.samples, chord_matrix_id, sample_id) do
       nil ->
         {:noreply,
          socket
          |> put_flash(:error, "Sample not found")
-         |> push_navigate(to: ~p"/samples")}
+         |> push_navigate(to: ~p"/chord-matrix/#{chord_matrix_id}")}
 
       index when index == socket.assigns.active_sample_index ->
-        {:noreply, socket}
+        {:noreply, assign(socket, :chord_matrix_id, chord_matrix_id)}
 
       index ->
-        {:noreply, assign_active_sample(socket, index)}
+        {:noreply,
+         socket
+         |> assign(:chord_matrix_id, chord_matrix_id)
+         |> assign_active_sample(index)}
     end
   end
 
@@ -349,11 +354,18 @@ defmodule MenschWeb.HomeLive do
       )
 
     ~H"""
-    <Layouts.app flash={@flash} midi_status={@midi_status} nav_active={:samples}>
+    <Layouts.app flash={@flash} midi_status={@midi_status} nav_active={:chord_matrix}>
       <div class="w-full">
         <div id="render-section" class="min-w-0 space-y-4">
           <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div class="space-y-1">
+              <.link
+                navigate={~p"/chord-matrix/#{@chord_matrix_id}"}
+                class="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wide text-zinc-400 transition-colors duration-150 hover:text-zinc-200"
+              >
+                <.icon name="hero-arrow-left" class="size-3.5" /> Back to Chord Matrix
+              </.link>
+
               <.form for={@sample_title_form} id="sample-title-form" phx-submit="save_sample_title">
                 <div class="flex items-center gap-2">
                   <input
@@ -863,12 +875,17 @@ defmodule MenschWeb.HomeLive do
     |> assign(:manual_stop, manual_stop)
   end
 
-  defp sample_index_from_param(samples, sample_id)
-       when is_list(samples) and is_binary(sample_id) do
-    Enum.find_index(samples, fn sample -> Map.get(sample, :id) == sample_id end)
+  defp sample_index_from_param(samples, chord_matrix_id, sample_id)
+       when is_list(samples) and is_binary(chord_matrix_id) and is_binary(sample_id) do
+    normalized_matrix_id = String.trim(chord_matrix_id)
+
+    Enum.find_index(samples, fn sample ->
+      Map.get(sample, :id) == sample_id and
+        Map.get(sample, :chord_matrix_id) == normalized_matrix_id
+    end)
   end
 
-  defp sample_index_from_param(_samples, _sample_id), do: nil
+  defp sample_index_from_param(_samples, _chord_matrix_id, _sample_id), do: nil
 
   defp assign_active_sample(socket, index) when is_integer(index) do
     case Enum.at(socket.assigns.samples, index) do

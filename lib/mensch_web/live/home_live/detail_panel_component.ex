@@ -127,7 +127,11 @@ defmodule MenschWeb.HomeLive.DetailPanelComponent do
           <span>All frames</span>
           <div class="flex items-center gap-3">
             <span class="text-[10px] uppercase tracking-wide text-zinc-500">Filtered by active chords</span>
-            <form phx-change="set_debug_rows_filters" class="flex items-center gap-2 normal-case">
+            <form
+              id="detail-debug-rows-filters-form"
+              phx-change="set_debug_rows_filters"
+              class="flex items-center gap-2 normal-case"
+            >
               <label for="debug-on-filter" class="text-[10px] uppercase tracking-wide text-zinc-500">
                 on
               </label>

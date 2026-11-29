@@ -18,14 +18,13 @@ defmodule MenschWeb.Router do
     pipe_through :browser
 
     get "/", HomeRedirectController, :index
-    live "/samples", SamplesLive
-    live "/samples/:sample_id", HomeLive
     live "/chord-lab", ChordLabLive
     live "/chord-progressions", ChordProgressionsLive
     live "/chord-progressions/new", ProgressionLive
     live "/chord-progressions/:id", ChordProgressionShowLive
     live "/chord-matrix", ChordMatrixLive
     live "/chord-matrix/:id", ChordMatrixShowLive
+    live "/chord-matrix/:id/samples/:sample_id", HomeLive
     live "/scale-lab", ScaleLabLive
     live "/scale-chord-lab", ScaleChordLabLive
     post "/panic-stop", SafetyController, :panic_stop

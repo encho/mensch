@@ -38,7 +38,7 @@ defmodule MenschWeb.Layouts do
   attr :nav_active, :atom,
     default: nil,
     doc:
-      "active navbar destination (:samples, :chord_lab, :progression, :chord_matrix, :scale_lab, or :scale_chord_lab)"
+      "active navbar destination (:chord_lab, :progression, :chord_matrix, :scale_lab, or :scale_chord_lab)"
 
   attr :bpm, :integer,
     default: nil,
@@ -93,26 +93,15 @@ defmodule MenschWeb.Layouts do
             </form>
 
             <.link
-              navigate={~p"/samples"}
-              title="Sample library"
-              aria-label="Sample library"
+              navigate={~p"/chord-matrix"}
+              title="Chord Matrix"
+              aria-label="Chord Matrix"
               class={[
                 "ui-radius-btn relative flex size-9 items-center justify-center border text-white/70 transition-colors duration-150",
-                nav_button_class(@nav_active == :samples)
+                nav_button_class(@nav_active == :chord_matrix)
               ]}
             >
-              <.icon name="hero-folder-open" class="size-4" />
-            </.link>
-            <.link
-              navigate={~p"/chord-lab"}
-              title="Chord Lab"
-              aria-label="Chord Lab"
-              class={[
-                "ui-radius-btn relative flex size-9 items-center justify-center border text-white/70 transition-colors duration-150",
-                nav_button_class(@nav_active == :chord_lab)
-              ]}
-            >
-              <.icon name="hero-musical-note" class="size-4" />
+              <.icon name="hero-view-columns" class="size-4" />
             </.link>
             <.link
               navigate={~p"/chord-progressions"}
@@ -126,15 +115,15 @@ defmodule MenschWeb.Layouts do
               <.icon name="hero-arrow-path-rounded-square" class="size-4" />
             </.link>
             <.link
-              navigate={~p"/chord-matrix"}
-              title="Chord Matrix"
-              aria-label="Chord Matrix"
+              navigate={~p"/chord-lab"}
+              title="Chord Lab"
+              aria-label="Chord Lab"
               class={[
                 "ui-radius-btn relative flex size-9 items-center justify-center border text-white/70 transition-colors duration-150",
-                nav_button_class(@nav_active == :chord_matrix)
+                nav_button_class(@nav_active == :chord_lab)
               ]}
             >
-              <.icon name="hero-view-columns" class="size-4" />
+              <.icon name="hero-musical-note" class="size-4" />
             </.link>
             <.link
               navigate={~p"/scale-lab"}

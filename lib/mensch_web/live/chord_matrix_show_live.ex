@@ -1742,7 +1742,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 <.link
                   :for={sample <- @matrix_samples}
                   id={"matrix-sample-#{sample.id}"}
-                  navigate={~p"/samples/#{sample.id}"}
+                  navigate={~p"/chord-matrix/#{@record.id}/samples/#{sample.id}"}
                   class="block rounded-sm border border-zinc-700/70 bg-zinc-950/70 px-2.5 py-2 transition-colors duration-150 hover:border-zinc-500"
                 >
                   <p class="truncate font-mono text-xs text-zinc-100">{sample.name}</p>
