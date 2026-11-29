@@ -339,6 +339,116 @@ defmodule Mensch.ChordMatricesTest do
     assert entry.chord_spec.voicing.inversion_resolution_mode == :anchor_then_wander
   end
 
+  test "matrix fields are locked after first sample is materialized" do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+
+    assert {:ok, _result} =
+             ChordMatrices.export_matrix_to_sample_db(
+               matrix_record.id,
+               %{name: "Lock Matrix"},
+               register: false
+             )
+
+    assert {:error, :matrix_locked_by_samples} = ChordMatrices.update_bpm(matrix_record.id, 140)
+
+    assert {:error, :matrix_locked_by_samples} =
+             ChordMatrices.update_frame_mbeats(matrix_record.id, 25)
+
+    assert {:error, :matrix_locked_by_samples} =
+             ChordMatrices.update_pad_total_duration_mbeats(matrix_record.id, 3500)
+
+    assert {:error, :matrix_locked_by_samples} =
+             ChordMatrices.update_time_signature(matrix_record.id, {7, 8})
+
+    assert {:error, :matrix_locked_by_samples} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 0, chord(:c, :maj7), %{})
+  end
+
+  test "preset lock is per preset and each preset can have only one sample" do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+
+    assert {:ok, matrix_record} =
+             ChordMatrices.add_preset(matrix_record.id, %{
+               id: "preset_alt",
+               name: "Alt",
+               machine: matrix_record.chord_matrix.machine,
+               pad_sound_mbeats: 3000
+             })
+
+    assert {:ok, _matrix_record} = ChordMatrices.activate_preset(matrix_record.id, "preset_alt")
+
+    assert {:ok, _result} =
+             ChordMatrices.export_matrix_to_sample_db(
+               matrix_record.id,
+               %{name: "Lock Preset", preset_id: "preset_alt"},
+               register: false
+             )
+
+    assert {:error, :preset_sample_already_exists} =
+             ChordMatrices.export_matrix_to_sample_db(
+               matrix_record.id,
+               %{name: "Lock Preset Again", preset_id: "preset_alt"},
+               register: false
+             )
+
+    assert {:error, :preset_locked_by_sample} =
+             ChordMatrices.update_pad_sound_mbeats(matrix_record.id, 2500)
+
+    assert {:error, :preset_locked_by_sample} =
+             ChordMatrices.update_machine(
+               matrix_record.id,
+               "progression__steady_strum__strum1",
+               %{
+                 "velocity" => "95",
+                 "pressure_attack_mbeats" => "120.0",
+                 "pressure_curve" => "triangle"
+               }
+             )
+
+    assert {:ok, _matrix_record} =
+             ChordMatrices.activate_preset(matrix_record.id, "preset_default")
+
+    assert {:ok, _matrix_record} = ChordMatrices.update_pad_sound_mbeats(matrix_record.id, 3500)
+  end
+
+  test "delete_sample_for_preset removes attached sample and allows re-export" do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+
+    assert {:ok, _result} =
+             ChordMatrices.export_matrix_to_sample_db(
+               matrix_record.id,
+               %{name: "Preset Sample"},
+               register: false
+             )
+
+    assert [sample] =
+             SampleDb.list_samples_for_chord_matrix_preset(
+               matrix_record.id,
+               matrix_record.chord_matrix.active_preset_id
+             )
+
+    assert {:ok, %{deleted_count: 1, deleted_sample_ids: [deleted_id]}} =
+             ChordMatrices.delete_sample_for_preset(
+               matrix_record.id,
+               matrix_record.chord_matrix.active_preset_id
+             )
+
+    assert deleted_id == sample.id
+
+    assert [] ==
+             SampleDb.list_samples_for_chord_matrix_preset(
+               matrix_record.id,
+               matrix_record.chord_matrix.active_preset_id
+             )
+
+    assert {:ok, _result} =
+             ChordMatrices.export_matrix_to_sample_db(
+               matrix_record.id,
+               %{name: "Preset Sample Again"},
+               register: false
+             )
+  end
+
   test "insert and remove row shifts assignments as expected" do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
 

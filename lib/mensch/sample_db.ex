@@ -141,6 +141,39 @@ defmodule Mensch.SampleDb do
 
   def list_samples_for_chord_matrix(_chord_matrix_id), do: []
 
+  @doc "Returns all samples generated from a specific chord matrix preset."
+  @spec list_samples_for_chord_matrix_preset(String.t(), String.t()) :: [SampleDefinition.t()]
+  def list_samples_for_chord_matrix_preset(chord_matrix_id, chord_matrix_preset_id)
+      when is_binary(chord_matrix_id) and is_binary(chord_matrix_preset_id) do
+    normalized_matrix_id = String.trim(chord_matrix_id)
+    normalized_preset_id = String.trim(chord_matrix_preset_id)
+
+    default_samples()
+    |> Enum.filter(
+      &(&1.chord_matrix_id == normalized_matrix_id and
+          &1.chord_matrix_preset_id == normalized_preset_id)
+    )
+  end
+
+  def list_samples_for_chord_matrix_preset(_chord_matrix_id, _chord_matrix_preset_id), do: []
+
+  @doc "Returns true when the chord matrix has at least one generated sample."
+  @spec has_samples_for_chord_matrix?(String.t()) :: boolean()
+  def has_samples_for_chord_matrix?(chord_matrix_id) when is_binary(chord_matrix_id) do
+    list_samples_for_chord_matrix(chord_matrix_id) != []
+  end
+
+  def has_samples_for_chord_matrix?(_chord_matrix_id), do: false
+
+  @doc "Returns true when the chord matrix preset already has at least one generated sample."
+  @spec has_sample_for_chord_matrix_preset?(String.t(), String.t()) :: boolean()
+  def has_sample_for_chord_matrix_preset?(chord_matrix_id, chord_matrix_preset_id)
+      when is_binary(chord_matrix_id) and is_binary(chord_matrix_preset_id) do
+    list_samples_for_chord_matrix_preset(chord_matrix_id, chord_matrix_preset_id) != []
+  end
+
+  def has_sample_for_chord_matrix_preset?(_chord_matrix_id, _chord_matrix_preset_id), do: false
+
   @doc "Returns default context used by ad hoc single-chord rendering."
   @spec default_sample_context() :: SampleContext.t()
   def default_sample_context do
@@ -191,6 +224,22 @@ defmodule Mensch.SampleDb do
 
   def rename_sample_title(_sample_id, _new_title),
     do: {:error, "sample_id and title must be strings"}
+
+  @doc "Deletes a persisted sample record by id."
+  @spec delete_sample(String.t()) :: :ok | {:error, term()}
+  def delete_sample(sample_id) when is_binary(sample_id) do
+    with {:ok, normalized_id} <- normalize_non_empty(sample_id, "sample_id") do
+      path = sample_path(normalized_id)
+
+      case File.rm(path) do
+        :ok -> :ok
+        {:error, :enoent} -> {:error, :not_found}
+        {:error, reason} -> {:error, reason}
+      end
+    end
+  end
+
+  def delete_sample(_sample_id), do: {:error, :invalid_params}
 
   defp normalize_loaded_record(id, %{} = record) do
     with {:ok, version} <- fetch_required_field(record, :version),

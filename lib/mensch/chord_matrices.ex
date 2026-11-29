@@ -10,6 +10,7 @@ defmodule Mensch.ChordMatrices do
   alias Mensch.Harmony.ChordSpec
   alias Mensch.ChordMatrixSampleExporter
   alias Mensch.SampleBlueprint
+  alias Mensch.SampleDb
 
   @type chord_matrix_record :: %{
           version: pos_integer(),
@@ -127,7 +128,7 @@ defmodule Mensch.ChordMatrices do
         %{} = source
       )
       when is_binary(id) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.assign_chord_to_pad(chord_matrix, row, column, chord_spec, source)
     end)
   end
@@ -138,7 +139,7 @@ defmodule Mensch.ChordMatrices do
   @spec clear_pad_assignment(String.t(), integer(), integer()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
   def clear_pad_assignment(id, row, column) when is_binary(id) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.clear_pad_assignment(chord_matrix, row, column)
     end)
   end
@@ -148,7 +149,7 @@ defmodule Mensch.ChordMatrices do
   @spec insert_row_before(String.t(), integer()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
   def insert_row_before(id, row_index) when is_binary(id) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.insert_row_before(chord_matrix, row_index)
     end)
   end
@@ -157,7 +158,7 @@ defmodule Mensch.ChordMatrices do
 
   @spec insert_row_after(String.t(), integer()) :: {:ok, chord_matrix_record()} | {:error, term()}
   def insert_row_after(id, row_index) when is_binary(id) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.insert_row_after(chord_matrix, row_index)
     end)
   end
@@ -166,7 +167,7 @@ defmodule Mensch.ChordMatrices do
 
   @spec remove_row(String.t(), integer()) :: {:ok, chord_matrix_record()} | {:error, term()}
   def remove_row(id, row_index) when is_binary(id) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.remove_row(chord_matrix, row_index)
     end)
   end
@@ -176,7 +177,7 @@ defmodule Mensch.ChordMatrices do
   @spec insert_column_left(String.t(), integer()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
   def insert_column_left(id, column_index) when is_binary(id) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.insert_column_left(chord_matrix, column_index)
     end)
   end
@@ -186,7 +187,7 @@ defmodule Mensch.ChordMatrices do
   @spec insert_column_right(String.t(), integer()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
   def insert_column_right(id, column_index) when is_binary(id) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.insert_column_right(chord_matrix, column_index)
     end)
   end
@@ -195,7 +196,7 @@ defmodule Mensch.ChordMatrices do
 
   @spec remove_column(String.t(), integer()) :: {:ok, chord_matrix_record()} | {:error, term()}
   def remove_column(id, column_index) when is_binary(id) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.remove_column(chord_matrix, column_index)
     end)
   end
@@ -204,7 +205,7 @@ defmodule Mensch.ChordMatrices do
 
   @spec move_row_up(String.t(), integer()) :: {:ok, chord_matrix_record()} | {:error, term()}
   def move_row_up(id, row_index) when is_binary(id) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.move_row_up(chord_matrix, row_index)
     end)
   end
@@ -213,7 +214,7 @@ defmodule Mensch.ChordMatrices do
 
   @spec move_row_down(String.t(), integer()) :: {:ok, chord_matrix_record()} | {:error, term()}
   def move_row_down(id, row_index) when is_binary(id) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.move_row_down(chord_matrix, row_index)
     end)
   end
@@ -222,7 +223,7 @@ defmodule Mensch.ChordMatrices do
 
   @spec move_column_left(String.t(), integer()) :: {:ok, chord_matrix_record()} | {:error, term()}
   def move_column_left(id, column_index) when is_binary(id) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.move_column_left(chord_matrix, column_index)
     end)
   end
@@ -232,7 +233,7 @@ defmodule Mensch.ChordMatrices do
   @spec move_column_right(String.t(), integer()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
   def move_column_right(id, column_index) when is_binary(id) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.move_column_right(chord_matrix, column_index)
     end)
   end
@@ -241,7 +242,7 @@ defmodule Mensch.ChordMatrices do
 
   @spec update_bpm(String.t(), integer()) :: {:ok, chord_matrix_record()} | {:error, term()}
   def update_bpm(id, bpm) when is_binary(id) and is_integer(bpm) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.set_bpm(chord_matrix, bpm)
     end)
   end
@@ -252,7 +253,7 @@ defmodule Mensch.ChordMatrices do
           {:ok, chord_matrix_record()} | {:error, term()}
   def update_frame_mbeats(id, frame_mbeats)
       when is_binary(id) and is_integer(frame_mbeats) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.set_frame_mbeats(chord_matrix, frame_mbeats)
     end)
   end
@@ -263,7 +264,7 @@ defmodule Mensch.ChordMatrices do
           {:ok, chord_matrix_record()} | {:error, term()}
   def update_pad_sound_mbeats(id, pad_sound_mbeats)
       when is_binary(id) and is_integer(pad_sound_mbeats) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_active_preset_unlocked(id, fn chord_matrix ->
       ChordMatrix.set_pad_sound_mbeats(chord_matrix, pad_sound_mbeats)
     end)
   end
@@ -274,7 +275,7 @@ defmodule Mensch.ChordMatrices do
           {:ok, chord_matrix_record()} | {:error, term()}
   def update_pad_total_duration_mbeats(id, pad_total_duration_mbeats)
       when is_binary(id) and is_integer(pad_total_duration_mbeats) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.set_pad_total_duration_mbeats(chord_matrix, pad_total_duration_mbeats)
     end)
   end
@@ -307,8 +308,13 @@ defmodule Mensch.ChordMatrices do
 
   def export_matrix_to_sample_db(id, %{} = opts, export_opts)
       when is_binary(id) and is_list(export_opts) do
-    with {:ok, record} <- fetch_chord_matrix(id) do
+    with {:ok, record} <- fetch_chord_matrix(id),
+         {:ok, preset_id} <- export_preset_id(record.chord_matrix, opts),
+         false <- SampleDb.has_sample_for_chord_matrix_preset?(id, preset_id) do
       ChordMatrixSampleExporter.export_to_sample_db(record, opts, export_opts)
+    else
+      true -> {:error, :preset_sample_already_exists}
+      {:error, reason} -> {:error, reason}
     end
   end
 
@@ -318,7 +324,7 @@ defmodule Mensch.ChordMatrices do
           {:ok, chord_matrix_record()} | {:error, term()}
   def update_time_signature(id, {num, den} = time_signature)
       when is_binary(id) and is_integer(num) and is_integer(den) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       ChordMatrix.set_time_signature(chord_matrix, time_signature)
     end)
   end
@@ -330,7 +336,7 @@ defmodule Mensch.ChordMatrices do
   def update_machine(id, blueprint_id, additional_params)
       when is_binary(id) and is_binary(blueprint_id) and is_map(additional_params) do
     with {:ok, machine_config} <- normalize_machine_config(blueprint_id, additional_params) do
-      update_chord_matrix(id, fn chord_matrix ->
+      update_chord_matrix_when_active_preset_unlocked(id, fn chord_matrix ->
         ChordMatrix.set_machine(chord_matrix, machine_config)
       end)
     end
@@ -356,12 +362,35 @@ defmodule Mensch.ChordMatrices do
 
   def activate_preset(_id, _preset_id), do: {:error, :invalid_params}
 
+  @spec delete_sample_for_preset(String.t(), String.t()) :: {:ok, map()} | {:error, term()}
+  def delete_sample_for_preset(id, preset_id) when is_binary(id) and is_binary(preset_id) do
+    normalized_preset_id = String.trim(preset_id)
+
+    with {:ok, record} <- fetch_chord_matrix(id),
+         true <- Enum.any?(record.chord_matrix.presets, &(&1.id == normalized_preset_id)),
+         samples when is_list(samples) <-
+           SampleDb.list_samples_for_chord_matrix_preset(id, normalized_preset_id),
+         true <- samples != [],
+         :ok <- delete_samples(samples) do
+      {:ok,
+       %{
+         deleted_sample_ids: Enum.map(samples, & &1.id),
+         deleted_count: length(samples)
+       }}
+    else
+      false -> {:error, :preset_or_sample_not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def delete_sample_for_preset(_id, _preset_id), do: {:error, :invalid_params}
+
   @spec assign_progression_to_row(String.t(), integer(), String.t(), String.t(), [ChordSpec.t()]) ::
           {:ok, chord_matrix_record()} | {:error, term()}
   def assign_progression_to_row(id, row_index, progression_id, progression_name, chords)
       when is_binary(id) and is_integer(row_index) and is_binary(progression_id) and
              is_binary(progression_name) and is_list(chords) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       assign_progression_to_axis(
         chord_matrix,
         :row,
@@ -383,7 +412,7 @@ defmodule Mensch.ChordMatrices do
   def assign_progression_to_column(id, column_index, progression_id, progression_name, chords)
       when is_binary(id) and is_integer(column_index) and is_binary(progression_id) and
              is_binary(progression_name) and is_list(chords) do
-    update_chord_matrix(id, fn chord_matrix ->
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
       assign_progression_to_axis(
         chord_matrix,
         :column,
@@ -447,16 +476,63 @@ defmodule Mensch.ChordMatrices do
   defp update_chord_matrix(id, updater) when is_function(updater, 1) do
     with {:ok, record} <- fetch_chord_matrix(id),
          {:ok, updated_chord_matrix} <- updater.(record.chord_matrix) do
-      updated_record = %{
-        record
-        | version: @current_version,
-          updated_at: now_iso8601(),
-          chord_matrix: updated_chord_matrix
-      }
+      persist_updated_chord_matrix_record(record, updated_chord_matrix)
+    end
+  end
 
-      with :ok <- write_term_file(chord_matrix_path(id), updated_record) do
-        {:ok, updated_record}
-      end
+  defp update_chord_matrix_when_matrix_unlocked(id, updater) when is_function(updater, 1) do
+    with false <- SampleDb.has_samples_for_chord_matrix?(id) do
+      update_chord_matrix(id, updater)
+    else
+      true -> {:error, :matrix_locked_by_samples}
+    end
+  end
+
+  defp update_chord_matrix_when_active_preset_unlocked(id, updater)
+       when is_function(updater, 1) do
+    with {:ok, record} <- fetch_chord_matrix(id),
+         false <-
+           SampleDb.has_sample_for_chord_matrix_preset?(
+             id,
+             record.chord_matrix.active_preset_id
+           ),
+         {:ok, updated_chord_matrix} <- updater.(record.chord_matrix) do
+      persist_updated_chord_matrix_record(record, updated_chord_matrix)
+    else
+      true -> {:error, :preset_locked_by_sample}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp persist_updated_chord_matrix_record(record, updated_chord_matrix) do
+    updated_record = %{
+      record
+      | version: @current_version,
+        updated_at: now_iso8601(),
+        chord_matrix: updated_chord_matrix
+    }
+
+    with :ok <- write_term_file(chord_matrix_path(record.id), updated_record) do
+      {:ok, updated_record}
+    end
+  end
+
+  defp export_preset_id(chord_matrix, opts) do
+    case opts[:preset_id] || opts["preset_id"] do
+      nil ->
+        {:ok, chord_matrix.active_preset_id}
+
+      preset_id when is_binary(preset_id) ->
+        normalized = String.trim(preset_id)
+
+        if Enum.any?(chord_matrix.presets, &(&1.id == normalized)) do
+          {:ok, normalized}
+        else
+          {:error, :preset_not_found}
+        end
+
+      _ ->
+        {:error, :preset_not_found}
     end
   end
 
@@ -716,5 +792,14 @@ defmodule Mensch.ChordMatrices do
 
   defp now_iso8601 do
     DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+  end
+
+  defp delete_samples(samples) do
+    Enum.reduce_while(samples, :ok, fn sample, :ok ->
+      case SampleDb.delete_sample(sample.id) do
+        :ok -> {:cont, :ok}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
   end
 end

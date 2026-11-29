@@ -230,6 +230,13 @@ defmodule MenschWeb.ChordMatrixShowLive do
        |> assign(:matrix_samples, matrix_samples)
        |> put_flash(:info, "Exported matrix sample to #{result.file}")}
     else
+      {:error, :preset_sample_already_exists} ->
+        {:noreply,
+         socket
+         |> assign(:show_export_sample_modal, true)
+         |> assign(:export_sample_form, export_sample_form(name, preset_id))
+         |> put_flash(:error, "This preset already has a materialized sample")}
+
       {:error, reason} ->
         {:noreply,
          socket
@@ -257,6 +264,12 @@ defmodule MenschWeb.ChordMatrixShowLive do
        )
        |> put_flash(:info, "Pad total duration updated")}
     else
+      {:error, :matrix_locked_by_samples} ->
+        {:noreply,
+         socket
+         |> assign(:pad_total_duration_form, pad_total_duration_form(value))
+         |> put_flash(:error, "Matrix settings are locked because at least one sample exists")}
+
       {:error, reason} ->
         {:noreply,
          socket
@@ -285,6 +298,26 @@ defmodule MenschWeb.ChordMatrixShowLive do
 
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, "Failed to activate preset: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("delete_preset_sample", %{"preset_id" => preset_id}, socket) do
+    case ChordMatrices.delete_sample_for_preset(socket.assigns.record.id, preset_id) do
+      {:ok, %{deleted_count: deleted_count}} ->
+        matrix_samples = SampleDb.list_samples_for_chord_matrix(socket.assigns.record.id)
+
+        {:noreply,
+         socket
+         |> assign(:matrix_samples, matrix_samples)
+         |> put_flash(:info, "Deleted #{deleted_count} preset sample(s)")}
+
+      {:error, :preset_or_sample_not_found} ->
+        {:noreply, put_flash(socket, :error, "No sample found for this preset")}
+
+      {:error, reason} ->
+        {:noreply,
+         put_flash(socket, :error, "Failed to delete preset sample: #{inspect(reason)}")}
     end
   end
 
@@ -354,6 +387,12 @@ defmodule MenschWeb.ChordMatrixShowLive do
        |> assign(:bpm_form, bpm_form(record.chord_matrix.bpm))
        |> put_flash(:info, "BPM updated")}
     else
+      {:error, :matrix_locked_by_samples} ->
+        {:noreply,
+         socket
+         |> assign(:bpm_form, bpm_form(bpm_value))
+         |> put_flash(:error, "Matrix settings are locked because at least one sample exists")}
+
       {:error, :invalid_integer} ->
         {:noreply,
          socket
@@ -382,6 +421,12 @@ defmodule MenschWeb.ChordMatrixShowLive do
        |> assign(:frame_mbeats_form, frame_mbeats_form(record.chord_matrix.frame_mbeats))
        |> put_flash(:info, "Frame mbeats updated")}
     else
+      {:error, :matrix_locked_by_samples} ->
+        {:noreply,
+         socket
+         |> assign(:frame_mbeats_form, frame_mbeats_form(value))
+         |> put_flash(:error, "Matrix settings are locked because at least one sample exists")}
+
       {:error, :invalid_integer} ->
         {:noreply,
          socket
@@ -417,6 +462,12 @@ defmodule MenschWeb.ChordMatrixShowLive do
        |> assign(:pad_sound_form, pad_sound_form(record.chord_matrix.pad_sound_mbeats))
        |> put_flash(:info, "Pad sound updated")}
     else
+      {:error, :preset_locked_by_sample} ->
+        {:noreply,
+         socket
+         |> assign(:pad_sound_form, pad_sound_form(value))
+         |> put_flash(:error, "Active preset is locked because it already has a sample")}
+
       {:error, :invalid_integer} ->
         {:noreply,
          socket
@@ -455,6 +506,15 @@ defmodule MenschWeb.ChordMatrixShowLive do
        |> assign(:time_signature_form, time_signature_form(record.chord_matrix.time_signature))
        |> put_flash(:info, "Time signature updated")}
     else
+      {:error, :matrix_locked_by_samples} ->
+        {:noreply,
+         socket
+         |> assign(
+           :time_signature_form,
+           time_signature_form(%{"numerator" => num, "denominator" => den})
+         )
+         |> put_flash(:error, "Matrix settings are locked because at least one sample exists")}
+
       {:error, :invalid_integer} ->
         {:noreply,
          socket
@@ -515,6 +575,15 @@ defmodule MenschWeb.ChordMatrixShowLive do
          |> assign(:record, record)
          |> assign_machine_settings(record.chord_matrix.machine)
          |> put_flash(:info, "Machine settings updated")}
+
+      {:error, :preset_locked_by_sample} ->
+        normalized_settings = normalize_machine_settings(blueprint_id, additional)
+
+        {:noreply,
+         socket
+         |> assign(:machine_settings, normalized_settings)
+         |> assign(:machine_schema, machine_settings_schema(normalized_settings))
+         |> put_flash(:error, "Active preset is locked because it already has a sample")}
 
       {:error, reason} ->
         normalized_settings = normalize_machine_settings(blueprint_id, additional)
@@ -1124,20 +1193,39 @@ defmodule MenschWeb.ChordMatrixShowLive do
                           preset.id
                         )}
                       </p>
+                      <p
+                        :if={sample_for_preset(@matrix_samples, preset.id)}
+                        class="font-mono text-[10px] text-emerald-300"
+                      >
+                        sample: {sample_for_preset(@matrix_samples, preset.id).name}
+                      </p>
                     </div>
 
-                    <button
-                      id={"activate-preset-#{preset.id}"}
-                      type="button"
-                      phx-click="activate_preset"
-                      phx-value-preset_id={preset.id}
-                      disabled={@record.chord_matrix.active_preset_id == preset.id}
-                      class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:opacity-40"
-                    >
-                      {if @record.chord_matrix.active_preset_id == preset.id,
-                        do: "Active",
-                        else: "Activate"}
-                    </button>
+                    <div class="flex items-center gap-2">
+                      <button
+                        id={"activate-preset-#{preset.id}"}
+                        type="button"
+                        phx-click="activate_preset"
+                        phx-value-preset_id={preset.id}
+                        disabled={@record.chord_matrix.active_preset_id == preset.id}
+                        class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:opacity-40"
+                      >
+                        {if @record.chord_matrix.active_preset_id == preset.id,
+                          do: "Active",
+                          else: "Activate"}
+                      </button>
+
+                      <button
+                        :if={sample_for_preset(@matrix_samples, preset.id)}
+                        id={"delete-preset-sample-#{preset.id}"}
+                        type="button"
+                        phx-click="delete_preset_sample"
+                        phx-value-preset_id={preset.id}
+                        class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                      >
+                        Delete Sample
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -2189,6 +2277,12 @@ defmodule MenschWeb.ChordMatrixShowLive do
     suffix = System.unique_integer([:positive, :monotonic])
     "#{if(slug == "", do: "preset", else: slug)}_#{suffix}"
   end
+
+  defp sample_for_preset(samples, preset_id) when is_list(samples) and is_binary(preset_id) do
+    Enum.find(samples, &(&1.chord_matrix_preset_id == preset_id))
+  end
+
+  defp sample_for_preset(_samples, _preset_id), do: nil
 
   defp time_signature_form({num, den}) do
     to_form(

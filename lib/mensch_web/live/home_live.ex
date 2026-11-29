@@ -2341,9 +2341,15 @@ defmodule MenschWeb.HomeLive do
   defp value_range(frames) do
     values = for frame <- frames, note <- frame.notes, do: note.bend
 
-    case Enum.min_max(values) do
-      {same, same} -> {same - 0.0001, same + 0.0001}
-      {min_v, max_v} -> {min_v, max_v}
+    case values do
+      [] ->
+        {-1.0, 1.0}
+
+      _ ->
+        case Enum.min_max(values) do
+          {same, same} -> {same - 0.0001, same + 0.0001}
+          {min_v, max_v} -> {min_v, max_v}
+        end
     end
   end
 

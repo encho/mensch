@@ -380,6 +380,39 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert has_element?(view, "#matrix-sample-#{sample.id}", "Matrix Sample A")
   end
 
+  test "deletes sample attached to active preset", %{conn: conn} do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+
+    assert {:ok, _result} =
+             ChordMatrices.export_matrix_to_sample_db(
+               matrix_record.id,
+               %{name: "Preset Materialized"},
+               register: false
+             )
+
+    assert [_sample] =
+             SampleDb.list_samples_for_chord_matrix_preset(
+               matrix_record.id,
+               matrix_record.chord_matrix.active_preset_id
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
+
+    assert has_element?(view, "#delete-preset-sample-preset_default")
+
+    view
+    |> element("#delete-preset-sample-preset_default")
+    |> render_click()
+
+    assert render(view) =~ "Deleted 1 preset sample(s)"
+
+    assert [] ==
+             SampleDb.list_samples_for_chord_matrix_preset(
+               matrix_record.id,
+               matrix_record.chord_matrix.active_preset_id
+             )
+  end
+
   test "shows detail mpe charts only when enabled and a pad is pressed", %{conn: conn} do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
 
