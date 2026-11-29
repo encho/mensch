@@ -128,22 +128,22 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert persisted.chord_matrix.bpm == 120
   end
 
-  test "shows default duration and allows updating it", %{conn: conn} do
+  test "shows default pad sound and allows updating it", %{conn: conn} do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
-    assert render(view) =~ "4000 mbeats"
+    assert render(view) =~ "Pad Sound 4000 mbeats"
 
     view
-    |> form("#matrix-duration-form", %{"chord_matrix" => %{"duration_mbeats" => "6000"}})
+    |> form("#matrix-pad-sound-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "6000"}})
     |> render_submit()
 
-    assert render(view) =~ "Duration updated"
-    assert render(view) =~ "6000 mbeats"
+    assert render(view) =~ "Pad sound updated"
+    assert render(view) =~ "Pad Sound 6000 mbeats"
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
-    assert persisted.chord_matrix.duration_mbeats == 6000
+    assert persisted.chord_matrix.pad_sound_mbeats == 6000
   end
 
   test "shows default frame mbeats and allows updating it", %{conn: conn} do
@@ -179,19 +179,19 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert persisted.chord_matrix.frame_mbeats == 50
   end
 
-  test "rejects invalid duration updates", %{conn: conn} do
+  test "rejects invalid pad sound updates", %{conn: conn} do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
     view
-    |> form("#matrix-duration-form", %{"chord_matrix" => %{"duration_mbeats" => "0"}})
+    |> form("#matrix-pad-sound-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "0"}})
     |> render_submit()
 
-    assert render(view) =~ "Duration must be a positive integer"
+    assert render(view) =~ "Pad sound must be a positive integer"
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
-    assert persisted.chord_matrix.duration_mbeats == 4000
+    assert persisted.chord_matrix.pad_sound_mbeats == 4000
   end
 
   test "shows default time signature and allows updating it", %{conn: conn} do
@@ -278,6 +278,44 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     |> render_click()
 
     assert has_element?(view, "#toggle-matrix-play-mode[aria-checked='false']")
+  end
+
+  test "opens export matrix sample modal with default values", %{conn: conn} do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
+
+    view
+    |> element("#open-export-sample-modal")
+    |> render_click()
+
+    assert has_element?(view, "#export-matrix-sample-modal")
+    assert has_element?(view, "#export-matrix-sample-form")
+
+    assert has_element?(
+             view,
+             "input[name='export[name]'][value='Chord Matrix #{matrix_record.id}']"
+           )
+
+    assert has_element?(view, "input[name='export[pad_sound_mbeats]'][value='4000']")
+    assert has_element?(view, "input[name='export[slice_silence_mbeats]'][value='0']")
+
+    assert render(view) =~ "Total slices: 4"
+    assert render(view) =~ "Slice length: 4000 mbeats"
+    assert render(view) =~ "Total duration: 16000 mbeats"
+
+    view
+    |> form("#export-matrix-sample-form", %{
+      "export" => %{
+        "name" => "Chord Matrix #{matrix_record.id}",
+        "pad_sound_mbeats" => "4000",
+        "slice_silence_mbeats" => "4000"
+      }
+    })
+    |> render_change()
+
+    assert render(view) =~ "Slice length: 8000 mbeats"
+    assert render(view) =~ "Total duration: 32000 mbeats"
   end
 
   test "shows detail mpe charts only when enabled and a pad is pressed", %{conn: conn} do

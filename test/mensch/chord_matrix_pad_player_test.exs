@@ -18,7 +18,7 @@ defmodule Mensch.ChordMatrixPadPlayerTest do
         number_columns: 1,
         bpm: 120,
         frame_mbeats: 25,
-        duration_mbeats: 4000,
+        pad_sound_mbeats: 4000,
         time_signature: {4, 4},
         machine: %{
           blueprint_id: "progression__steady_strum__strum1",

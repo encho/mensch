@@ -8,6 +8,7 @@ defmodule Mensch.ChordMatrices do
 
   alias Mensch.Harmony.ChordMatrix
   alias Mensch.Harmony.ChordSpec
+  alias Mensch.ChordMatrixSampleExporter
   alias Mensch.SampleBlueprint
 
   @type chord_matrix_record :: %{
@@ -18,7 +19,7 @@ defmodule Mensch.ChordMatrices do
           chord_matrix: ChordMatrix.t()
         }
 
-  @current_version 7
+  @current_version 8
 
   @spec list_chord_matrices() :: [map()]
   def list_chord_matrices do
@@ -244,16 +245,29 @@ defmodule Mensch.ChordMatrices do
 
   def update_frame_mbeats(_id, _frame_mbeats), do: {:error, :invalid_params}
 
-  @spec update_duration_mbeats(String.t(), integer()) ::
+  @spec update_pad_sound_mbeats(String.t(), integer()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
-  def update_duration_mbeats(id, duration_mbeats)
-      when is_binary(id) and is_integer(duration_mbeats) do
+  def update_pad_sound_mbeats(id, pad_sound_mbeats)
+      when is_binary(id) and is_integer(pad_sound_mbeats) do
     update_chord_matrix(id, fn chord_matrix ->
-      ChordMatrix.set_duration_mbeats(chord_matrix, duration_mbeats)
+      ChordMatrix.set_pad_sound_mbeats(chord_matrix, pad_sound_mbeats)
     end)
   end
 
-  def update_duration_mbeats(_id, _duration_mbeats), do: {:error, :invalid_params}
+  def update_pad_sound_mbeats(_id, _pad_sound_mbeats), do: {:error, :invalid_params}
+
+  @spec export_matrix_to_sample_db(String.t(), map(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def export_matrix_to_sample_db(id, opts, export_opts \\ [])
+
+  def export_matrix_to_sample_db(id, %{} = opts, export_opts)
+      when is_binary(id) and is_list(export_opts) do
+    with {:ok, record} <- fetch_chord_matrix(id) do
+      ChordMatrixSampleExporter.export_to_sample_db(record, opts, export_opts)
+    end
+  end
+
+  def export_matrix_to_sample_db(_id, _opts, _export_opts), do: {:error, :invalid_params}
 
   @spec update_time_signature(String.t(), {integer(), integer()}) ::
           {:ok, chord_matrix_record()} | {:error, term()}

@@ -6,7 +6,7 @@
     number_columns: 4,
     bpm: 120,
     frame_mbeats: 50,
-    duration_mbeats: 4000,
+    pad_sound_mbeats: 4000,
     time_signature: {4, 4},
     machine: %{
       additional_params: %{

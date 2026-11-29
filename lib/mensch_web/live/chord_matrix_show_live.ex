@@ -45,11 +45,13 @@ defmodule MenschWeb.ChordMatrixShowLive do
      |> assign(:progression_records, %{})
      |> assign(:bpm_form, to_form(%{"bpm" => "120"}, as: :chord_matrix))
      |> assign(:frame_mbeats_form, frame_mbeats_form(50))
-     |> assign(:duration_form, duration_form(4000))
+     |> assign(:pad_sound_form, pad_sound_form(4000))
      |> assign(:time_signature_form, time_signature_form({4, 4}))
      |> assign(:machine_settings, machine_settings)
      |> assign(:machine_schema, machine_settings_schema(machine_settings))
      |> assign(:bulk_assign_confirm, nil)
+     |> assign(:show_export_sample_modal, false)
+     |> assign(:export_sample_form, export_sample_form("Chord Matrix Sample", 4000, 0))
      |> assign(:preview_note_channels, [])
      |> assign(:preview_stop_ref, nil)}
   end
@@ -63,8 +65,16 @@ defmodule MenschWeb.ChordMatrixShowLive do
          |> assign(:record, record)
          |> assign(:bpm_form, bpm_form(record.chord_matrix.bpm))
          |> assign(:frame_mbeats_form, frame_mbeats_form(record.chord_matrix.frame_mbeats))
-         |> assign(:duration_form, duration_form(record.chord_matrix.duration_mbeats))
+         |> assign(:pad_sound_form, pad_sound_form(record.chord_matrix.pad_sound_mbeats))
          |> assign(:time_signature_form, time_signature_form(record.chord_matrix.time_signature))
+         |> assign(
+           :export_sample_form,
+           export_sample_form(
+             default_export_sample_name(record),
+             record.chord_matrix.pad_sound_mbeats,
+             0
+           )
+         )
          |> assign_machine_settings(record.chord_matrix.machine)
          |> assign_keyboard_from_selected_pad()}
 
@@ -154,6 +164,73 @@ defmodule MenschWeb.ChordMatrixShowLive do
   end
 
   @impl true
+  def handle_event("open_export_sample_modal", _params, socket) do
+    record = socket.assigns.record
+
+    {:noreply,
+     socket
+     |> assign(:show_export_sample_modal, true)
+     |> assign(
+       :export_sample_form,
+       export_sample_form(
+         default_export_sample_name(record),
+         record.chord_matrix.pad_sound_mbeats,
+         0
+       )
+     )}
+  end
+
+  @impl true
+  def handle_event("close_export_sample_modal", _params, socket) do
+    {:noreply, assign(socket, :show_export_sample_modal, false)}
+  end
+
+  @impl true
+  def handle_event("change_export_sample_form", %{"export" => params}, socket) do
+    name = Map.get(params, "name", "")
+    pad_sound_value = Map.get(params, "pad_sound_mbeats", "")
+    silence_value = Map.get(params, "slice_silence_mbeats", "")
+
+    {:noreply,
+     socket
+     |> assign(:show_export_sample_modal, true)
+     |> assign(:export_sample_form, export_sample_form(name, pad_sound_value, silence_value))}
+  end
+
+  @impl true
+  def handle_event("export_matrix_sample", %{"export" => params}, socket) do
+    name = Map.get(params, "name", "")
+    pad_sound_value = Map.get(params, "pad_sound_mbeats", "")
+    silence_value = Map.get(params, "slice_silence_mbeats", "")
+
+    with {:ok, normalized_name} <- parse_required_string(name),
+         {:ok, pad_sound_mbeats} <- parse_positive_integer(pad_sound_value),
+         {:ok, slice_silence_mbeats} <- parse_non_negative_integer(silence_value),
+         {:ok, result} <-
+           ChordMatrices.export_matrix_to_sample_db(
+             socket.assigns.record.id,
+             %{
+               name: normalized_name,
+               pad_sound_mbeats: pad_sound_mbeats,
+               slice_silence_mbeats: slice_silence_mbeats
+             },
+             register: true
+           ) do
+      {:noreply,
+       socket
+       |> assign(:show_export_sample_modal, false)
+       |> put_flash(:info, "Exported matrix sample to #{result.file}")}
+    else
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> assign(:show_export_sample_modal, true)
+         |> assign(:export_sample_form, export_sample_form(name, pad_sound_value, silence_value))
+         |> put_flash(:error, "Export failed: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
   def handle_event("update_bpm", %{"chord_matrix" => %{"bpm" => bpm_value}}, socket) do
     with {:ok, parsed_bpm} <- parse_positive_integer(bpm_value),
          {:ok, record} <- ChordMatrices.update_bpm(socket.assigns.record.id, parsed_bpm) do
@@ -210,33 +287,36 @@ defmodule MenschWeb.ChordMatrixShowLive do
 
   @impl true
   def handle_event(
-        "update_duration_mbeats",
-        %{"chord_matrix" => %{"duration_mbeats" => value}},
+        "update_pad_sound_mbeats",
+        %{"chord_matrix" => %{"pad_sound_mbeats" => value}},
         socket
       ) do
-    with {:ok, parsed_duration_mbeats} <- parse_positive_integer(value),
+    with {:ok, parsed_pad_sound_mbeats} <- parse_positive_integer(value),
          {:ok, record} <-
-           ChordMatrices.update_duration_mbeats(socket.assigns.record.id, parsed_duration_mbeats) do
+           ChordMatrices.update_pad_sound_mbeats(
+             socket.assigns.record.id,
+             parsed_pad_sound_mbeats
+           ) do
       {:noreply,
        socket
        |> assign(:record, record)
-       |> assign(:duration_form, duration_form(record.chord_matrix.duration_mbeats))
-       |> put_flash(:info, "Duration updated")}
+       |> assign(:pad_sound_form, pad_sound_form(record.chord_matrix.pad_sound_mbeats))
+       |> put_flash(:info, "Pad sound updated")}
     else
       {:error, :invalid_integer} ->
         {:noreply,
          socket
-         |> assign(:duration_form, duration_form(value))
-         |> put_flash(:error, "Duration must be a positive integer")}
+         |> assign(:pad_sound_form, pad_sound_form(value))
+         |> put_flash(:error, "Pad sound must be a positive integer")}
 
-      {:error, :invalid_duration_mbeats} ->
+      {:error, :invalid_pad_sound_mbeats} ->
         {:noreply,
          socket
-         |> assign(:duration_form, duration_form(value))
-         |> put_flash(:error, "Duration must be a positive integer")}
+         |> assign(:pad_sound_form, pad_sound_form(value))
+         |> put_flash(:error, "Pad sound must be a positive integer")}
 
       {:error, reason} ->
-        {:noreply, put_flash(socket, :error, "Failed to update duration: #{inspect(reason)}")}
+        {:noreply, put_flash(socket, :error, "Failed to update pad sound: #{inspect(reason)}")}
     end
   end
 
@@ -738,7 +818,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
                   Frame {@record.chord_matrix.frame_mbeats} mbeats
                 </span>
                 <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                  {@record.chord_matrix.duration_mbeats} mbeats
+                  Pad Sound {@record.chord_matrix.pad_sound_mbeats} mbeats
                 </span>
                 <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
                   TS {elem(@record.chord_matrix.time_signature, 0)}/{elem(
@@ -796,25 +876,25 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 </.form>
 
                 <.form
-                  for={@duration_form}
-                  id="matrix-duration-form"
-                  phx-submit="update_duration_mbeats"
+                  for={@pad_sound_form}
+                  id="matrix-pad-sound-form"
+                  phx-submit="update_pad_sound_mbeats"
                   class="flex flex-wrap items-end gap-2"
                 >
                   <.input
-                    field={@duration_form[:duration_mbeats]}
+                    field={@pad_sound_form[:pad_sound_mbeats]}
                     type="number"
                     min="1"
-                    label="Duration (mbeats)"
+                    label="Pad Sound (mbeats)"
                     required
                   />
 
                   <button
-                    id="matrix-duration-save"
+                    id="matrix-pad-sound-save"
                     type="submit"
                     class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
                   >
-                    Save Duration
+                    Save Pad Sound
                   </button>
                 </.form>
 
@@ -848,6 +928,15 @@ defmodule MenschWeb.ChordMatrixShowLive do
                     Save Time Signature
                   </button>
                 </.form>
+
+                <button
+                  id="open-export-sample-modal"
+                  type="button"
+                  phx-click="open_export_sample_modal"
+                  class="rounded-sm border border-emerald-600/80 bg-emerald-900/25 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                >
+                  Save Matrix As Sample
+                </button>
               </div>
 
               <form
@@ -1442,6 +1531,87 @@ defmodule MenschWeb.ChordMatrixShowLive do
             </div>
           </div>
         <% end %>
+
+        <%= if @show_export_sample_modal do %>
+          <div
+            id="export-matrix-sample-modal"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+          >
+            <div class="w-full max-w-xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+              <h4 class="font-mono text-sm text-zinc-100">Save Matrix As Sample</h4>
+
+              <.form
+                for={@export_sample_form}
+                id="export-matrix-sample-form"
+                as={:export}
+                phx-change="change_export_sample_form"
+                phx-submit="export_matrix_sample"
+                class="mt-3 space-y-3"
+              >
+                <.input
+                  field={@export_sample_form[:name]}
+                  type="text"
+                  label="Sample Name"
+                  required
+                />
+
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <.input
+                    field={@export_sample_form[:pad_sound_mbeats]}
+                    type="number"
+                    min="1"
+                    label="Pad Sound (mbeats)"
+                    required
+                  />
+
+                  <.input
+                    field={@export_sample_form[:slice_silence_mbeats]}
+                    type="number"
+                    min="0"
+                    label="Slice Silence (mbeats)"
+                    required
+                  />
+                </div>
+
+                <div class="rounded-sm border border-zinc-700/60 bg-zinc-950/80 p-2 font-mono text-xs text-zinc-300">
+                  <p>Total slices: {matrix_total_slices(@record.chord_matrix)}</p>
+                  <p>
+                    Slice length: {export_slice_mbeats(
+                      @export_sample_form[:pad_sound_mbeats].value,
+                      @export_sample_form[:slice_silence_mbeats].value
+                    )} mbeats
+                  </p>
+                  <p>
+                    Total duration: {export_total_mbeats(
+                      @record.chord_matrix,
+                      @export_sample_form[:pad_sound_mbeats].value,
+                      @export_sample_form[:slice_silence_mbeats].value
+                    )} mbeats
+                  </p>
+                </div>
+
+                <div class="flex items-center justify-end gap-2">
+                  <button
+                    id="export-matrix-sample-cancel"
+                    type="button"
+                    phx-click="close_export_sample_modal"
+                    class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    id="export-matrix-sample-submit"
+                    type="submit"
+                    class="rounded-sm border border-emerald-500/90 bg-emerald-900/30 px-2.5 py-1.5 font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-300"
+                  >
+                    Save Sample
+                  </button>
+                </div>
+              </.form>
+            </div>
+          </div>
+        <% end %>
       </section>
     </Layouts.app>
     """
@@ -1675,12 +1845,52 @@ defmodule MenschWeb.ChordMatrixShowLive do
     to_form(%{"bpm" => to_string(value)}, as: :chord_matrix)
   end
 
-  defp duration_form(value) do
-    to_form(%{"duration_mbeats" => to_string(value)}, as: :chord_matrix)
+  defp export_sample_form(name, pad_sound_mbeats, slice_silence_mbeats) do
+    to_form(
+      %{
+        "name" => to_string(name),
+        "pad_sound_mbeats" => to_string(pad_sound_mbeats),
+        "slice_silence_mbeats" => to_string(slice_silence_mbeats)
+      },
+      as: :export
+    )
+  end
+
+  defp default_export_sample_name(record) do
+    "Chord Matrix #{record.id}"
+  end
+
+  defp parse_required_string(value) when is_binary(value) do
+    trimmed = String.trim(value)
+    if trimmed == "", do: {:error, "name is required"}, else: {:ok, trimmed}
+  end
+
+  defp parse_required_string(_value), do: {:error, "name is required"}
+
+  defp pad_sound_form(value) do
+    to_form(%{"pad_sound_mbeats" => to_string(value)}, as: :chord_matrix)
   end
 
   defp frame_mbeats_form(value) do
     to_form(%{"frame_mbeats" => to_string(value)}, as: :chord_matrix)
+  end
+
+  defp matrix_total_slices(%ChordMatrix{} = chord_matrix) do
+    chord_matrix.number_rows * chord_matrix.number_columns
+  end
+
+  defp export_slice_mbeats(pad_sound_value, silence_value) do
+    case {parse_non_negative_integer(pad_sound_value), parse_non_negative_integer(silence_value)} do
+      {{:ok, pad_sound_mbeats}, {:ok, slice_silence_mbeats}} ->
+        pad_sound_mbeats + slice_silence_mbeats
+
+      _ ->
+        0
+    end
+  end
+
+  defp export_total_mbeats(%ChordMatrix{} = chord_matrix, pad_sound_value, silence_value) do
+    matrix_total_slices(chord_matrix) * export_slice_mbeats(pad_sound_value, silence_value)
   end
 
   defp time_signature_form({num, den}) do

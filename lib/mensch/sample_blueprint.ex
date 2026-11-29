@@ -54,15 +54,71 @@ defmodule Mensch.SampleBlueprint do
     end
   end
 
+  @doc """
+  Materializes a single normalized sample entry for one chord.
+
+  This uses the same normalization and blueprint build pipeline as `build/1`,
+  but enforces a single input chord and returns the first generated entry with
+  the computed sample timing context.
+  """
+  @spec materialize_single_entry(map()) ::
+          {:ok,
+           %{
+             sample_entry: SampleEntry.t(),
+             sample_context: SampleContext.t(),
+             total_length_mbeats: non_neg_integer()
+           }}
+          | {:error, String.t()}
+  def materialize_single_entry(opts) when is_map(opts) do
+    with {:ok, chord} <- normalize_single_chord(opts[:chord] || opts["chord"]),
+         build_opts <- single_entry_build_opts(opts, chord),
+         {:ok, %SampleDefinition{} = sample} <- build(build_opts),
+         {:ok, sample_entry} <- extract_single_entry(sample.sample_entries) do
+      {:ok,
+       %{
+         sample_entry: sample_entry,
+         sample_context: sample.sample_context,
+         total_length_mbeats: sample.total_length_mbeats
+       }}
+    end
+  end
+
+  def materialize_single_entry(_opts), do: {:error, "opts must be a map"}
+
   @spec export_to_sample_db(map(), keyword()) :: {:ok, map()} | {:error, String.t()}
   def export_to_sample_db(opts, export_opts \\ []) when is_map(opts) and is_list(export_opts) do
     register? = Keyword.get(export_opts, :register, true)
     module_suffix = Keyword.get(export_opts, :module_suffix)
+    preserve_frame_mbeats = Keyword.get(export_opts, :preserve_frame_mbeats, false)
 
     with {:ok, normalized} <- normalize_build_opts(opts),
          {:ok, sample} <- build_from_normalized(normalized),
          {:ok, module_name, file_name} <- module_and_file_name(sample, module_suffix),
-         :ok <- write_export_module(module_name, file_name, sample),
+         :ok <-
+           write_export_module(module_name, file_name, sample,
+             preserve_frame_mbeats: preserve_frame_mbeats
+           ),
+         :ok <- maybe_register_module(module_name, register?) do
+      {:ok, %{sample: sample, module: module_name, file: file_name, registered: register?}}
+    end
+  end
+
+  @spec export_sample_definition_to_sample_db(SampleDefinition.t(), keyword()) ::
+          {:ok, map()} | {:error, String.t()}
+  def export_sample_definition_to_sample_db(
+        %SampleDefinition{} = sample,
+        export_opts \\ []
+      )
+      when is_list(export_opts) do
+    register? = Keyword.get(export_opts, :register, true)
+    module_suffix = Keyword.get(export_opts, :module_suffix)
+    preserve_frame_mbeats = Keyword.get(export_opts, :preserve_frame_mbeats, false)
+
+    with {:ok, module_name, file_name} <- module_and_file_name(sample, module_suffix),
+         :ok <-
+           write_export_module(module_name, file_name, sample,
+             preserve_frame_mbeats: preserve_frame_mbeats
+           ),
          :ok <- maybe_register_module(module_name, register?) do
       {:ok, %{sample: sample, module: module_name, file: file_name, registered: register?}}
     end
@@ -407,6 +463,32 @@ defmodule Mensch.SampleBlueprint do
 
   defp parse_time_signature(_), do: {:error, "invalid time_signature"}
 
+  defp normalize_single_chord(nil), do: {:error, "chord is required"}
+
+  defp normalize_single_chord(chord) do
+    case normalize_chord(chord) do
+      {:ok, normalized} ->
+        {:ok, normalized}
+
+      {:error, _reason} ->
+        {:error, "chord must be a valid harmony chord spec or chord parameters"}
+    end
+  end
+
+  defp single_entry_build_opts(opts, chord) do
+    opts
+    |> Map.drop([:chord, "chord", :chords, "chords"])
+    |> Map.put(:chords, [chord])
+  end
+
+  defp extract_single_entry([%SampleEntry{} = sample_entry]), do: {:ok, sample_entry}
+  defp extract_single_entry([]), do: {:error, "generated sample has no entries"}
+
+  defp extract_single_entry(entries) when is_list(entries) do
+    {:error,
+     "single entry materialization expected exactly one generated entry, got #{length(entries)}"}
+  end
+
   defp normalize_chords(chords) when is_list(chords) do
     normalized =
       Enum.map(chords, fn chord ->
@@ -467,10 +549,24 @@ defmodule Mensch.SampleBlueprint do
     end
   end
 
-  defp write_export_module(module_name, file_name, %SampleDefinition{} = sample) do
+  defp write_export_module(module_name, file_name, %SampleDefinition{} = sample, opts \\ []) do
     module_name = normalize_module_name(module_name)
     sample_context = Map.fetch!(sample, :sample_context)
+    preserve_frame_mbeats = Keyword.get(opts, :preserve_frame_mbeats, false)
     sample_entries_literal = sample.sample_entries |> inspect_literal() |> indent_multiline(6)
+
+    {sample_fn_head, frame_mbeats_literal} =
+      if preserve_frame_mbeats do
+        {
+          "def sample(frame_mbeats) when is_integer(frame_mbeats) and frame_mbeats > 0 do",
+          Integer.to_string(sample_context.frame_mbeats)
+        }
+      else
+        {
+          "def sample(frame_mbeats) when is_integer(frame_mbeats) and frame_mbeats > 0 do",
+          "frame_mbeats"
+        }
+      end
 
     total_length_bars_line =
       if is_integer(sample.total_length_bars) and sample.total_length_bars >= 0 do
@@ -504,7 +600,7 @@ defmodule Mensch.SampleBlueprint do
         @behaviour Mensch.SampleDefinition.Provider
 
         @spec sample(pos_integer()) :: SampleDefinition.t()
-        def sample(frame_mbeats) when is_integer(frame_mbeats) and frame_mbeats > 0 do
+        #{sample_fn_head}
           %SampleDefinition{
             id: #{inspect(sample.id)},
             created_at: #{inspect(sample.created_at)},
@@ -514,7 +610,7 @@ defmodule Mensch.SampleBlueprint do
               SampleContext.new!(%{
                 bpm: #{sample_context.bpm},
                 time_signature: #{inspect(sample_context.time_signature)},
-                frame_mbeats: frame_mbeats
+                frame_mbeats: #{frame_mbeats_literal}
               }),
             sample_entries: #{sample_entries_literal}
           }

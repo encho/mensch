@@ -3,7 +3,10 @@ defmodule Mensch.ChordMatricesTest do
 
   alias Mensch.ChordMatrices
   alias Mensch.Harmony.ChordSpec
+  alias Mensch.Machines.Strum
+  alias Mensch.Machines.StrumParams
   alias Mensch.SampleBlueprint
+  alias Mensch.TimelineContext
 
   setup do
     original_dir = Application.get_env(:mensch, :chord_matrices_dir)
@@ -34,7 +37,7 @@ defmodule Mensch.ChordMatricesTest do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
     assert matrix_record.chord_matrix.bpm == 120
     assert matrix_record.chord_matrix.frame_mbeats == 50
-    assert matrix_record.chord_matrix.duration_mbeats == 4000
+    assert matrix_record.chord_matrix.pad_sound_mbeats == 4000
     assert matrix_record.chord_matrix.time_signature == {4, 4}
 
     assert matrix_record.chord_matrix.machine.blueprint_id ==
@@ -109,7 +112,7 @@ defmodule Mensch.ChordMatricesTest do
     assert loaded.chord_matrix.number_columns == 4
     assert loaded.chord_matrix.bpm == 120
     assert loaded.chord_matrix.frame_mbeats == 50
-    assert loaded.chord_matrix.duration_mbeats == 4000
+    assert loaded.chord_matrix.pad_sound_mbeats == 4000
     assert loaded.chord_matrix.time_signature == {4, 4}
     assert loaded.chord_matrix.assignments == %{}
   end
@@ -141,18 +144,18 @@ defmodule Mensch.ChordMatricesTest do
              ChordMatrices.update_time_signature(matrix_record.id, {0, 4})
   end
 
-  test "update_duration_mbeats persists valid values and rejects invalid values" do
+  test "update_pad_sound_mbeats persists valid values and rejects invalid values" do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
-    assert matrix_record.chord_matrix.duration_mbeats == 4000
+    assert matrix_record.chord_matrix.pad_sound_mbeats == 4000
 
-    assert {:ok, updated_record} = ChordMatrices.update_duration_mbeats(matrix_record.id, 8000)
-    assert updated_record.chord_matrix.duration_mbeats == 8000
+    assert {:ok, updated_record} = ChordMatrices.update_pad_sound_mbeats(matrix_record.id, 8000)
+    assert updated_record.chord_matrix.pad_sound_mbeats == 8000
 
     assert {:ok, reloaded_record} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
-    assert reloaded_record.chord_matrix.duration_mbeats == 8000
+    assert reloaded_record.chord_matrix.pad_sound_mbeats == 8000
 
-    assert {:error, :invalid_duration_mbeats} =
-             ChordMatrices.update_duration_mbeats(matrix_record.id, 0)
+    assert {:error, :invalid_pad_sound_mbeats} =
+             ChordMatrices.update_pad_sound_mbeats(matrix_record.id, 0)
   end
 
   test "update_frame_mbeats persists valid values and rejects invalid values" do
@@ -198,6 +201,128 @@ defmodule Mensch.ChordMatricesTest do
 
     assert {:error, "invalid blueprint_id"} =
              ChordMatrices.update_machine(matrix_record.id, "unknown", %{})
+  end
+
+  test "export_matrix_to_sample_db preserves equal slices and silent unassigned pads" do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 3)
+
+    assert {:ok, _record} = ChordMatrices.update_frame_mbeats(matrix_record.id, 25)
+
+    assert {:ok, _record} =
+             ChordMatrices.update_machine(
+               matrix_record.id,
+               "progression__steady_strum__strum1",
+               %{
+                 "velocity" => "91",
+                 "pressure_attack_mbeats" => "180.0",
+                 "pressure_curve" => "triangle"
+               }
+             )
+
+    assert {:ok, _record} =
+             ChordMatrices.assign_chord_to_pad(
+               matrix_record.id,
+               0,
+               0,
+               chord(:c, :maj7),
+               %{}
+             )
+
+    assert {:ok, _record} =
+             ChordMatrices.assign_chord_to_pad(
+               matrix_record.id,
+               0,
+               2,
+               chord(:g, :maj7),
+               %{}
+             )
+
+    module_suffix = "test_matrix_export_#{System.unique_integer([:positive])}"
+
+    assert {:ok, result} =
+             ChordMatrices.export_matrix_to_sample_db(
+               matrix_record.id,
+               %{
+                 name: "Matrix Export Test",
+                 pad_sound_mbeats: 3000,
+                 slice_silence_mbeats: 500
+               },
+               register: false,
+               module_suffix: module_suffix
+             )
+
+    on_exit(fn -> File.rm(result.file) end)
+
+    module = Module.concat(String.split(result.module, "."))
+    Code.require_file(result.file)
+
+    sample = apply(module, :sample, [50])
+
+    assert result.registered == false
+    assert sample.sample_context.frame_mbeats == 25
+    assert sample.total_length_mbeats == 10_500
+    assert length(sample.sample_entries) == 2
+
+    start_mbeats =
+      sample.sample_entries
+      |> Enum.map(fn entry ->
+        TimelineContext.start_mbeat(entry.timeline_context, sample.sample_context)
+      end)
+      |> Enum.sort()
+
+    assert start_mbeats == [0, 7000]
+    assert Enum.all?(sample.sample_entries, &(&1.timeline_context.duration_mbeats == 3000))
+
+    first_machine = sample.sample_entries |> hd() |> Map.fetch!(:machine)
+    assert %Strum{params: %StrumParams{velocity: 91}} = first_machine
+  end
+
+  test "export_matrix_to_sample_db carries blueprint-normalized chord spec" do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+
+    assert {:ok, _record} =
+             ChordMatrices.update_machine(
+               matrix_record.id,
+               "progression__alternating_wander__dv1",
+               %{
+                 "direction_mode" => "alternate",
+                 "number_of_inversions" => "8",
+                 "pressure_attack_mbeats" => "50.0"
+               }
+             )
+
+    assert {:ok, _record} =
+             ChordMatrices.assign_chord_to_pad(
+               matrix_record.id,
+               0,
+               0,
+               chord(:c, :maj7),
+               %{}
+             )
+
+    module_suffix = "test_matrix_export_chord_spec_#{System.unique_integer([:positive])}"
+
+    assert {:ok, result} =
+             ChordMatrices.export_matrix_to_sample_db(
+               matrix_record.id,
+               %{
+                 name: "Matrix Export Chord Spec",
+                 pad_sound_mbeats: 4000,
+                 slice_silence_mbeats: 0
+               },
+               register: false,
+               module_suffix: module_suffix
+             )
+
+    on_exit(fn -> File.rm(result.file) end)
+
+    module = Module.concat(String.split(result.module, "."))
+    Code.require_file(result.file)
+
+    sample = apply(module, :sample, [50])
+    [entry] = sample.sample_entries
+
+    assert entry.chord_spec.voicing.inversion_resolution_mode == :anchor_then_wander
   end
 
   test "insert and remove row shifts assignments as expected" do

@@ -42,6 +42,16 @@ defmodule Mensch.SampleDb do
 
   alias Mensch.SampleDb.GeneratedChordListGeneratedSample49
 
+  alias Mensch.SampleDb.GeneratedEncho1ChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825845
+
+  alias Mensch.SampleDb.GeneratedChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825850
+
+  alias Mensch.SampleDb.GeneratedXxxChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825857
+
+  alias Mensch.SampleDb.GeneratedChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825883
+
+  alias Mensch.SampleDb.GeneratedAaaaaChordMatrix20261129110616825890
+
   @default_frame_mbeats 50
   @legacy_created_at ~U[2026-01-01 00:00:00Z]
 
@@ -66,7 +76,12 @@ defmodule Mensch.SampleDb do
     GeneratedChordListGeneratedSample43.sample(@default_frame_mbeats),
     GeneratedChordListGeneratedSample3.sample(@default_frame_mbeats),
     GeneratedChordListGeneratedSample7.sample(@default_frame_mbeats),
-    GeneratedChordListGeneratedSample49.sample(@default_frame_mbeats)
+    GeneratedChordListGeneratedSample49.sample(@default_frame_mbeats),
+    GeneratedEncho1ChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825845.sample(@default_frame_mbeats),
+    GeneratedChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825850.sample(@default_frame_mbeats),
+    GeneratedXxxChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825857.sample(@default_frame_mbeats),
+    GeneratedChordMatrixChordMatrix20261129110616825ChordMatrix20261129110616825883.sample(@default_frame_mbeats),
+    GeneratedAaaaaChordMatrix20261129110616825890.sample(@default_frame_mbeats),
   ]
 
   @doc "Returns sample total length in mbeats, honoring optional `:total_length_bars` or `:total_length_mbeats`."

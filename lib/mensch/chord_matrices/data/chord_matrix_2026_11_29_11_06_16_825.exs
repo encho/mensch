@@ -1,12 +1,12 @@
 %{
   id: "chord_matrix_2026_11_29_11_06_16_825",
-  version: 7,
+  version: 8,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
-    number_rows: 4,
+    number_rows: 1,
     number_columns: 4,
     bpm: 120,
     frame_mbeats: 50,
-    duration_mbeats: 4000,
+    pad_sound_mbeats: 8000,
     time_signature: {4, 4},
     machine: %{
       blueprint_id: "progression__alternating_wander__dv1",
@@ -85,6 +85,6 @@
       }
     }
   },
-  updated_at: "2026-11-29T11:07:33Z",
+  updated_at: "2026-11-29T11:47:48Z",
   inserted_at: "2026-11-29T11:06:16Z"
 }

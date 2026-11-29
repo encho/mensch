@@ -87,22 +87,28 @@ defmodule Mensch.ChordMatrixPadPlayer do
   end
 
   defp build_pad_performance(%ChordMatrix{} = chord_matrix, %ChordSpec{} = chord_spec) do
-    build_opts = %{
+    materialize_opts = %{
       name: "Chord Matrix Pad Preview",
       blueprint_id: machine_blueprint_id(chord_matrix),
       bpm: chord_matrix.bpm,
       time_signature: chord_matrix.time_signature,
       frame_mbeats: chord_matrix.frame_mbeats,
-      chord_duration_mbeats: chord_matrix.duration_mbeats,
+      chord_duration_mbeats: chord_matrix.pad_sound_mbeats,
       silence_after_chord_mbeats: 0,
       blueprint_additional_params: machine_additional_params(chord_matrix),
-      chords: [chord_spec]
+      chord: chord_spec
     }
 
-    with {:ok, sample} <- SampleBlueprint.build(build_opts) do
+    with {:ok,
+          %{
+            sample_entry: sample_entry,
+            sample_context: sample_context,
+            total_length_mbeats: total_length_mbeats
+          }} <-
+           SampleBlueprint.materialize_single_entry(materialize_opts) do
       performance =
-        PerformanceAssembler.generate_sample(sample.sample_entries, sample.sample_context,
-          total_length_mbeats: sample.total_length_mbeats
+        PerformanceAssembler.generate_sample([sample_entry], sample_context,
+          total_length_mbeats: total_length_mbeats
         )
 
       {:ok, performance}
