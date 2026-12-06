@@ -120,10 +120,23 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert render(view) =~ "120 BPM"
 
     view
-    |> form("#matrix-bpm-form", %{"chord_matrix" => %{"bpm" => "138"}})
+    |> element("#open-matrix-settings-modal")
+    |> render_click()
+
+    view
+    |> form("#matrix-settings-form", %{
+      "matrix_settings" => %{
+        "name" => "Chord Matrix #{matrix_record.id}",
+        "bpm" => "138",
+        "frame_mbeats" => "50",
+        "pad_total_duration_mbeats" => "4000",
+        "time_signature_numerator" => "4",
+        "time_signature_denominator" => "4"
+      }
+    })
     |> render_submit()
 
-    assert render(view) =~ "BPM updated"
+    assert render(view) =~ "Matrix settings updated"
     assert render(view) =~ "138 BPM"
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
@@ -138,14 +151,27 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert render(view) =~ "Chord Matrix #{matrix_record.id}"
 
     view
-    |> form("#matrix-name-form", %{"chord_matrix" => %{"name" => "Verse Matrix"}})
+    |> element("#open-matrix-settings-modal")
+    |> render_click()
+
+    view
+    |> form("#matrix-settings-form", %{
+      "matrix_settings" => %{
+        "name" => "Verse Matrix",
+        "bpm" => "120",
+        "frame_mbeats" => "50",
+        "pad_total_duration_mbeats" => "4000",
+        "time_signature_numerator" => "4",
+        "time_signature_denominator" => "4"
+      }
+    })
     |> render_submit()
 
-    assert render(view) =~ "Name updated"
+    assert render(view) =~ "Matrix settings updated"
     assert render(view) =~ "Verse Matrix"
     assert render(view) =~ "ID #{matrix_record.id}"
 
-    assert has_element?(view, "input[name='chord_matrix[name]'][value='Verse Matrix']")
+    assert has_element?(view, "input[name='matrix_settings[name]'][value='Verse Matrix']")
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
     assert persisted.name == "Verse Matrix"
@@ -157,7 +183,20 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
     view
-    |> form("#matrix-name-form", %{"chord_matrix" => %{"name" => "   "}})
+    |> element("#open-matrix-settings-modal")
+    |> render_click()
+
+    view
+    |> form("#matrix-settings-form", %{
+      "matrix_settings" => %{
+        "name" => "   ",
+        "bpm" => "120",
+        "frame_mbeats" => "50",
+        "pad_total_duration_mbeats" => "4000",
+        "time_signature_numerator" => "4",
+        "time_signature_denominator" => "4"
+      }
+    })
     |> render_submit()
 
     assert render(view) =~ "Name is required"
@@ -172,10 +211,23 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
     view
-    |> form("#matrix-bpm-form", %{"chord_matrix" => %{"bpm" => "0"}})
+    |> element("#open-matrix-settings-modal")
+    |> render_click()
+
+    view
+    |> form("#matrix-settings-form", %{
+      "matrix_settings" => %{
+        "name" => "Chord Matrix #{matrix_record.id}",
+        "bpm" => "0",
+        "frame_mbeats" => "50",
+        "pad_total_duration_mbeats" => "4000",
+        "time_signature_numerator" => "4",
+        "time_signature_denominator" => "4"
+      }
+    })
     |> render_submit()
 
-    assert render(view) =~ "BPM must be a positive integer"
+    assert render(view) =~ "Matrix settings must be positive integers"
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
     assert persisted.chord_matrix.bpm == 120
@@ -193,10 +245,13 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     |> render_click()
 
     view
-    |> form("#matrix-pad-sound-modal-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "3000"}})
+    |> form("#preset-settings-modal-form", %{
+      "chord_matrix" => %{"pad_sound_mbeats" => "3000"},
+      "machine" => %{"blueprint_id" => "progression__alternating_wander__dv1"}
+    })
     |> render_submit()
 
-    assert render(view) =~ "Pad sound updated"
+    assert render(view) =~ "Active preset settings updated"
     assert has_element?(view, "#chord_matrix_pad_sound_mbeats_modal[value='3000']")
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
@@ -211,10 +266,23 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert render(view) =~ "Frame 50 mbeats"
 
     view
-    |> form("#matrix-frame-mbeats-form", %{"chord_matrix" => %{"frame_mbeats" => "25"}})
+    |> element("#open-matrix-settings-modal")
+    |> render_click()
+
+    view
+    |> form("#matrix-settings-form", %{
+      "matrix_settings" => %{
+        "name" => "Chord Matrix #{matrix_record.id}",
+        "bpm" => "120",
+        "frame_mbeats" => "25",
+        "pad_total_duration_mbeats" => "4000",
+        "time_signature_numerator" => "4",
+        "time_signature_denominator" => "4"
+      }
+    })
     |> render_submit()
 
-    assert render(view) =~ "Frame mbeats updated"
+    assert render(view) =~ "Matrix settings updated"
     assert render(view) =~ "Frame 25 mbeats"
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
@@ -227,7 +295,20 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
     view
-    |> form("#matrix-frame-mbeats-form", %{"chord_matrix" => %{"frame_mbeats" => "30"}})
+    |> element("#open-matrix-settings-modal")
+    |> render_click()
+
+    view
+    |> form("#matrix-settings-form", %{
+      "matrix_settings" => %{
+        "name" => "Chord Matrix #{matrix_record.id}",
+        "bpm" => "120",
+        "frame_mbeats" => "30",
+        "pad_total_duration_mbeats" => "4000",
+        "time_signature_numerator" => "4",
+        "time_signature_denominator" => "4"
+      }
+    })
     |> render_submit()
 
     assert render(view) =~ "Frame mbeats must be a positive divisor of 1000"
@@ -246,7 +327,10 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     |> render_click()
 
     view
-    |> form("#matrix-pad-sound-modal-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "0"}})
+    |> form("#preset-settings-modal-form", %{
+      "chord_matrix" => %{"pad_sound_mbeats" => "0"},
+      "machine" => %{"blueprint_id" => "progression__alternating_wander__dv1"}
+    })
     |> render_submit()
 
     assert render(view) =~ "Pad sound must be a positive integer"
@@ -263,12 +347,23 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert render(view) =~ "TS 4/4"
 
     view
-    |> form("#matrix-time-signature-form", %{
-      "chord_matrix" => %{"time_signature_numerator" => "7", "time_signature_denominator" => "8"}
+    |> element("#open-matrix-settings-modal")
+    |> render_click()
+
+    view
+    |> form("#matrix-settings-form", %{
+      "matrix_settings" => %{
+        "name" => "Chord Matrix #{matrix_record.id}",
+        "bpm" => "120",
+        "frame_mbeats" => "50",
+        "pad_total_duration_mbeats" => "4000",
+        "time_signature_numerator" => "7",
+        "time_signature_denominator" => "8"
+      }
     })
     |> render_submit()
 
-    assert render(view) =~ "Time signature updated"
+    assert render(view) =~ "Matrix settings updated"
     assert render(view) =~ "TS 7/8"
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
@@ -281,8 +376,19 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
     view
-    |> form("#matrix-time-signature-form", %{
-      "chord_matrix" => %{"time_signature_numerator" => "0", "time_signature_denominator" => "4"}
+    |> element("#open-matrix-settings-modal")
+    |> render_click()
+
+    view
+    |> form("#matrix-settings-form", %{
+      "matrix_settings" => %{
+        "name" => "Chord Matrix #{matrix_record.id}",
+        "bpm" => "120",
+        "frame_mbeats" => "50",
+        "pad_total_duration_mbeats" => "4000",
+        "time_signature_numerator" => "0",
+        "time_signature_denominator" => "4"
+      }
     })
     |> render_submit()
 
@@ -301,16 +407,18 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     |> element("#open-preset-editor-modal-preset_default")
     |> render_click()
 
-    assert has_element?(view, "#matrix-machine-modal-form")
+    assert has_element?(view, "#preset-settings-modal-form")
 
     view
-    |> form("#matrix-machine-modal-form", %{
+    |> form("#preset-settings-modal-form", %{
+      "chord_matrix" => %{"pad_sound_mbeats" => "4000"},
       "machine" => %{"blueprint_id" => "progression__steady_strum__strum1"}
     })
     |> render_change()
 
     view
-    |> form("#matrix-machine-modal-form", %{
+    |> form("#preset-settings-modal-form", %{
+      "chord_matrix" => %{"pad_sound_mbeats" => "4000"},
       "machine" => %{
         "blueprint_id" => "progression__steady_strum__strum1",
         "additional" => %{
@@ -322,7 +430,7 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     })
     |> render_submit()
 
-    assert render(view) =~ "Machine settings updated"
+    assert render(view) =~ "Active preset settings updated"
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
     assert persisted.chord_matrix.machine.blueprint_id == "progression__steady_strum__strum1"
@@ -472,10 +580,13 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert has_element?(view, "#activate-preset-table-preset_alt[disabled]")
 
     view
-    |> form("#matrix-pad-sound-modal-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "3200"}})
+    |> form("#preset-settings-modal-form", %{
+      "chord_matrix" => %{"pad_sound_mbeats" => "3200"},
+      "machine" => %{"blueprint_id" => "progression__alternating_wander__dv1"}
+    })
     |> render_submit()
 
-    assert render(view) =~ "Pad sound updated"
+    assert render(view) =~ "Active preset settings updated"
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
     assert persisted.chord_matrix.active_preset_id == "preset_alt"

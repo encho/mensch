@@ -50,11 +50,23 @@ defmodule MenschWeb.ChordMatrixShowLive do
      |> assign(:frame_mbeats_form, frame_mbeats_form(50))
      |> assign(:pad_sound_form, pad_sound_form(4000))
      |> assign(:time_signature_form, time_signature_form({4, 4}))
+     |> assign(
+       :matrix_settings_form,
+       matrix_settings_form(%{
+         "name" => "",
+         "bpm" => "120",
+         "frame_mbeats" => "50",
+         "pad_total_duration_mbeats" => "4000",
+         "time_signature_numerator" => "4",
+         "time_signature_denominator" => "4"
+       })
+     )
      |> assign(:machine_settings, machine_settings)
      |> assign(:machine_schema, machine_settings_schema(machine_settings))
      |> assign(:bulk_assign_confirm, nil)
      |> assign(:new_preset_form, new_preset_form("", ""))
      |> assign(:show_export_sample_modal, false)
+     |> assign(:show_matrix_settings_modal, false)
      |> assign(:show_preset_editor_modal, false)
      |> assign(:export_sample_form, export_sample_form(""))
      |> assign(:matrix_samples, [])
@@ -81,6 +93,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
          |> assign(:frame_mbeats_form, frame_mbeats_form(record.chord_matrix.frame_mbeats))
          |> assign(:pad_sound_form, pad_sound_form(record.chord_matrix.pad_sound_mbeats))
          |> assign(:time_signature_form, time_signature_form(record.chord_matrix.time_signature))
+         |> assign(:matrix_settings_form, matrix_settings_form(record))
          |> assign(
            :export_sample_form,
            export_sample_form(record.chord_matrix.active_preset_id)
@@ -189,6 +202,119 @@ defmodule MenschWeb.ChordMatrixShowLive do
   @impl true
   def handle_event("close_export_sample_modal", _params, socket) do
     {:noreply, assign(socket, :show_export_sample_modal, false)}
+  end
+
+  @impl true
+  def handle_event("open_matrix_settings_modal", _params, socket) do
+    {:noreply, assign(socket, :show_matrix_settings_modal, true)}
+  end
+
+  @impl true
+  def handle_event("close_matrix_settings_modal", _params, socket) do
+    {:noreply, assign(socket, :show_matrix_settings_modal, false)}
+  end
+
+  @impl true
+  def handle_event("save_matrix_settings_modal", %{"matrix_settings" => params}, socket) do
+    name = Map.get(params, "name", "")
+    bpm_value = Map.get(params, "bpm", "")
+    frame_mbeats_value = Map.get(params, "frame_mbeats", "")
+    pad_total_duration_value = Map.get(params, "pad_total_duration_mbeats", "")
+    ts_num_value = Map.get(params, "time_signature_numerator", "")
+    ts_den_value = Map.get(params, "time_signature_denominator", "")
+
+    with {:ok, normalized_name} <- parse_required_string(name),
+         {:ok, parsed_bpm} <- parse_modal_positive_integer(bpm_value, :bpm),
+         {:ok, parsed_frame_mbeats} <-
+           parse_modal_positive_integer(frame_mbeats_value, :frame_mbeats),
+         {:ok, parsed_pad_total_duration} <-
+           parse_modal_positive_integer(pad_total_duration_value, :pad_total_duration),
+         {:ok, parsed_ts_num} <- parse_modal_positive_integer(ts_num_value, :time_signature),
+         {:ok, parsed_ts_den} <- parse_modal_positive_integer(ts_den_value, :time_signature),
+         {:ok, _validated_chord_matrix} <-
+           validate_matrix_settings(
+             socket.assigns.record,
+             parsed_bpm,
+             parsed_frame_mbeats,
+             parsed_pad_total_duration,
+             {parsed_ts_num, parsed_ts_den}
+           ),
+         {:ok, _record} <- ChordMatrices.update_bpm(socket.assigns.record.id, parsed_bpm),
+         {:ok, _record} <-
+           ChordMatrices.update_frame_mbeats(socket.assigns.record.id, parsed_frame_mbeats),
+         {:ok, _record} <-
+           ChordMatrices.update_pad_total_duration_mbeats(
+             socket.assigns.record.id,
+             parsed_pad_total_duration
+           ),
+         {:ok, _record} <-
+           ChordMatrices.update_time_signature(
+             socket.assigns.record.id,
+             {parsed_ts_num, parsed_ts_den}
+           ),
+         {:ok, record} <- ChordMatrices.update_name(socket.assigns.record.id, normalized_name) do
+      {:noreply,
+       socket
+       |> assign(:record, record)
+       |> assign(:name_form, matrix_name_form(record.name))
+       |> assign(:bpm_form, bpm_form(record.chord_matrix.bpm))
+       |> assign(:frame_mbeats_form, frame_mbeats_form(record.chord_matrix.frame_mbeats))
+       |> assign(
+         :pad_total_duration_form,
+         pad_total_duration_form(record.chord_matrix.pad_total_duration_mbeats)
+       )
+       |> assign(:time_signature_form, time_signature_form(record.chord_matrix.time_signature))
+       |> assign(:matrix_settings_form, matrix_settings_form(record))
+       |> put_flash(:info, "Matrix settings updated")}
+    else
+      {:error, "name is required"} ->
+        {:noreply,
+         socket
+         |> assign(:matrix_settings_form, matrix_settings_form(params))
+         |> put_flash(:error, "Name is required")}
+
+      {:error, :invalid_integer} ->
+        {:noreply,
+         socket
+         |> assign(:matrix_settings_form, matrix_settings_form(params))
+         |> put_flash(:error, "Matrix settings must be positive integers")}
+
+      {:error, :invalid_frame_mbeats} ->
+        {:noreply,
+         socket
+         |> assign(:matrix_settings_form, matrix_settings_form(params))
+         |> put_flash(:error, "Frame mbeats must be a positive divisor of 1000")}
+
+      {:error, :invalid_pad_total_duration_mbeats} ->
+        {:noreply,
+         socket
+         |> assign(:matrix_settings_form, matrix_settings_form(params))
+         |> put_flash(:error, "Pad total duration must be a positive integer")}
+
+      {:error, :preset_exceeds_total_duration} ->
+        {:noreply,
+         socket
+         |> assign(:matrix_settings_form, matrix_settings_form(params))
+         |> put_flash(:error, "Pad total duration must be >= every preset sound")}
+
+      {:error, :invalid_time_signature} ->
+        {:noreply,
+         socket
+         |> assign(:matrix_settings_form, matrix_settings_form(params))
+         |> put_flash(:error, "Time signature must be positive integers")}
+
+      {:error, :matrix_locked_by_samples} ->
+        {:noreply,
+         socket
+         |> assign(:matrix_settings_form, matrix_settings_form(params))
+         |> put_flash(:error, "Matrix settings are locked because at least one sample exists")}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> assign(:matrix_settings_form, matrix_settings_form(params))
+         |> put_flash(:error, "Failed to update settings: #{inspect(reason)}")}
+    end
   end
 
   @impl true
@@ -604,6 +730,78 @@ defmodule MenschWeb.ChordMatrixShowLive do
      socket
      |> assign(:machine_settings, normalized_settings)
      |> assign(:machine_schema, machine_settings_schema(normalized_settings))}
+  end
+
+  @impl true
+  def handle_event("save_preset_settings_modal", params, socket) do
+    machine_params = Map.get(params, "machine", %{})
+
+    blueprint_id =
+      Map.get(machine_params, "blueprint_id", socket.assigns.machine_settings["blueprint_id"])
+
+    additional = Map.get(machine_params, "additional", %{})
+
+    pad_sound_value =
+      params
+      |> Map.get("chord_matrix", %{})
+      |> Map.get("pad_sound_mbeats", "")
+
+    with {:ok, parsed_pad_sound_mbeats} <- parse_positive_integer(pad_sound_value) do
+      case ChordMatrices.update_active_preset_settings(
+             socket.assigns.record.id,
+             parsed_pad_sound_mbeats,
+             blueprint_id,
+             additional
+           ) do
+        {:ok, record} ->
+          {:noreply,
+           socket
+           |> assign(:record, record)
+           |> assign(:pad_sound_form, pad_sound_form(record.chord_matrix.pad_sound_mbeats))
+           |> assign_machine_settings(record.chord_matrix.machine)
+           |> put_flash(:info, "Active preset settings updated")}
+
+        {:error, :preset_locked_by_sample} ->
+          normalized_settings = normalize_machine_settings(blueprint_id, additional)
+
+          {:noreply,
+           socket
+           |> assign(:pad_sound_form, pad_sound_form(pad_sound_value))
+           |> assign(:machine_settings, normalized_settings)
+           |> assign(:machine_schema, machine_settings_schema(normalized_settings))
+           |> put_flash(:error, "Active preset is locked because it already has a sample")}
+
+        {:error, :invalid_pad_sound_mbeats} ->
+          normalized_settings = normalize_machine_settings(blueprint_id, additional)
+
+          {:noreply,
+           socket
+           |> assign(:pad_sound_form, pad_sound_form(pad_sound_value))
+           |> assign(:machine_settings, normalized_settings)
+           |> assign(:machine_schema, machine_settings_schema(normalized_settings))
+           |> put_flash(:error, "Pad sound must be a positive integer")}
+
+        {:error, reason} ->
+          normalized_settings = normalize_machine_settings(blueprint_id, additional)
+
+          {:noreply,
+           socket
+           |> assign(:pad_sound_form, pad_sound_form(pad_sound_value))
+           |> assign(:machine_settings, normalized_settings)
+           |> assign(:machine_schema, machine_settings_schema(normalized_settings))
+           |> put_flash(:error, "Failed to update active preset settings: #{inspect(reason)}")}
+      end
+    else
+      {:error, :invalid_integer} ->
+        normalized_settings = normalize_machine_settings(blueprint_id, additional)
+
+        {:noreply,
+         socket
+         |> assign(:pad_sound_form, pad_sound_form(pad_sound_value))
+         |> assign(:machine_settings, normalized_settings)
+         |> assign(:machine_schema, machine_settings_schema(normalized_settings))
+         |> put_flash(:error, "Pad sound must be a positive integer")}
+    end
   end
 
   @impl true
@@ -1064,128 +1262,19 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 </span>
               </div>
 
-              <div class="mt-3 flex flex-wrap items-end gap-4">
-                <.form
-                  for={@name_form}
-                  id="matrix-name-form"
-                  phx-submit="update_name"
-                  class="flex flex-wrap items-end gap-2"
+              <div class="mt-3 flex items-center justify-between gap-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2.5">
+                <p class="font-mono text-xs text-zinc-300">
+                  Matrix settings are summarized above. Open the editor to update name, timing, and duration.
+                </p>
+
+                <button
+                  id="open-matrix-settings-modal"
+                  type="button"
+                  phx-click="open_matrix_settings_modal"
+                  class="shrink-0 rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
                 >
-                  <.input
-                    field={@name_form[:name]}
-                    type="text"
-                    label="Name"
-                    required
-                  />
-
-                  <button
-                    id="matrix-name-save"
-                    type="submit"
-                    class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                  >
-                    Save Name
-                  </button>
-                </.form>
-
-                <.form
-                  for={@bpm_form}
-                  id="matrix-bpm-form"
-                  phx-submit="update_bpm"
-                  class="flex flex-wrap items-end gap-2"
-                >
-                  <.input
-                    field={@bpm_form[:bpm]}
-                    type="number"
-                    min="1"
-                    label="BPM"
-                    required
-                  />
-
-                  <button
-                    id="matrix-bpm-save"
-                    type="submit"
-                    class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                  >
-                    Save BPM
-                  </button>
-                </.form>
-
-                <.form
-                  for={@frame_mbeats_form}
-                  id="matrix-frame-mbeats-form"
-                  phx-submit="update_frame_mbeats"
-                  class="flex flex-wrap items-end gap-2"
-                >
-                  <.input
-                    field={@frame_mbeats_form[:frame_mbeats]}
-                    type="number"
-                    min="1"
-                    label="Frame (mbeats)"
-                    required
-                  />
-
-                  <button
-                    id="matrix-frame-mbeats-save"
-                    type="submit"
-                    class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                  >
-                    Save Frame
-                  </button>
-                </.form>
-
-                <.form
-                  for={@pad_total_duration_form}
-                  id="matrix-pad-total-duration-form"
-                  phx-submit="update_pad_total_duration"
-                  class="flex flex-wrap items-end gap-2"
-                >
-                  <.input
-                    field={@pad_total_duration_form[:pad_total_duration_mbeats]}
-                    type="number"
-                    min="1"
-                    label="Pad Total (mbeats)"
-                    required
-                  />
-
-                  <button
-                    id="matrix-pad-total-duration-save"
-                    type="submit"
-                    class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                  >
-                    Save Pad Total
-                  </button>
-                </.form>
-
-                <.form
-                  for={@time_signature_form}
-                  id="matrix-time-signature-form"
-                  phx-submit="update_time_signature"
-                  class="flex flex-wrap items-end gap-2"
-                >
-                  <.input
-                    field={@time_signature_form[:time_signature_numerator]}
-                    type="number"
-                    min="1"
-                    label="Time Sig Numerator"
-                    required
-                  />
-
-                  <.input
-                    field={@time_signature_form[:time_signature_denominator]}
-                    type="number"
-                    min="1"
-                    label="Time Sig Denominator"
-                    required
-                  />
-
-                  <button
-                    id="matrix-time-signature-save"
-                    type="submit"
-                    class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                  >
-                    Save Time Signature
-                  </button>
-                </.form>
+                  Edit Settings
+                </button>
               </div>
 
               <div class="mt-4 space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3">
@@ -1997,6 +2086,97 @@ defmodule MenschWeb.ChordMatrixShowLive do
           </div>
         <% end %>
 
+        <%= if @show_matrix_settings_modal do %>
+          <div
+            id="matrix-settings-modal"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+          >
+            <div class="w-full max-w-5xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <h4 class="font-mono text-sm text-zinc-100">Edit Matrix Settings</h4>
+                  <p class="mt-1 font-mono text-xs text-zinc-400">
+                    Update name, tempo, frame, total duration, and time signature.
+                  </p>
+                </div>
+
+                <button
+                  id="matrix-settings-modal-close"
+                  type="button"
+                  phx-click="close_matrix_settings_modal"
+                  class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                >
+                  Close
+                </button>
+              </div>
+
+              <.form
+                for={@matrix_settings_form}
+                id="matrix-settings-form"
+                phx-submit="save_matrix_settings_modal"
+                class="mt-3 grid gap-3 lg:grid-cols-2"
+              >
+                <.input
+                  field={@matrix_settings_form[:name]}
+                  type="text"
+                  label="Name"
+                  required
+                />
+
+                <.input
+                  field={@matrix_settings_form[:bpm]}
+                  type="number"
+                  min="1"
+                  label="BPM"
+                  required
+                />
+
+                <.input
+                  field={@matrix_settings_form[:frame_mbeats]}
+                  type="number"
+                  min="1"
+                  label="Frame (mbeats)"
+                  required
+                />
+
+                <.input
+                  field={@matrix_settings_form[:pad_total_duration_mbeats]}
+                  type="number"
+                  min="1"
+                  label="Pad Total (mbeats)"
+                  required
+                />
+
+                <.input
+                  field={@matrix_settings_form[:time_signature_numerator]}
+                  type="number"
+                  min="1"
+                  label="Time Sig Numerator"
+                  required
+                />
+
+                <.input
+                  field={@matrix_settings_form[:time_signature_denominator]}
+                  type="number"
+                  min="1"
+                  label="Time Sig Denominator"
+                  required
+                />
+
+                <div class="lg:col-span-2 flex items-center justify-end">
+                  <button
+                    id="matrix-settings-save"
+                    type="submit"
+                    class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                  >
+                    Save Settings
+                  </button>
+                </div>
+              </.form>
+            </div>
+          </div>
+        <% end %>
+
         <%= if @show_preset_editor_modal do %>
           <div
             id="preset-editor-modal"
@@ -2021,39 +2201,30 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 </button>
               </div>
 
-              <div class="mt-3 space-y-3">
-                <.form
-                  for={@pad_sound_form}
-                  id="matrix-pad-sound-modal-form"
-                  phx-submit="update_pad_sound_mbeats"
-                  class="grid gap-2 sm:grid-cols-[14rem_auto] sm:items-end"
-                >
-                  <.input
-                    field={@pad_sound_form[:pad_sound_mbeats]}
+              <form
+                id="preset-settings-modal-form"
+                phx-change="set_machine_settings"
+                phx-submit="save_preset_settings_modal"
+                class="mt-3 space-y-3"
+              >
+                <label class="space-y-1">
+                  <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                    Active Preset Sound (mbeats)
+                  </span>
+                  <input
                     id="chord_matrix_pad_sound_mbeats_modal"
+                    name="chord_matrix[pad_sound_mbeats]"
                     type="number"
                     min="1"
-                    label="Active Preset Sound (mbeats)"
+                    value={@pad_sound_form[:pad_sound_mbeats].value}
+                    class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
                     required
                   />
+                </label>
 
-                  <button
-                    id="matrix-pad-sound-modal-save"
-                    type="submit"
-                    class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                  >
-                    Save Preset Sound
-                  </button>
-                </.form>
-
-                <form
-                  id="matrix-machine-modal-form"
-                  phx-change="set_machine_settings"
-                  phx-submit="save_machine_settings"
-                  class="space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3"
-                >
+                <div class="space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3">
                   <h5 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                    Active Preset Machine
+                    Machine Settings
                   </h5>
 
                   <label class="space-y-1">
@@ -2116,17 +2287,18 @@ defmodule MenschWeb.ChordMatrixShowLive do
                     </div>
                   </div>
 
-                  <div class="flex items-center justify-end gap-2">
-                    <button
-                      id="matrix-machine-modal-save"
-                      type="submit"
-                      class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                    >
-                      Save Machine Settings
-                    </button>
-                  </div>
-                </form>
-              </div>
+                </div>
+
+                <div class="flex items-center justify-end gap-2">
+                  <button
+                    id="preset-settings-modal-save"
+                    type="submit"
+                    class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                  >
+                    Save Preset Settings
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         <% end %>
@@ -2287,6 +2459,21 @@ defmodule MenschWeb.ChordMatrixShowLive do
 
   defp parse_positive_integer(_value), do: {:error, :invalid_integer}
 
+  defp parse_modal_positive_integer(value, field) do
+    case parse_positive_integer(value) do
+      {:ok, parsed} ->
+        {:ok, parsed}
+
+      {:error, :invalid_integer} ->
+        case field do
+          :frame_mbeats -> {:error, :invalid_frame_mbeats}
+          :pad_total_duration -> {:error, :invalid_pad_total_duration_mbeats}
+          :time_signature -> {:error, :invalid_time_signature}
+          _ -> {:error, :invalid_integer}
+        end
+    end
+  end
+
   defp maybe_refresh_detail_mpe_data(socket) do
     cond do
       not socket.assigns.show_detail_mpe_data ->
@@ -2365,6 +2552,46 @@ defmodule MenschWeb.ChordMatrixShowLive do
 
   defp matrix_name_form(value) do
     to_form(%{"name" => to_string(value)}, as: :chord_matrix)
+  end
+
+  defp matrix_settings_form(record_or_values)
+
+  defp matrix_settings_form(%{chord_matrix: %ChordMatrix{} = chord_matrix} = record) do
+    matrix_settings_form(%{
+      "name" => to_string(record.name),
+      "bpm" => to_string(chord_matrix.bpm),
+      "frame_mbeats" => to_string(chord_matrix.frame_mbeats),
+      "pad_total_duration_mbeats" => to_string(chord_matrix.pad_total_duration_mbeats),
+      "time_signature_numerator" => to_string(elem(chord_matrix.time_signature, 0)),
+      "time_signature_denominator" => to_string(elem(chord_matrix.time_signature, 1))
+    })
+  end
+
+  defp matrix_settings_form(values) when is_map(values) do
+    to_form(
+      %{
+        "name" => to_string(Map.get(values, "name", "")),
+        "bpm" => to_string(Map.get(values, "bpm", "")),
+        "frame_mbeats" => to_string(Map.get(values, "frame_mbeats", "")),
+        "pad_total_duration_mbeats" =>
+          to_string(Map.get(values, "pad_total_duration_mbeats", "")),
+        "time_signature_numerator" => to_string(Map.get(values, "time_signature_numerator", "")),
+        "time_signature_denominator" =>
+          to_string(Map.get(values, "time_signature_denominator", ""))
+      },
+      as: :matrix_settings
+    )
+  end
+
+  defp validate_matrix_settings(record, bpm, frame_mbeats, pad_total_duration, time_signature)
+       when is_map(record) do
+    with {:ok, chord_matrix} <- ChordMatrix.set_bpm(record.chord_matrix, bpm),
+         {:ok, chord_matrix} <- ChordMatrix.set_frame_mbeats(chord_matrix, frame_mbeats),
+         {:ok, chord_matrix} <-
+           ChordMatrix.set_pad_total_duration_mbeats(chord_matrix, pad_total_duration),
+         {:ok, chord_matrix} <- ChordMatrix.set_time_signature(chord_matrix, time_signature) do
+      {:ok, chord_matrix}
+    end
   end
 
   defp export_sample_form(preset_id) do

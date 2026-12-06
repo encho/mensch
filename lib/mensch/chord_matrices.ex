@@ -344,6 +344,25 @@ defmodule Mensch.ChordMatrices do
 
   def update_machine(_id, _blueprint_id, _additional_params), do: {:error, :invalid_params}
 
+  @spec update_active_preset_settings(String.t(), integer(), String.t(), map()) ::
+          {:ok, chord_matrix_record()} | {:error, term()}
+  def update_active_preset_settings(id, pad_sound_mbeats, blueprint_id, additional_params)
+      when is_binary(id) and is_integer(pad_sound_mbeats) and is_binary(blueprint_id) and
+             is_map(additional_params) do
+    with {:ok, machine_config} <- normalize_machine_config(blueprint_id, additional_params) do
+      update_chord_matrix_when_active_preset_unlocked(id, fn chord_matrix ->
+        with {:ok, chord_matrix} <-
+               ChordMatrix.set_pad_sound_mbeats(chord_matrix, pad_sound_mbeats),
+             {:ok, chord_matrix} <- ChordMatrix.set_machine(chord_matrix, machine_config) do
+          {:ok, chord_matrix}
+        end
+      end)
+    end
+  end
+
+  def update_active_preset_settings(_id, _pad_sound_mbeats, _blueprint_id, _additional_params),
+    do: {:error, :invalid_params}
+
   @spec add_preset(String.t(), map()) :: {:ok, chord_matrix_record()} | {:error, term()}
   def add_preset(id, preset_attrs) when is_binary(id) and is_map(preset_attrs) do
     update_chord_matrix(id, fn chord_matrix ->
