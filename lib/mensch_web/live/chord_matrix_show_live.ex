@@ -986,7 +986,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
                   Pad Total {@record.chord_matrix.pad_total_duration_mbeats} mbeats
                 </span>
                 <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                  Active Preset Sound {@record.chord_matrix.pad_sound_mbeats} mbeats
+                  Active Preset {active_preset_name(@record)}
                 </span>
                 <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
                   TS {elem(@record.chord_matrix.time_signature, 0)}/{elem(
@@ -1089,29 +1089,6 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 </.form>
 
                 <.form
-                  for={@pad_sound_form}
-                  id="matrix-pad-sound-form"
-                  phx-submit="update_pad_sound_mbeats"
-                  class="flex flex-wrap items-end gap-2"
-                >
-                  <.input
-                    field={@pad_sound_form[:pad_sound_mbeats]}
-                    type="number"
-                    min="1"
-                    label="Preset Sound (mbeats)"
-                    required
-                  />
-
-                  <button
-                    id="matrix-pad-sound-save"
-                    type="submit"
-                    class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                  >
-                    Save Pad Sound
-                  </button>
-                </.form>
-
-                <.form
                   for={@time_signature_form}
                   id="matrix-time-signature-form"
                   phx-submit="update_time_signature"
@@ -1160,48 +1137,176 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 <div class="space-y-2">
                   <div
                     :for={preset <- @record.chord_matrix.presets}
-                    class="flex items-center justify-between gap-2 rounded-sm border border-zinc-700/70 bg-zinc-900/60 px-2 py-1.5"
+                    class={[
+                      "rounded-sm border px-2 py-2",
+                      if(@record.chord_matrix.active_preset_id == preset.id,
+                        do:
+                          "border-emerald-500/70 bg-emerald-950/25 shadow-[0_0_0_1px_rgba(16,185,129,0.12)]",
+                        else: "border-zinc-700/70 bg-zinc-900/60"
+                      )
+                    ]}
                   >
-                    <div class="min-w-0">
-                      <p class="truncate font-mono text-xs text-zinc-100">{preset.name}</p>
-                      <p class="font-mono text-[10px] text-zinc-500">
-                        {preset.id} · sound {preset.pad_sound_mbeats} · silence {preset_silence_mbeats(
-                          @record.chord_matrix,
-                          preset.id
-                        )}
-                      </p>
-                      <p
-                        :if={sample_for_preset(@matrix_samples, preset.id)}
-                        class="font-mono text-[10px] text-emerald-300"
-                      >
-                        sample: {sample_for_preset(@matrix_samples, preset.id).name}
-                      </p>
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                          <p class="truncate font-mono text-xs text-zinc-100">{preset.name}</p>
+                          <span
+                            :if={@record.chord_matrix.active_preset_id == preset.id}
+                            class="rounded-sm border border-emerald-500/70 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-emerald-200"
+                          >
+                            Active
+                          </span>
+                        </div>
+                        <p class="font-mono text-[10px] text-zinc-500">
+                          {preset.id} · sound {preset.pad_sound_mbeats} · silence {preset_silence_mbeats(
+                            @record.chord_matrix,
+                            preset.id
+                          )}
+                        </p>
+                        <p
+                          :if={sample_for_preset(@matrix_samples, preset.id)}
+                          class="font-mono text-[10px] text-emerald-300"
+                        >
+                          sample: {sample_for_preset(@matrix_samples, preset.id).name}
+                        </p>
+                      </div>
+
+                      <div class="flex items-center gap-2">
+                        <button
+                          id={"activate-preset-#{preset.id}"}
+                          type="button"
+                          phx-click="activate_preset"
+                          phx-value-preset_id={preset.id}
+                          disabled={@record.chord_matrix.active_preset_id == preset.id}
+                          class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:opacity-40"
+                        >
+                          {if @record.chord_matrix.active_preset_id == preset.id,
+                            do: "Active",
+                            else: "Activate"}
+                        </button>
+
+                        <button
+                          :if={sample_for_preset(@matrix_samples, preset.id)}
+                          id={"delete-preset-sample-#{preset.id}"}
+                          type="button"
+                          phx-click="delete_preset_sample"
+                          phx-value-preset_id={preset.id}
+                          class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                        >
+                          Delete Sample
+                        </button>
+                      </div>
                     </div>
 
-                    <div class="flex items-center gap-2">
-                      <button
-                        id={"activate-preset-#{preset.id}"}
-                        type="button"
-                        phx-click="activate_preset"
-                        phx-value-preset_id={preset.id}
-                        disabled={@record.chord_matrix.active_preset_id == preset.id}
-                        class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:opacity-40"
-                      >
-                        {if @record.chord_matrix.active_preset_id == preset.id,
-                          do: "Active",
-                          else: "Activate"}
-                      </button>
+                    <div
+                      :if={@record.chord_matrix.active_preset_id == preset.id}
+                      class="mt-3 space-y-3 border-t border-emerald-500/35 pt-3"
+                    >
+                      <div class="font-mono text-[10px] uppercase tracking-wide text-emerald-200/85">
+                        Edit Active Preset
+                      </div>
 
-                      <button
-                        :if={sample_for_preset(@matrix_samples, preset.id)}
-                        id={"delete-preset-sample-#{preset.id}"}
-                        type="button"
-                        phx-click="delete_preset_sample"
-                        phx-value-preset_id={preset.id}
-                        class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                      <.form
+                        for={@pad_sound_form}
+                        id="matrix-pad-sound-form"
+                        phx-submit="update_pad_sound_mbeats"
+                        class="grid gap-2 lg:grid-cols-[13rem_auto] lg:items-end"
                       >
-                        Delete Sample
-                      </button>
+                        <.input
+                          field={@pad_sound_form[:pad_sound_mbeats]}
+                          type="number"
+                          min="1"
+                          label="Active Preset Sound (mbeats)"
+                          required
+                        />
+
+                        <button
+                          id="matrix-pad-sound-save"
+                          type="submit"
+                          class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                        >
+                          Save Preset Sound
+                        </button>
+                      </.form>
+
+                      <form
+                        id="matrix-machine-form"
+                        phx-change="set_machine_settings"
+                        phx-submit="save_machine_settings"
+                        class="space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3"
+                      >
+                        <h5 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                          Active Preset Machine
+                        </h5>
+
+                        <label class="space-y-1">
+                          <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                            Machine Type
+                          </span>
+                          <select
+                            name="machine[blueprint_id]"
+                            value={@machine_settings["blueprint_id"]}
+                            class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                          >
+                            <option
+                              :for={bp <- machine_blueprint_options()}
+                              value={bp.id}
+                              selected={@machine_settings["blueprint_id"] == bp.id}
+                            >
+                              {bp.label}
+                            </option>
+                          </select>
+                        </label>
+
+                        <div :if={@machine_schema == []} class="font-mono text-xs text-zinc-400">
+                          No parameters required for this machine.
+                        </div>
+
+                        <div :if={@machine_schema != []} class="grid gap-2 lg:grid-cols-3">
+                          <div :for={field <- @machine_schema} class="space-y-1">
+                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                              {field.label}
+                            </label>
+
+                            <select
+                              :if={field.type == :enum}
+                              name={"machine[additional][#{field.name}]"}
+                              value={machine_additional_value(@machine_settings, field)}
+                              class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                            >
+                              <option
+                                :for={option <- Map.get(field, :options, [])}
+                                value={option.value}
+                                selected={
+                                  machine_additional_value(@machine_settings, field) ==
+                                    to_string(option.value)
+                                }
+                              >
+                                {option.label}
+                              </option>
+                            </select>
+
+                            <input
+                              :if={field.type in [:int, :float]}
+                              name={"machine[additional][#{field.name}]"}
+                              type="number"
+                              min={Map.get(field, :min)}
+                              max={Map.get(field, :max)}
+                              step={machine_field_input_step(field)}
+                              value={machine_additional_value(@machine_settings, field)}
+                              class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                            />
+                          </div>
+                        </div>
+
+                        <button
+                          id="matrix-machine-save"
+                          type="submit"
+                          class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                        >
+                          Save Machine Settings
+                        </button>
+                      </form>
                     </div>
                   </div>
                 </div>
@@ -1234,85 +1339,6 @@ defmodule MenschWeb.ChordMatrixShowLive do
                   </button>
                 </.form>
               </div>
-
-              <form
-                id="matrix-machine-form"
-                phx-change="set_machine_settings"
-                phx-submit="save_machine_settings"
-                class="mt-4 space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3"
-              >
-                <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                  Active Preset Machine
-                </h4>
-
-                <label class="space-y-1">
-                  <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                    Machine Type
-                  </span>
-                  <select
-                    name="machine[blueprint_id]"
-                    value={@machine_settings["blueprint_id"]}
-                    class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
-                  >
-                    <option
-                      :for={bp <- machine_blueprint_options()}
-                      value={bp.id}
-                      selected={@machine_settings["blueprint_id"] == bp.id}
-                    >
-                      {bp.label}
-                    </option>
-                  </select>
-                </label>
-
-                <div :if={@machine_schema == []} class="font-mono text-xs text-zinc-400">
-                  No parameters required for this machine.
-                </div>
-
-                <div :if={@machine_schema != []} class="grid gap-2 lg:grid-cols-3">
-                  <div :for={field <- @machine_schema} class="space-y-1">
-                    <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                      {field.label}
-                    </label>
-
-                    <select
-                      :if={field.type == :enum}
-                      name={"machine[additional][#{field.name}]"}
-                      value={machine_additional_value(@machine_settings, field)}
-                      class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
-                    >
-                      <option
-                        :for={option <- Map.get(field, :options, [])}
-                        value={option.value}
-                        selected={
-                          machine_additional_value(@machine_settings, field) ==
-                            to_string(option.value)
-                        }
-                      >
-                        {option.label}
-                      </option>
-                    </select>
-
-                    <input
-                      :if={field.type in [:int, :float]}
-                      name={"machine[additional][#{field.name}]"}
-                      type="number"
-                      min={Map.get(field, :min)}
-                      max={Map.get(field, :max)}
-                      step={machine_field_input_step(field)}
-                      value={machine_additional_value(@machine_settings, field)}
-                      class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  id="matrix-machine-save"
-                  type="submit"
-                  class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                >
-                  Save Machine Settings
-                </button>
-              </form>
             </div>
 
             <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">

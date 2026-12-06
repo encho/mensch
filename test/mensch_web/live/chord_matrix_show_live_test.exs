@@ -186,14 +186,14 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
-    assert render(view) =~ "Active Preset Sound 4000 mbeats"
+    assert render(view) =~ "Active Preset Default"
 
     view
     |> form("#matrix-pad-sound-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "3000"}})
     |> render_submit()
 
     assert render(view) =~ "Pad sound updated"
-    assert render(view) =~ "Active Preset Sound 3000 mbeats"
+    assert render(view) =~ "sound 3000"
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
     assert persisted.chord_matrix.pad_sound_mbeats == 3000

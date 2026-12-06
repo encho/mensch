@@ -31,6 +31,19 @@
         },
         name: "Default",
         pad_sound_mbeats: 4000
+      },
+      %{
+        id: "aaaaaa_14",
+        machine: %{
+          additional_params: %{
+            "pressure_attack_mbeats" => 120.0,
+            "pressure_curve" => "sine",
+            "velocity" => 100
+          },
+          blueprint_id: "progression__steady_strum__strum1"
+        },
+        name: "aaaaaa",
+        pad_sound_mbeats: 4000
       }
     ],
     active_preset_id: "preset_default",
@@ -191,6 +204,6 @@
       }
     }
   },
-  updated_at: "2026-11-29T15:22:05Z",
+  updated_at: "2026-12-06T10:00:19Z",
   inserted_at: "2026-11-29T15:21:48Z"
 }
