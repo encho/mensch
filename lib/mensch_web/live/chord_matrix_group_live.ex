@@ -72,6 +72,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:chart_grid, %{subbeat_xs: [], beat_xs: [], bar_xs: []})
      |> assign(:nonconforming_pad_expectations, %{})
      |> assign(:nonconforming_expectations_by_matrix_id, %{})
+     |> assign(:nonconforming_summary_lines, [])
+     |> assign(:group_detail_tab, :matrices)
      |> assign(
        :new_preset_form,
        new_preset_form("", 4000, SampleBlueprint.default_blueprint_id())
@@ -155,6 +157,53 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   @impl true
   def handle_event("select_matrix_quick", _params, socket) do
     {:noreply, socket}
+  end
+
+  @impl true
+  def handle_event("switch_group_detail_tab", %{"tab" => tab}, socket) do
+    case tab do
+      "matrices" -> {:noreply, assign(socket, :group_detail_tab, :matrices)}
+      "presets" -> {:noreply, assign(socket, :group_detail_tab, :presets)}
+      "samples" -> {:noreply, assign(socket, :group_detail_tab, :samples)}
+      _ -> {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_event("switch_group_detail_tab", _params, socket) do
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_event("delete_group_matrix", %{"matrix_id" => matrix_id}, socket) do
+    next_selected_matrix_id =
+      if socket.assigns.selected_matrix_id == matrix_id do
+        socket.assigns.matrices
+        |> Enum.reject(&(&1.id == matrix_id))
+        |> List.first()
+        |> case do
+          nil -> nil
+          matrix -> matrix.id
+        end
+      else
+        socket.assigns.selected_matrix_id
+      end
+
+    with {:ok, _group} <-
+           ChordMatrixFolders.remove_matrix_from_group(socket.assigns.group.id, matrix_id) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(next_selected_matrix_id)
+       |> put_flash(:info, "Matrix deleted")}
+    else
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to delete matrix: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("delete_group_matrix", _params, socket) do
+    {:noreply, put_flash(socket, :error, "Invalid matrix selection")}
   end
 
   @impl true
@@ -1171,7 +1220,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
           </div>
 
           <div
-            :if={map_size(@nonconforming_pad_expectations) > 0}
+            :if={@nonconforming_summary_lines != []}
             id="group-nonconforming-pads-alert"
             class="rounded-sm border border-red-500/70 bg-red-950/35 p-3"
           >
@@ -1180,7 +1229,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
             </p>
             <ul class="mt-2 space-y-1">
               <li
-                :for={line <- nonconforming_pad_summary_lines(@nonconforming_pad_expectations)}
+                :for={line <- @nonconforming_summary_lines}
                 class="font-mono text-xs text-red-100"
               >
                 {line}
@@ -1224,22 +1273,297 @@ defmodule MenschWeb.ChordMatrixGroupLive do
             :if={@matrices != []}
             class="space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/40 p-3"
           >
-            <.form
-              for={to_form(%{"selected_matrix_id" => @selected_matrix_id}, as: :matrix_select)}
-              id="group-matrix-select-form"
-              phx-change="select_matrix"
-            >
-              <.input
-                field={
-                  to_form(%{"selected_matrix_id" => @selected_matrix_id}, as: :matrix_select)[
-                    :selected_matrix_id
-                  ]
-                }
-                type="select"
-                label="Active Matrix"
-                options={matrix_options(@matrices)}
-              />
-            </.form>
+            <div class="space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/40 p-3">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button
+                  id="group-tab-matrices"
+                  type="button"
+                  phx-click="switch_group_detail_tab"
+                  phx-value-tab="matrices"
+                  class={[
+                    "rounded-sm border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide transition-colors duration-150",
+                    if(@group_detail_tab == :matrices,
+                      do: "border-zinc-400 bg-zinc-800 text-zinc-100",
+                      else: "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:border-zinc-500"
+                    )
+                  ]}
+                >
+                  Group Matrices
+                </button>
+                <button
+                  id="group-tab-presets"
+                  type="button"
+                  phx-click="switch_group_detail_tab"
+                  phx-value-tab="presets"
+                  class={[
+                    "rounded-sm border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide transition-colors duration-150",
+                    if(@group_detail_tab == :presets,
+                      do: "border-zinc-400 bg-zinc-800 text-zinc-100",
+                      else: "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:border-zinc-500"
+                    )
+                  ]}
+                >
+                  Group Presets
+                </button>
+                <button
+                  id="group-tab-samples"
+                  type="button"
+                  phx-click="switch_group_detail_tab"
+                  phx-value-tab="samples"
+                  class={[
+                    "rounded-sm border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide transition-colors duration-150",
+                    if(@group_detail_tab == :samples,
+                      do: "border-zinc-400 bg-zinc-800 text-zinc-100",
+                      else: "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:border-zinc-500"
+                    )
+                  ]}
+                >
+                  Group Samples
+                </button>
+              </div>
+
+              <div :if={@group_detail_tab == :matrices} class="space-y-3">
+                <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                  Group Matrices
+                </h3>
+
+                <div class="overflow-x-auto">
+                  <table class="w-full min-w-[760px] text-left font-mono text-[11px] text-zinc-200">
+                    <thead>
+                      <tr class="border-b border-zinc-700/70 text-zinc-400">
+                        <th class="px-2 py-1.5 font-normal">State</th>
+                        <th class="px-2 py-1.5 font-normal">Name</th>
+                        <th class="px-2 py-1.5 font-normal">ID</th>
+                        <th class="px-2 py-1.5 font-normal">Size</th>
+                        <th class="px-2 py-1.5 font-normal">Badges</th>
+                        <th class="px-2 py-1.5 font-normal">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr
+                        :for={matrix <- @matrices}
+                        id={"group-matrix-row-#{matrix.id}"}
+                        class="border-b border-zinc-700/40 last:border-b-0"
+                      >
+                        <td class="px-2 py-1.5">
+                          <span class={[
+                            "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
+                            if(@selected_matrix_id == matrix.id,
+                              do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200",
+                              else: "border-zinc-700/80 bg-zinc-900/70 text-zinc-300"
+                            )
+                          ]}>
+                            {if @selected_matrix_id == matrix.id, do: "Active", else: "Inactive"}
+                          </span>
+                        </td>
+                        <td class="px-2 py-1.5">{matrix.name}</td>
+                        <td class="px-2 py-1.5 text-zinc-400">{matrix.id}</td>
+                        <td class="px-2 py-1.5">
+                          {matrix.chord_matrix.number_rows} x {matrix.chord_matrix.number_columns}
+                        </td>
+                        <td class="px-2 py-1.5">
+                          <div class="flex flex-wrap gap-1.5">
+                            <span
+                              :if={@group.leader_matrix_id == matrix.id}
+                              class="rounded-sm border border-amber-500/80 bg-amber-900/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-amber-100"
+                            >
+                              Leader
+                            </span>
+                            <span class={[
+                              "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
+                              matrix_validity_badge_class(@group, matrix.id)
+                            ]}>
+                              {matrix_validity_label(@group, matrix.id)}
+                            </span>
+                          </div>
+                        </td>
+                        <td class="px-2 py-1.5">
+                          <div class="flex flex-wrap gap-1.5">
+                            <button
+                              id={"group-matrix-activate-#{matrix.id}"}
+                              type="button"
+                              phx-click="select_matrix_quick"
+                              phx-value-matrix_id={matrix.id}
+                              disabled={@selected_matrix_id == matrix.id}
+                              class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:opacity-40"
+                            >
+                              Activate
+                            </button>
+                            <button
+                              id={"group-matrix-delete-#{matrix.id}"}
+                              type="button"
+                              phx-click="delete_group_matrix"
+                              phx-value-matrix_id={matrix.id}
+                              class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div :if={@group_detail_tab == :presets} class="space-y-3">
+                <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                  Group Presets
+                </h3>
+
+                <div class="overflow-x-auto">
+                  <table class="w-full min-w-[640px] text-left font-mono text-[11px] text-zinc-200">
+                    <thead>
+                      <tr class="border-b border-zinc-700/70 text-zinc-400">
+                        <th class="px-2 py-1.5 font-normal">State</th>
+                        <th class="px-2 py-1.5 font-normal">Name</th>
+                        <th class="px-2 py-1.5 font-normal">ID</th>
+                        <th class="px-2 py-1.5 font-normal">Sound mbeats</th>
+                        <th class="px-2 py-1.5 font-normal">Machine</th>
+                        <th class="px-2 py-1.5 font-normal">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr
+                        :for={preset <- @group.presets}
+                        id={"group-preset-row-#{preset.id}"}
+                        class="border-b border-zinc-700/40 last:border-b-0"
+                      >
+                        <td class="px-2 py-1.5">
+                          <span class={[
+                            "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
+                            if(@group.active_preset_id == preset.id,
+                              do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200",
+                              else: "border-zinc-700/80 bg-zinc-900/70 text-zinc-300"
+                            )
+                          ]}>
+                            {if @group.active_preset_id == preset.id, do: "Active", else: "Inactive"}
+                          </span>
+                        </td>
+                        <td class="px-2 py-1.5">{preset.name}</td>
+                        <td class="px-2 py-1.5 text-zinc-400">{preset.id}</td>
+                        <td class="px-2 py-1.5">{preset.pad_sound_mbeats}</td>
+                        <td class="px-2 py-1.5">{preset.machine.blueprint_id}</td>
+                        <td class="px-2 py-1.5">
+                          <div class="flex flex-wrap gap-1.5">
+                            <button
+                              id={"group-preset-activate-#{preset.id}"}
+                              type="button"
+                              phx-click="activate_group_preset"
+                              phx-value-preset_id={preset.id}
+                              disabled={@group.active_preset_id == preset.id}
+                              class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:opacity-40"
+                            >
+                              Activate
+                            </button>
+                            <button
+                              id={"group-preset-delete-#{preset.id}"}
+                              type="button"
+                              phx-click="delete_group_preset"
+                              phx-value-preset_id={preset.id}
+                              class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <.form
+                  for={@new_preset_form}
+                  id="group-new-preset-form"
+                  phx-submit="add_group_preset"
+                  class="grid gap-2 md:grid-cols-4"
+                >
+                  <.input field={@new_preset_form[:name]} type="text" label="Preset Name" required />
+                  <.input
+                    field={@new_preset_form[:pad_sound_mbeats]}
+                    type="number"
+                    min="1"
+                    label="Pad Sound mbeats"
+                    required
+                  />
+                  <.input
+                    field={@new_preset_form[:blueprint_id]}
+                    type="select"
+                    label="Machine Blueprint"
+                    options={blueprint_options()}
+                  />
+                  <button
+                    id="group-new-preset-submit"
+                    type="submit"
+                    class="self-end rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                  >
+                    Add Preset
+                  </button>
+                </.form>
+              </div>
+
+              <div :if={@group_detail_tab == :samples} class="space-y-3">
+                <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                  Sample Grid
+                </h3>
+                <div class="overflow-x-auto">
+                  <table class="w-full min-w-[860px] text-left font-mono text-[11px] text-zinc-200">
+                    <thead>
+                      <tr class="border-b border-zinc-700/70 text-zinc-400">
+                        <th class="px-2 py-1.5 font-normal">Matrix</th>
+                        <th :for={preset <- @group.presets} class="px-2 py-1.5 font-normal">
+                          {preset.name}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr
+                        :for={matrix <- @matrices}
+                        id={"sample-grid-row-#{matrix.id}"}
+                        class="border-b border-zinc-700/40 last:border-b-0"
+                      >
+                        <td class="px-2 py-1.5 text-zinc-300">{matrix.name}</td>
+                        <td :for={preset <- @group.presets} class="px-2 py-1.5 align-top">
+                          <%= case sample_for_cell(@samples, matrix.id, preset.id) do %>
+                            <% nil -> %>
+                              <button
+                                id={"sample-grid-create-#{matrix.id}-#{preset.id}"}
+                                type="button"
+                                phx-click="create_sample_cell"
+                                phx-value-matrix_id={matrix.id}
+                                phx-value-preset_id={preset.id}
+                                class="rounded-sm border border-emerald-600/80 bg-emerald-900/20 px-2 py-1 font-mono text-[10px] text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                              >
+                                Create
+                              </button>
+                            <% sample -> %>
+                              <div class="flex flex-wrap gap-1.5">
+                                <.link
+                                  id={"sample-grid-open-#{matrix.id}-#{preset.id}"}
+                                  navigate={~p"/chord-matrix/#{matrix.id}/samples/#{sample.id}"}
+                                  class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                                >
+                                  Open
+                                </.link>
+                                <button
+                                  id={"sample-grid-delete-#{matrix.id}-#{preset.id}"}
+                                  type="button"
+                                  phx-click="delete_sample_cell"
+                                  phx-value-matrix_id={matrix.id}
+                                  phx-value-preset_id={preset.id}
+                                  class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                          <% end %>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-2.5">
               <div class="flex items-center gap-3">
@@ -1917,160 +2241,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               </div>
             <% end %>
           </div>
-
-          <div class="space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/40 p-3">
-            <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">Group Presets</h3>
-
-            <div class="overflow-x-auto">
-              <table class="w-full min-w-[640px] text-left font-mono text-[11px] text-zinc-200">
-                <thead>
-                  <tr class="border-b border-zinc-700/70 text-zinc-400">
-                    <th class="px-2 py-1.5 font-normal">State</th>
-                    <th class="px-2 py-1.5 font-normal">Name</th>
-                    <th class="px-2 py-1.5 font-normal">ID</th>
-                    <th class="px-2 py-1.5 font-normal">Sound mbeats</th>
-                    <th class="px-2 py-1.5 font-normal">Machine</th>
-                    <th class="px-2 py-1.5 font-normal">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    :for={preset <- @group.presets}
-                    id={"group-preset-row-#{preset.id}"}
-                    class="border-b border-zinc-700/40 last:border-b-0"
-                  >
-                    <td class="px-2 py-1.5">
-                      <span class={[
-                        "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
-                        if(@group.active_preset_id == preset.id,
-                          do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200",
-                          else: "border-zinc-700/80 bg-zinc-900/70 text-zinc-300"
-                        )
-                      ]}>
-                        {if @group.active_preset_id == preset.id, do: "Active", else: "Inactive"}
-                      </span>
-                    </td>
-                    <td class="px-2 py-1.5">{preset.name}</td>
-                    <td class="px-2 py-1.5 text-zinc-400">{preset.id}</td>
-                    <td class="px-2 py-1.5">{preset.pad_sound_mbeats}</td>
-                    <td class="px-2 py-1.5">{preset.machine.blueprint_id}</td>
-                    <td class="px-2 py-1.5">
-                      <div class="flex flex-wrap gap-1.5">
-                        <button
-                          id={"group-preset-activate-#{preset.id}"}
-                          type="button"
-                          phx-click="activate_group_preset"
-                          phx-value-preset_id={preset.id}
-                          disabled={@group.active_preset_id == preset.id}
-                          class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:opacity-40"
-                        >
-                          Activate
-                        </button>
-                        <button
-                          id={"group-preset-delete-#{preset.id}"}
-                          type="button"
-                          phx-click="delete_group_preset"
-                          phx-value-preset_id={preset.id}
-                          class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <.form
-              for={@new_preset_form}
-              id="group-new-preset-form"
-              phx-submit="add_group_preset"
-              class="grid gap-2 md:grid-cols-4"
-            >
-              <.input field={@new_preset_form[:name]} type="text" label="Preset Name" required />
-              <.input
-                field={@new_preset_form[:pad_sound_mbeats]}
-                type="number"
-                min="1"
-                label="Pad Sound mbeats"
-                required
-              />
-              <.input
-                field={@new_preset_form[:blueprint_id]}
-                type="select"
-                label="Machine Blueprint"
-                options={blueprint_options()}
-              />
-              <button
-                id="group-new-preset-submit"
-                type="submit"
-                class="self-end rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-              >
-                Add Preset
-              </button>
-            </.form>
-          </div>
-
-          <div class="space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/40 p-3">
-            <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">Sample Grid</h3>
-            <div class="overflow-x-auto">
-              <table class="w-full min-w-[860px] text-left font-mono text-[11px] text-zinc-200">
-                <thead>
-                  <tr class="border-b border-zinc-700/70 text-zinc-400">
-                    <th class="px-2 py-1.5 font-normal">Matrix</th>
-                    <th :for={preset <- @group.presets} class="px-2 py-1.5 font-normal">
-                      {preset.name}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    :for={matrix <- @matrices}
-                    id={"sample-grid-row-#{matrix.id}"}
-                    class="border-b border-zinc-700/40 last:border-b-0"
-                  >
-                    <td class="px-2 py-1.5 text-zinc-300">{matrix.name}</td>
-                    <td :for={preset <- @group.presets} class="px-2 py-1.5 align-top">
-                      <%= case sample_for_cell(@samples, matrix.id, preset.id) do %>
-                        <% nil -> %>
-                          <button
-                            id={"sample-grid-create-#{matrix.id}-#{preset.id}"}
-                            type="button"
-                            phx-click="create_sample_cell"
-                            phx-value-matrix_id={matrix.id}
-                            phx-value-preset_id={preset.id}
-                            class="rounded-sm border border-emerald-600/80 bg-emerald-900/20 px-2 py-1 font-mono text-[10px] text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                          >
-                            Create
-                          </button>
-                        <% sample -> %>
-                          <div class="flex flex-wrap gap-1.5">
-                            <.link
-                              id={"sample-grid-open-#{matrix.id}-#{preset.id}"}
-                              navigate={~p"/chord-matrix/#{matrix.id}/samples/#{sample.id}"}
-                              class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                            >
-                              Open
-                            </.link>
-                            <button
-                              id={"sample-grid-delete-#{matrix.id}-#{preset.id}"}
-                              type="button"
-                              phx-click="delete_sample_cell"
-                              phx-value-matrix_id={matrix.id}
-                              phx-value-preset_id={preset.id}
-                              class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                            >
-                              Delete
-                            </button>
-                          </div>
-                      <% end %>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
         </div>
       </section>
     </Layouts.app>
@@ -2143,6 +2313,14 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
       nonconforming = Map.get(nonconforming_by_matrix_id, selected_id, %{})
 
+      summary_lines =
+        nonconforming_summary_lines(
+          group,
+          matrix_records,
+          selected_id,
+          nonconforming
+        )
+
       {:ok,
        %{
          group: group,
@@ -2153,7 +2331,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          selected_row: nil,
          selected_column: nil,
          nonconforming_expectations_by_matrix_id: nonconforming_by_matrix_id,
-         nonconforming_pad_expectations: nonconforming
+         nonconforming_pad_expectations: nonconforming,
+         nonconforming_summary_lines: summary_lines
        }}
     end
   end
@@ -2165,12 +2344,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp selected_matrix(matrices, selected_id) do
     Enum.find(matrices, &(&1.id == selected_id)) || Enum.at(matrices, 0)
-  end
-
-  defp matrix_options(matrices) do
-    Enum.map(matrices, fn matrix ->
-      {"#{matrix.name} (#{matrix.id})", matrix.id}
-    end)
   end
 
   defp sample_for_cell(samples, matrix_id, preset_id) do
@@ -2389,6 +2562,27 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       :valid -> "border-emerald-600/80 bg-emerald-900/20 text-emerald-200"
       :invalid -> "border-rose-700/80 bg-rose-900/20 text-rose-200"
       _ -> "border-zinc-700/80 bg-zinc-900/70 text-zinc-300"
+    end
+  end
+
+  defp matrix_validity_label(group, matrix_id) do
+    case group.validity.status do
+      :unknown -> "Unknown"
+      _ -> if(matrix_id in group.validity.invalid_matrix_ids, do: "Invalid", else: "Valid")
+    end
+  end
+
+  defp matrix_validity_badge_class(group, matrix_id) do
+    case group.validity.status do
+      :unknown ->
+        "border-zinc-700/80 bg-zinc-900/70 text-zinc-300"
+
+      _ ->
+        if matrix_id in group.validity.invalid_matrix_ids do
+          "border-rose-700/80 bg-rose-900/20 text-rose-200"
+        else
+          "border-emerald-600/80 bg-emerald-900/20 text-emerald-200"
+        end
     end
   end
 
@@ -2898,6 +3092,46 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     |> Enum.map(fn {{row, col}, label} ->
       "Row #{row + 1}, Column #{col + 1} should be #{label}"
     end)
+  end
+
+  defp nonconforming_summary_lines(group, matrix_records, selected_id, expectations)
+       when is_map(group) and is_list(matrix_records) and is_map(expectations) do
+    pad_lines = nonconforming_pad_summary_lines(expectations)
+    dimension_lines = missing_dimension_summary_lines(group, matrix_records, selected_id)
+    pad_lines ++ dimension_lines
+  end
+
+  defp nonconforming_summary_lines(_group, _matrix_records, _selected_id, expectations)
+       when is_map(expectations) do
+    nonconforming_pad_summary_lines(expectations)
+  end
+
+  defp missing_dimension_summary_lines(group, matrix_records, selected_id) do
+    with true <- is_binary(selected_id),
+         selected when not is_nil(selected) <- Enum.find(matrix_records, &(&1.id == selected_id)),
+         leader_id when is_binary(leader_id) <- group.leader_matrix_id,
+         true <- leader_id != selected_id,
+         leader when not is_nil(leader) <- Enum.find(matrix_records, &(&1.id == leader_id)) do
+      missing_rows =
+        if selected.chord_matrix.number_rows < leader.chord_matrix.number_rows do
+          selected.chord_matrix.number_rows..(leader.chord_matrix.number_rows - 1)
+          |> Enum.map(fn row -> "Row #{row + 1} is missing" end)
+        else
+          []
+        end
+
+      missing_columns =
+        if selected.chord_matrix.number_columns < leader.chord_matrix.number_columns do
+          selected.chord_matrix.number_columns..(leader.chord_matrix.number_columns - 1)
+          |> Enum.map(fn col -> "Column #{col + 1} is missing" end)
+        else
+          []
+        end
+
+      missing_rows ++ missing_columns
+    else
+      _ -> []
+    end
   end
 
   defp nonconforming_expectations_by_matrix_id(matrix_records) when is_list(matrix_records) do

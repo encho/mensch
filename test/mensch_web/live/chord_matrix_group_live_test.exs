@@ -121,10 +121,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
     view
-    |> form("#group-matrix-select-form", %{
-      "matrix_select" => %{"selected_matrix_id" => follower_record.id}
-    })
-    |> render_change()
+    |> element("#group-matrix-activate-#{follower_record.id}")
+    |> render_click()
 
     refute render(view) =~ "Chord Progressions"
   end
@@ -152,13 +150,32 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     refute has_element?(view, "#group-all-nonconforming-pads-panel")
 
     view
-    |> form("#group-matrix-select-form", %{
-      "matrix_select" => %{"selected_matrix_id" => follower_record.id}
-    })
-    |> render_change()
+    |> element("#group-matrix-activate-#{follower_record.id}")
+    |> render_click()
 
     assert has_element?(view, "#group-pad-nonconforming-hint-0-0", "Cmaj7")
     assert has_element?(view, "#group-nonconforming-pads-alert")
+  end
+
+  test "lists missing rows in active invalid panel", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Missing Row")
+
+    assert {:ok, %{matrix: _leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _follower_after_remove} = ChordMatrices.remove_row(follower_record.id, 1)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-activate-#{follower_record.id}")
+    |> render_click()
+
+    assert has_element?(view, "#group-nonconforming-pads-alert")
+    assert render(view) =~ "Row 2 is missing"
   end
 
   test "manages group presets and matrix x preset sample cells", %{conn: conn} do
@@ -179,6 +196,10 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
     view
+    |> element("#group-tab-presets")
+    |> render_click()
+
+    view
     |> form("#group-new-preset-form", %{
       "preset" => %{
         "name" => "Alt",
@@ -194,6 +215,10 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert {:ok, refreshed_group} = ChordMatrixFolders.fetch_group(group.id)
     added_preset = Enum.find(refreshed_group.presets, &(&1.name == "Alt"))
     assert is_map(added_preset)
+
+    view
+    |> element("#group-tab-samples")
+    |> render_click()
 
     view
     |> element("#sample-grid-create-#{matrix_record.id}-#{added_preset.id}")
