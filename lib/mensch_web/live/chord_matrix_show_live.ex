@@ -1856,31 +1856,6 @@ defmodule MenschWeb.ChordMatrixShowLive do
 
             <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
               <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                Samples
-              </h3>
-
-              <div
-                :if={@matrix_samples == []}
-                class="mt-2 rounded-sm border border-zinc-700/60 bg-zinc-950/70 p-2"
-              >
-                <p class="font-mono text-xs text-zinc-400">No samples linked to this matrix.</p>
-              </div>
-
-              <div :if={@matrix_samples != []} id="matrix-samples-list" class="mt-2 space-y-2">
-                <.link
-                  :for={sample <- @matrix_samples}
-                  id={"matrix-sample-#{sample.id}"}
-                  navigate={~p"/chord-matrix/#{@record.id}/samples/#{sample.id}"}
-                  class="block rounded-sm border border-zinc-700/70 bg-zinc-950/70 px-2.5 py-2 transition-colors duration-150 hover:border-zinc-500"
-                >
-                  <p class="truncate font-mono text-xs text-zinc-100">{sample.name}</p>
-                  <p class="mt-1 truncate font-mono text-[10px] text-zinc-500">{sample.id}</p>
-                </.link>
-              </div>
-            </div>
-
-            <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
-              <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
                 Chord Progressions
               </h3>
 

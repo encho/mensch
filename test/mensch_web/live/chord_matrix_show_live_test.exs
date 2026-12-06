@@ -453,7 +453,7 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert has_element?(view, "#toggle-matrix-play-mode[aria-checked='false']")
   end
 
-  test "shows samples linked to the matrix", %{conn: conn} do
+  test "shows linked sample via presets table", %{conn: conn} do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
 
     assert {:ok, _result} =
@@ -471,8 +471,8 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
-    assert has_element?(view, "#matrix-samples-list")
-    assert has_element?(view, "#matrix-sample-#{sample.id}", sample.name)
+    assert has_element?(view, "#matrix-presets-table")
+    assert has_element?(view, "#matrix-preset-table-sample-link-preset_default", "Open")
     assert has_element?(view, "a[href='/chord-matrix/#{matrix_record.id}/samples/#{sample.id}']")
 
     {:ok, sample_view, _html} =
