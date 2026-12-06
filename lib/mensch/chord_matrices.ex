@@ -362,6 +362,24 @@ defmodule Mensch.ChordMatrices do
 
   def activate_preset(_id, _preset_id), do: {:error, :invalid_params}
 
+  @spec delete_preset(String.t(), String.t()) :: {:ok, chord_matrix_record()} | {:error, term()}
+  def delete_preset(id, preset_id) when is_binary(id) and is_binary(preset_id) do
+    normalized_preset_id = String.trim(preset_id)
+
+    with {:ok, record} <- fetch_chord_matrix(id),
+         {:ok, updated_chord_matrix} <-
+           ChordMatrix.delete_preset(record.chord_matrix, normalized_preset_id),
+         samples when is_list(samples) <-
+           SampleDb.list_samples_for_chord_matrix_preset(id, normalized_preset_id),
+         :ok <- delete_samples(samples) do
+      persist_updated_chord_matrix_record(record, updated_chord_matrix)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def delete_preset(_id, _preset_id), do: {:error, :invalid_params}
+
   @spec delete_sample_for_preset(String.t(), String.t()) :: {:ok, map()} | {:error, term()}
   def delete_sample_for_preset(id, preset_id) when is_binary(id) and is_binary(preset_id) do
     normalized_preset_id = String.trim(preset_id)

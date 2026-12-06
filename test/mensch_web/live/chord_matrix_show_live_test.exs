@@ -189,11 +189,15 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert render(view) =~ "Active Preset Default"
 
     view
-    |> form("#matrix-pad-sound-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "3000"}})
+    |> element("#open-preset-editor-modal-preset_default")
+    |> render_click()
+
+    view
+    |> form("#matrix-pad-sound-modal-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "3000"}})
     |> render_submit()
 
     assert render(view) =~ "Pad sound updated"
-    assert render(view) =~ "sound 3000"
+    assert has_element?(view, "#chord_matrix_pad_sound_mbeats_modal[value='3000']")
 
     assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
     assert persisted.chord_matrix.pad_sound_mbeats == 3000
@@ -238,7 +242,11 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
     view
-    |> form("#matrix-pad-sound-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "0"}})
+    |> element("#open-preset-editor-modal-preset_default")
+    |> render_click()
+
+    view
+    |> form("#matrix-pad-sound-modal-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "0"}})
     |> render_submit()
 
     assert render(view) =~ "Pad sound must be a positive integer"
@@ -289,16 +297,20 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
-    assert has_element?(view, "#matrix-machine-form")
+    view
+    |> element("#open-preset-editor-modal-preset_default")
+    |> render_click()
+
+    assert has_element?(view, "#matrix-machine-modal-form")
 
     view
-    |> form("#matrix-machine-form", %{
+    |> form("#matrix-machine-modal-form", %{
       "machine" => %{"blueprint_id" => "progression__steady_strum__strum1"}
     })
     |> render_change()
 
     view
-    |> form("#matrix-machine-form", %{
+    |> form("#matrix-machine-modal-form", %{
       "machine" => %{
         "blueprint_id" => "progression__steady_strum__strum1",
         "additional" => %{
@@ -333,29 +345,6 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert has_element?(view, "#toggle-matrix-play-mode[aria-checked='false']")
   end
 
-  test "opens export matrix sample modal with default values", %{conn: conn} do
-    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
-
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
-
-    view
-    |> element("#open-export-sample-modal")
-    |> render_click()
-
-    assert has_element?(view, "#export-matrix-sample-modal")
-    assert has_element?(view, "#export-matrix-sample-form")
-
-    assert render(view) =~ "Sample name:"
-    assert render(view) =~ "Chord Matrix #{matrix_record.id} - Default"
-
-    assert render(view) =~ "Active Preset"
-    assert render(view) =~ "Default"
-
-    assert render(view) =~ "Total slices: 4"
-    assert render(view) =~ "Slice length: 4000 mbeats"
-    assert render(view) =~ "Total duration: 16000 mbeats"
-  end
-
   test "shows samples linked to the matrix", %{conn: conn} do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
 
@@ -388,6 +377,117 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
            )
   end
 
+  test "shows preset table sample link when preset has a sample", %{conn: conn} do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+
+    assert {:ok, matrix_record} =
+             ChordMatrices.add_preset(matrix_record.id, %{
+               id: "preset_alt",
+               name: "Alt",
+               machine: matrix_record.chord_matrix.machine,
+               pad_sound_mbeats: 3000
+             })
+
+    assert {:ok, _matrix_record} = ChordMatrices.activate_preset(matrix_record.id, "preset_alt")
+
+    assert {:ok, _result} =
+             ChordMatrices.export_matrix_to_sample_db(
+               matrix_record.id,
+               %{name: "Alt Sample", preset_id: "preset_alt"},
+               register: false
+             )
+
+    [sample] = SampleDb.list_samples_for_chord_matrix_preset(matrix_record.id, "preset_alt")
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
+
+    assert has_element?(view, "#matrix-presets-table")
+    assert render(view) =~ "Machine"
+    assert has_element?(view, "#matrix-preset-table-row-preset_alt")
+    assert has_element?(view, "#matrix-preset-table-machine-preset_alt")
+    assert has_element?(view, "#matrix-preset-table-machine-settings-preset_alt")
+    assert has_element?(view, "#matrix-preset-table-sample-link-preset_alt", "Open")
+    assert has_element?(view, "a[href='/chord-matrix/#{matrix_record.id}/samples/#{sample.id}']")
+
+    assert has_element?(
+             view,
+             "#create-sample-preset-table-preset_alt[disabled]",
+             "Sample Created"
+           )
+  end
+
+  test "creates sample from table action and disables create button", %{conn: conn} do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+
+    assert {:ok, _matrix_record} =
+             ChordMatrices.add_preset(matrix_record.id, %{
+               id: "preset_alt",
+               name: "Alt",
+               machine: matrix_record.chord_matrix.machine,
+               pad_sound_mbeats: 3000
+             })
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
+
+    assert has_element?(view, "#create-sample-preset-table-preset_alt:not([disabled])")
+
+    view
+    |> element("#create-sample-preset-table-preset_alt")
+    |> render_click()
+
+    assert render(view) =~ "Sample created for preset:"
+
+    assert [_sample] =
+             SampleDb.list_samples_for_chord_matrix_preset(matrix_record.id, "preset_alt")
+
+    assert has_element?(view, "#matrix-preset-table-sample-link-preset_alt")
+
+    assert has_element?(
+             view,
+             "#create-sample-preset-table-preset_alt[disabled]",
+             "Sample Created"
+           )
+  end
+
+  test "opens preset editor modal from table and edits selected preset", %{conn: conn} do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+
+    assert {:ok, _matrix_record} =
+             ChordMatrices.add_preset(matrix_record.id, %{
+               id: "preset_alt",
+               name: "Alt",
+               machine: matrix_record.chord_matrix.machine,
+               pad_sound_mbeats: 3000
+             })
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
+
+    refute has_element?(view, "#preset-editor-modal")
+
+    view
+    |> element("#open-preset-editor-modal-preset_alt")
+    |> render_click()
+
+    assert has_element?(view, "#preset-editor-modal")
+    assert has_element?(view, "#activate-preset-table-preset_alt[disabled]")
+
+    view
+    |> form("#matrix-pad-sound-modal-form", %{"chord_matrix" => %{"pad_sound_mbeats" => "3200"}})
+    |> render_submit()
+
+    assert render(view) =~ "Pad sound updated"
+
+    assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert persisted.chord_matrix.active_preset_id == "preset_alt"
+    assert persisted.chord_matrix.pad_sound_mbeats == 3200
+
+    view
+    |> element("#preset-editor-modal-close")
+    |> render_click()
+
+    refute has_element?(view, "#preset-editor-modal")
+  end
+
   test "deletes sample attached to active preset", %{conn: conn} do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
 
@@ -406,10 +506,10 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
 
-    assert has_element?(view, "#delete-preset-sample-preset_default")
+    assert has_element?(view, "#delete-preset-table-sample-preset_default")
 
     view
-    |> element("#delete-preset-sample-preset_default")
+    |> element("#delete-preset-table-sample-preset_default")
     |> render_click()
 
     assert render(view) =~ "Deleted 1 preset sample(s)"
@@ -419,6 +519,81 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
                matrix_record.id,
                matrix_record.chord_matrix.active_preset_id
              )
+  end
+
+  test "deletes sample from preset table sample cell", %{conn: conn} do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+
+    assert {:ok, _result} =
+             ChordMatrices.export_matrix_to_sample_db(
+               matrix_record.id,
+               %{name: "Preset Materialized"},
+               register: false
+             )
+
+    assert [_sample] =
+             SampleDb.list_samples_for_chord_matrix_preset(
+               matrix_record.id,
+               matrix_record.chord_matrix.active_preset_id
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
+
+    assert has_element?(view, "#matrix-preset-table-sample-link-preset_default", "Open")
+    assert has_element?(view, "#delete-preset-table-sample-preset_default", "Delete")
+
+    view
+    |> element("#delete-preset-table-sample-preset_default")
+    |> render_click()
+
+    assert render(view) =~ "Deleted 1 preset sample(s)"
+
+    assert [] ==
+             SampleDb.list_samples_for_chord_matrix_preset(
+               matrix_record.id,
+               matrix_record.chord_matrix.active_preset_id
+             )
+  end
+
+  test "deletes preset from table and removes associated sample", %{conn: conn} do
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+
+    assert {:ok, _matrix_record} =
+             ChordMatrices.add_preset(matrix_record.id, %{
+               id: "preset_alt",
+               name: "Alt",
+               machine: matrix_record.chord_matrix.machine,
+               pad_sound_mbeats: 3000
+             })
+
+    assert {:ok, _matrix_record} = ChordMatrices.activate_preset(matrix_record.id, "preset_alt")
+
+    assert {:ok, _result} =
+             ChordMatrices.export_matrix_to_sample_db(
+               matrix_record.id,
+               %{name: "Alt Sample", preset_id: "preset_alt"},
+               register: false
+             )
+
+    assert [_sample] =
+             SampleDb.list_samples_for_chord_matrix_preset(matrix_record.id, "preset_alt")
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
+
+    assert has_element?(view, "#matrix-preset-table-row-preset_alt")
+
+    view
+    |> element("#delete-preset-table-preset_alt")
+    |> render_click()
+
+    assert render(view) =~ "Preset deleted"
+    refute has_element?(view, "#matrix-preset-table-row-preset_alt")
+
+    assert [] == SampleDb.list_samples_for_chord_matrix_preset(matrix_record.id, "preset_alt")
+
+    assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert persisted.chord_matrix.active_preset_id == "preset_default"
+    refute Enum.any?(persisted.chord_matrix.presets, &(&1.id == "preset_alt"))
   end
 
   test "shows detail mpe charts only when enabled and a pad is pressed", %{conn: conn} do

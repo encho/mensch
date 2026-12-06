@@ -258,6 +258,34 @@ defmodule Mensch.Harmony.ChordMatrix do
 
   def activate_preset(_chord_matrix, _preset_id), do: {:error, :invalid_preset_id}
 
+  @spec delete_preset(t(), String.t()) :: {:ok, t()} | {:error, term()}
+  def delete_preset(%__MODULE__{} = chord_matrix, preset_id) when is_binary(preset_id) do
+    normalized = String.trim(preset_id)
+
+    with {:ok, _preset} <- fetch_preset(chord_matrix.presets, normalized),
+         true <- length(chord_matrix.presets) > 1 do
+      updated_presets = Enum.reject(chord_matrix.presets, &(&1.id == normalized))
+
+      next_active_preset_id =
+        if chord_matrix.active_preset_id == normalized do
+          Enum.at(updated_presets, 0).id
+        else
+          chord_matrix.active_preset_id
+        end
+
+      {:ok,
+       chord_matrix
+       |> Map.put(:presets, updated_presets)
+       |> Map.put(:active_preset_id, next_active_preset_id)
+       |> sync_active_preset_fields()}
+    else
+      false -> {:error, :minimum_presets}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def delete_preset(_chord_matrix, _preset_id), do: {:error, :invalid_preset_id}
+
   @spec active_preset(t()) :: {:ok, map()} | {:error, term()}
   def active_preset(%__MODULE__{} = chord_matrix),
     do: fetch_preset(chord_matrix.presets, chord_matrix.active_preset_id)
