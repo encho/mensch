@@ -892,6 +892,53 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert Map.get(column_assignments, {3, 1}) == nil
   end
 
+  test "selection assign modal keeps progression when chord changes", %{conn: conn} do
+    assert {:ok, progression_record} =
+             ChordProgressions.create_progression(
+               "Pad Assign Progression",
+               "",
+               [chord(:c, :maj7), chord(:g, :min7)]
+             )
+
+    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{matrix_record.id}")
+
+    view
+    |> element("#pad-0-0")
+    |> render_click()
+
+    view
+    |> render_hook("open_selection_assign_modal_from_context")
+
+    assert has_element?(view, "#selection-assign-form")
+
+    view
+    |> form("#selection-assign-form", %{
+      "selection_assign" => %{
+        "progression_id" => progression_record.id,
+        "chord_index" => "0"
+      }
+    })
+    |> render_change()
+
+    view
+    |> element("#selection-assign-play-1")
+    |> render_click()
+
+    view
+    |> render_hook("submit_selection_assign", %{
+      "selection_assign" => %{}
+    })
+
+    assert render(view) =~ "Assigned chord to selected pad"
+
+    assert {:ok, persisted} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assignment = persisted.chord_matrix.assignments[{0, 0}]
+    assert assignment != nil
+    assert ChordSpec.root(assignment.chord_spec) == :g
+  end
+
   test "shows truncation modal and assigns only available pads after confirmation", %{conn: conn} do
     assert {:ok, progression_record} =
              ChordProgressions.create_progression(

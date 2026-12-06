@@ -65,6 +65,15 @@ defmodule MenschWeb.ChordMatrixShowLive do
      |> assign(:machine_schema, machine_settings_schema(machine_settings))
      |> assign(:bulk_assign_confirm, nil)
      |> assign(:new_preset_form, new_preset_form("", ""))
+     |> assign(:show_board_context_menu, false)
+     |> assign(:board_context_menu_x, 0)
+     |> assign(:board_context_menu_y, 0)
+     |> assign(:show_selection_assign_modal, false)
+     |> assign(:selection_assign_scope, nil)
+     |> assign(
+       :selection_assign_form,
+       selection_assign_form(%{"progression_id" => "", "chord_index" => "0"})
+     )
      |> assign(:show_export_sample_modal, false)
      |> assign(:show_matrix_settings_modal, false)
      |> assign(:show_preset_editor_modal, false)
@@ -1104,6 +1113,204 @@ defmodule MenschWeb.ChordMatrixShowLive do
   end
 
   @impl true
+  def handle_event("open_board_context_menu", %{"x" => x, "y" => y}, socket) do
+    case current_selection_scope(socket.assigns) do
+      nil ->
+        {:noreply, assign(socket, :show_board_context_menu, false)}
+
+      _scope ->
+        with {:ok, pos_x} <- parse_non_negative_integer(x),
+             {:ok, pos_y} <- parse_non_negative_integer(y) do
+          {:noreply,
+           socket
+           |> assign(:show_board_context_menu, true)
+           |> assign(:board_context_menu_x, pos_x)
+           |> assign(:board_context_menu_y, pos_y)}
+        else
+          _ -> {:noreply, assign(socket, :show_board_context_menu, false)}
+        end
+    end
+  end
+
+  @impl true
+  def handle_event("close_board_context_menu", _params, socket) do
+    {:noreply, assign(socket, :show_board_context_menu, false)}
+  end
+
+  @impl true
+  def handle_event("open_selection_assign_modal_from_context", _params, socket) do
+    socket = assign(socket, :show_board_context_menu, false)
+
+    with {:ok, socket} <- prepare_selection_assign_modal(socket) do
+      {:noreply, socket}
+    else
+      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
+  @impl true
+  def handle_event("close_selection_assign_modal", _params, socket) do
+    {:noreply, assign(socket, :show_selection_assign_modal, false)}
+  end
+
+  @impl true
+  def handle_event("selection_assign_change", %{"selection_assign" => params}, socket) do
+    merged_params = merge_selection_assign_params(socket.assigns.selection_assign_form, params)
+    progression_id = Map.get(merged_params, "progression_id", "")
+    chord_index = Map.get(merged_params, "chord_index", "0")
+
+    socket = assign(socket, :selection_assign_form, selection_assign_form(merged_params))
+
+    cond do
+      progression_id == "" ->
+        {:noreply, socket}
+
+      true ->
+        case ensure_progression_loaded(socket, progression_id) do
+          {:ok, socket_with_progression} ->
+            {:noreply,
+             assign(
+               socket_with_progression,
+               :selection_assign_form,
+               selection_assign_form(%{
+                 "progression_id" => progression_id,
+                 "chord_index" => chord_index
+               })
+             )}
+
+          {:error, reason} ->
+            {:noreply,
+             put_flash(socket, :error, "Failed to load progression: #{inspect(reason)}")}
+        end
+    end
+  end
+
+  @impl true
+  def handle_event("submit_selection_assign", %{"selection_assign" => params}, socket) do
+    merged_params = merge_selection_assign_params(socket.assigns.selection_assign_form, params)
+    progression_id = Map.get(merged_params, "progression_id", "")
+
+    with true <- progression_id != "",
+         scope when not is_nil(scope) <- socket.assigns.selection_assign_scope,
+         {:ok, progression} <- fetch_progression_for_assignment(socket, progression_id) do
+      case scope do
+        {:pad, row, column} ->
+          with {:ok, chord_index} <-
+                 parse_non_negative_integer(Map.get(merged_params, "chord_index", "")),
+               %ChordSpec{} = chord_spec <- Enum.at(progression.chords, chord_index),
+               {:ok, record} <-
+                 ChordMatrices.assign_chord_to_pad(
+                   socket.assigns.record.id,
+                   row,
+                   column,
+                   chord_spec,
+                   %{
+                     source_progression_id: progression_id,
+                     source_progression_name: progression.name,
+                     source_chord_index: chord_index
+                   }
+                 ) do
+            {:noreply,
+             socket
+             |> assign(:record, record)
+             |> assign(:show_selection_assign_modal, false)
+             |> assign_keyboard_from_selected_pad()
+             |> put_flash(:info, "Assigned chord to selected pad")}
+          else
+            nil ->
+              {:noreply, put_flash(socket, :error, "Invalid chord selection")}
+
+            {:error, reason} ->
+              {:noreply, put_flash(socket, :error, "Assignment failed: #{inspect(reason)}")}
+          end
+
+        {:row, _row} ->
+          assign_progression_to_selection(
+            assign(socket, :show_selection_assign_modal, false),
+            progression_id,
+            false
+          )
+
+        {:column, _column} ->
+          assign_progression_to_selection(
+            assign(socket, :show_selection_assign_modal, false),
+            progression_id,
+            false
+          )
+      end
+    else
+      false ->
+        {:noreply, put_flash(socket, :error, "Select a progression first")}
+
+      nil ->
+        {:noreply, put_flash(socket, :error, "Select a pad, row, or column first")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Assignment failed: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("clear_selection_assignments", _params, socket) do
+    case current_selection_scope(socket.assigns) do
+      {:pad, row, column} ->
+        case ChordMatrices.clear_pad_assignment(socket.assigns.record.id, row, column) do
+          {:ok, record} ->
+            {:noreply,
+             socket
+             |> assign(:record, record)
+             |> assign(:show_board_context_menu, false)
+             |> assign_keyboard_from_selected_pad()
+             |> put_flash(:info, "Pad assignment cleared")}
+
+          {:error, reason} ->
+            {:noreply,
+             socket
+             |> assign(:show_board_context_menu, false)
+             |> put_flash(:error, "Failed to clear assignment: #{inspect(reason)}")}
+        end
+
+      {:row, row_index} ->
+        case ChordMatrices.clear_row_assignments(socket.assigns.record.id, row_index) do
+          {:ok, record} ->
+            {:noreply,
+             socket
+             |> assign(:record, record)
+             |> assign(:show_board_context_menu, false)
+             |> put_flash(:info, "Row #{row_index + 1} assignments cleared")}
+
+          {:error, reason} ->
+            {:noreply,
+             socket
+             |> assign(:show_board_context_menu, false)
+             |> put_flash(:error, "Failed to clear row assignments: #{inspect(reason)}")}
+        end
+
+      {:column, column_index} ->
+        case ChordMatrices.clear_column_assignments(socket.assigns.record.id, column_index) do
+          {:ok, record} ->
+            {:noreply,
+             socket
+             |> assign(:record, record)
+             |> assign(:show_board_context_menu, false)
+             |> put_flash(:info, "Column #{column_index + 1} assignments cleared")}
+
+          {:error, reason} ->
+            {:noreply,
+             socket
+             |> assign(:show_board_context_menu, false)
+             |> put_flash(:error, "Failed to clear column assignments: #{inspect(reason)}")}
+        end
+
+      nil ->
+        {:noreply,
+         socket
+         |> assign(:show_board_context_menu, false)
+         |> put_flash(:error, "Select a pad, row, or column first")}
+    end
+  end
+
+  @impl true
   def handle_event("toggle_progression", %{"id" => id}, socket) do
     if MapSet.member?(socket.assigns.expanded_progression_ids, id) do
       {:noreply,
@@ -1188,12 +1395,15 @@ defmodule MenschWeb.ChordMatrixShowLive do
   @impl true
   def handle_event(
         "play_progression_chord",
-        %{"progression_id" => progression_id, "chord_index" => chord_index},
+        %{"progression_id" => progression_id, "chord_index" => chord_index} = params,
         socket
       ) do
     with {:ok, progression} <- fetch_progression_for_assignment(socket, progression_id),
          {:ok, parsed_index} <- parse_non_negative_integer(chord_index),
          %ChordSpec{} = chord_spec <- Enum.at(progression.chords, parsed_index) do
+      socket =
+        maybe_select_assign_chord_from_preview(socket, params, progression_id, parsed_index)
+
       play_notes_for_3s(
         socket,
         Resolver.resolve(chord_spec),
@@ -1625,7 +1835,14 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 </div>
               </div>
 
-              <div class="mt-3 grid gap-3 lg:grid-cols-2 lg:items-start">
+              <div
+                id="matrix-board-context-layer"
+                phx-hook="BoardContextMenu"
+                data-has-selection={
+                  to_string(selection_present?(@selected_pad, @selected_row, @selected_column))
+                }
+                class="mt-3 grid gap-3 lg:grid-cols-2 lg:items-start"
+              >
                 <div class="overflow-x-auto">
                   <div
                     id="chord-matrix-board"
@@ -1817,19 +2034,59 @@ defmodule MenschWeb.ChordMatrixShowLive do
                   </div>
                 </div>
               </div>
+
+              <%= if @show_board_context_menu do %>
+                <div
+                  id="matrix-board-context-menu-overlay"
+                  class="fixed inset-0 z-40"
+                  phx-click="close_board_context_menu"
+                >
+                </div>
+
+                <div
+                  id="matrix-board-context-menu"
+                  class="fixed z-50 min-w-[15rem] rounded-sm border border-zinc-600 bg-zinc-900/95 p-1.5 shadow-2xl"
+                  style={"left: #{@board_context_menu_x}px; top: #{@board_context_menu_y}px;"}
+                >
+                  <p class="px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                    {selection_scope_label(current_selection_scope(assigns))}
+                  </p>
+
+                  <button
+                    id="context-assign-selection"
+                    type="button"
+                    phx-click="open_selection_assign_modal_from_context"
+                    class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500"
+                  >
+                    <span>Assign Chord(s)...</span>
+                    <span class="text-[10px] text-emerald-300">Enter</span>
+                  </button>
+
+                  <button
+                    id="context-clear-selection"
+                    type="button"
+                    phx-click="clear_selection_assignments"
+                    class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                  >
+                    <span>Clear Assignment(s)</span>
+                    <span class="text-[10px] text-rose-300">Del</span>
+                  </button>
+                </div>
+              <% end %>
             </div>
           </div>
 
           <aside class="space-y-3">
             <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
               <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                Selected Pad
+                Selection
               </h3>
 
-              <%= case @selected_pad do %>
-                <% {row, column} -> %>
+              <%= cond do %>
+                <% match?({row, col} when is_integer(row) and is_integer(col), @selected_pad) -> %>
+                  <% {row, column} = @selected_pad %>
                   <p class="mt-2 font-mono text-xs text-zinc-200">
-                    Row {row + 1}, Column {column + 1}
+                    Pad selected: Row {row + 1}, Column {column + 1}
                   </p>
 
                   <%= case pad_assignment(@record, row, column) do %>
@@ -1853,8 +2110,24 @@ defmodule MenschWeb.ChordMatrixShowLive do
                         Clear Pad
                       </button>
                   <% end %>
-                <% nil -> %>
-                  <p class="mt-2 font-mono text-xs text-zinc-400">Select a pad on the board.</p>
+                <% is_integer(@selected_row) -> %>
+                  <p class="mt-2 font-mono text-xs text-zinc-200">
+                    Row selected: Row {@selected_row + 1}
+                  </p>
+                  <p class="mt-2 font-mono text-xs text-zinc-400">
+                    The full row is highlighted and row controls are active.
+                  </p>
+                <% is_integer(@selected_column) -> %>
+                  <p class="mt-2 font-mono text-xs text-zinc-200">
+                    Column selected: Column {@selected_column + 1}
+                  </p>
+                  <p class="mt-2 font-mono text-xs text-zinc-400">
+                    The full column is highlighted and column controls are active.
+                  </p>
+                <% true -> %>
+                  <p class="mt-2 font-mono text-xs text-zinc-400">
+                    Select a pad, row, or column on the board.
+                  </p>
               <% end %>
             </div>
 
@@ -1979,6 +2252,173 @@ defmodule MenschWeb.ChordMatrixShowLive do
                   Assign Available Pads
                 </button>
               </div>
+            </div>
+          </div>
+        <% end %>
+
+        <%= if @show_selection_assign_modal do %>
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4">
+            <div class="w-full max-w-xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <h4 class="font-mono text-sm text-zinc-100">Assign To Selection</h4>
+                  <p class="mt-1 font-mono text-xs text-zinc-400">
+                    {selection_scope_label(@selection_assign_scope)}
+                  </p>
+                </div>
+
+                <button
+                  id="selection-assign-modal-close"
+                  type="button"
+                  phx-click="close_selection_assign_modal"
+                  class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                >
+                  Close
+                </button>
+              </div>
+
+              <.form
+                for={@selection_assign_form}
+                id="selection-assign-form"
+                phx-change="selection_assign_change"
+                phx-submit="submit_selection_assign"
+                class="mt-3 space-y-3"
+              >
+                <label class="space-y-1">
+                  <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                    Progression
+                  </span>
+                  <select
+                    name="selection_assign[progression_id]"
+                    value={@selection_assign_form[:progression_id].value}
+                    class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                  >
+                    <option
+                      value=""
+                      selected={@selection_assign_form[:progression_id].value in [nil, ""]}
+                    >
+                      Select progression...
+                    </option>
+                    <option
+                      :for={item <- @progressions}
+                      value={item.id}
+                      selected={@selection_assign_form[:progression_id].value == item.id}
+                    >
+                      {item.name}
+                    </option>
+                  </select>
+                </label>
+
+                <input
+                  type="hidden"
+                  name="selection_assign[chord_index]"
+                  value={@selection_assign_form[:chord_index].value}
+                />
+
+                <div class="space-y-1">
+                  <p class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                    Preview Chords
+                  </p>
+
+                  <div
+                    :if={@selection_assign_form[:progression_id].value in [nil, ""]}
+                    class="rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2 font-mono text-xs text-zinc-500"
+                  >
+                    Select a progression to preview available chords.
+                  </div>
+
+                  <div
+                    :if={@selection_assign_form[:progression_id].value not in [nil, ""]}
+                    class="max-h-44 space-y-1 overflow-y-auto rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2"
+                  >
+                    <% chord_options =
+                      progression_chord_options(
+                        @progression_records,
+                        @selection_assign_form[:progression_id].value
+                      ) %>
+
+                    <p
+                      :if={selection_scope_kind(@selection_assign_scope) == :pad}
+                      class="font-mono text-[10px] text-zinc-400"
+                    >
+                      Click Play on a chord to preview it and select it for assignment.
+                    </p>
+
+                    <p
+                      :if={selection_scope_kind(@selection_assign_scope) in [:row, :column]}
+                      class="font-mono text-[10px] text-zinc-400"
+                    >
+                      Highlighted chords are the ones that will be assigned to the selected {selection_scope_kind(
+                        @selection_assign_scope
+                      )}.
+                    </p>
+
+                    <p
+                      :if={
+                        selection_assign_overflow_count(
+                          @record,
+                          @selection_assign_scope,
+                          chord_options
+                        ) > 0
+                      }
+                      class="rounded-sm border border-amber-600/70 bg-amber-900/20 px-2 py-1 font-mono text-[10px] text-amber-200"
+                    >
+                      Only the first {selection_assign_capacity(@record, @selection_assign_scope)} chord(s) will be assigned. {selection_assign_overflow_count(
+                        @record,
+                        @selection_assign_scope,
+                        chord_options
+                      )} trailing chord(s) will be skipped.
+                    </p>
+
+                    <div
+                      :for={option <- chord_options}
+                      class={[
+                        "flex items-center gap-2 rounded-sm border p-1",
+                        if(
+                          selection_assign_highlight?(
+                            @record,
+                            @selection_assign_scope,
+                            option.index,
+                            @selection_assign_form[:chord_index].value
+                          ),
+                          do: "border-sky-300/80 bg-sky-900/25",
+                          else: "border-zinc-700/60 bg-zinc-900/70"
+                        )
+                      ]}
+                    >
+                      <button
+                        id={"selection-assign-play-#{option.index}"}
+                        type="button"
+                        phx-click="play_progression_chord"
+                        phx-value-progression_id={@selection_assign_form[:progression_id].value}
+                        phx-value-chord_index={option.index}
+                        phx-value-select_for_assignment="true"
+                        class="rounded-sm border border-emerald-600/80 bg-emerald-900/20 px-1.5 py-1 font-mono text-[10px] text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                      >
+                        Play
+                      </button>
+
+                      <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-100">
+                        {option.label}
+                      </span>
+                    </div>
+
+                    <p :if={chord_options == []} class="font-mono text-xs text-zinc-500">
+                      No chords available for this progression.
+                    </p>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-end gap-2">
+                  <button
+                    id="selection-assign-submit"
+                    type="submit"
+                    class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                  >
+                    Assign
+                  </button>
+                </div>
+              </.form>
             </div>
           </div>
         <% end %>
@@ -2265,7 +2705,6 @@ defmodule MenschWeb.ChordMatrixShowLive do
                       />
                     </div>
                   </div>
-
                 </div>
 
                 <div class="flex items-center justify-end gap-2">
@@ -2293,6 +2732,145 @@ defmodule MenschWeb.ChordMatrixShowLive do
       true -> nil
     end
   end
+
+  defp current_selection_scope(%{selected_pad: {row, column}})
+       when is_integer(row) and is_integer(column),
+       do: {:pad, row, column}
+
+  defp current_selection_scope(%{selected_row: row}) when is_integer(row), do: {:row, row}
+
+  defp current_selection_scope(%{selected_column: column}) when is_integer(column),
+    do: {:column, column}
+
+  defp current_selection_scope(_assigns), do: nil
+
+  defp selection_scope_label({:pad, row, column}),
+    do: "Selected pad · Row #{row + 1}, Column #{column + 1}"
+
+  defp selection_scope_label({:row, row}), do: "Selected row · Row #{row + 1}"
+  defp selection_scope_label({:column, column}), do: "Selected column · Column #{column + 1}"
+  defp selection_scope_label(nil), do: "No selection"
+
+  defp selection_scope_kind({:pad, _, _}), do: :pad
+  defp selection_scope_kind({:row, _}), do: :row
+  defp selection_scope_kind({:column, _}), do: :column
+  defp selection_scope_kind(_), do: nil
+
+  defp maybe_select_assign_chord_from_preview(socket, params, progression_id, chord_index)
+       when is_map(params) and is_binary(progression_id) and is_integer(chord_index) do
+    case {
+      Map.get(params, "select_for_assignment"),
+      socket.assigns.show_selection_assign_modal,
+      socket.assigns.selection_assign_scope,
+      socket.assigns.selection_assign_form[:progression_id].value
+    } do
+      {"true", true, {:pad, _, _}, ^progression_id} ->
+        assign(
+          socket,
+          :selection_assign_form,
+          selection_assign_form(%{
+            "progression_id" => progression_id,
+            "chord_index" => to_string(chord_index)
+          })
+        )
+
+      _ ->
+        socket
+    end
+  end
+
+  defp maybe_select_assign_chord_from_preview(socket, _params, _progression_id, _chord_index),
+    do: socket
+
+  defp selection_present?(selected_pad, selected_row, selected_column) do
+    match?({row, col} when is_integer(row) and is_integer(col), selected_pad) or
+      is_integer(selected_row) or is_integer(selected_column)
+  end
+
+  defp prepare_selection_assign_modal(socket) do
+    case {current_selection_scope(socket.assigns), socket.assigns.progressions} do
+      {nil, _} ->
+        {:error, "Select a pad, row, or column first"}
+
+      {_scope, []} ->
+        {:error, "No progressions available for assignment"}
+
+      {scope, [first_progression | _]} ->
+        progression_id = first_progression.id
+        params = %{"progression_id" => progression_id, "chord_index" => "0"}
+
+        case ensure_progression_loaded(socket, progression_id) do
+          {:ok, socket_with_progression} ->
+            {:ok,
+             socket_with_progression
+             |> assign(:selection_assign_scope, scope)
+             |> assign(:selection_assign_form, selection_assign_form(params))
+             |> assign(:show_selection_assign_modal, true)}
+
+          {:error, reason} ->
+            {:error, "Failed to load progression: #{inspect(reason)}"}
+        end
+    end
+  end
+
+  defp progression_chord_options(progression_records, progression_id)
+       when is_map(progression_records) and is_binary(progression_id) do
+    case Map.get(progression_records, progression_id) do
+      %{progression: %{chords: chords}} when is_list(chords) ->
+        Enum.with_index(chords)
+        |> Enum.map(fn {chord_spec, index} ->
+          %{index: index, label: "#{index + 1}. #{ChordSpec.symbol_label(chord_spec)}"}
+        end)
+
+      _ ->
+        []
+    end
+  end
+
+  defp progression_chord_options(_progression_records, _progression_id), do: []
+
+  defp selection_assign_capacity(%{chord_matrix: chord_matrix}, {:row, _}),
+    do: chord_matrix.number_columns
+
+  defp selection_assign_capacity(%{chord_matrix: chord_matrix}, {:column, _}),
+    do: chord_matrix.number_rows
+
+  defp selection_assign_capacity(_record, {:pad, _, _}), do: 1
+  defp selection_assign_capacity(_record, _scope), do: 0
+
+  defp selection_assign_overflow_count(record, scope, chord_options)
+       when is_list(chord_options) do
+    max(length(chord_options) - selection_assign_capacity(record, scope), 0)
+  end
+
+  defp selection_assign_highlight?(_record, {:pad, _, _}, option_index, selected_chord_index) do
+    selected_index =
+      case parse_non_negative_integer(to_string(selected_chord_index || "0")) do
+        {:ok, index} -> index
+        _ -> 0
+      end
+
+    option_index == selected_index
+  end
+
+  defp selection_assign_highlight?(
+         record,
+         {:row, _} = scope,
+         option_index,
+         _selected_chord_index
+       ),
+       do: option_index < selection_assign_capacity(record, scope)
+
+  defp selection_assign_highlight?(
+         record,
+         {:column, _} = scope,
+         option_index,
+         _selected_chord_index
+       ),
+       do: option_index < selection_assign_capacity(record, scope)
+
+  defp selection_assign_highlight?(_record, _scope, _option_index, _selected_chord_index),
+    do: false
 
   defp assign_selection_button_label(selected_row, selected_column) do
     case axis_selection(selected_row, selected_column) do
@@ -2615,6 +3193,24 @@ defmodule MenschWeb.ChordMatrixShowLive do
       %{"name" => to_string(name), "pad_sound_mbeats" => to_string(pad_sound_mbeats)},
       as: :preset
     )
+  end
+
+  defp selection_assign_form(values) when is_map(values) do
+    progression_id = Map.get(values, "progression_id", "")
+    chord_index = Map.get(values, "chord_index", "0")
+
+    to_form(%{"progression_id" => progression_id, "chord_index" => chord_index},
+      as: :selection_assign
+    )
+  end
+
+  defp merge_selection_assign_params(form, params) when is_map(params) do
+    current_values = %{
+      "progression_id" => to_string(form[:progression_id].value || ""),
+      "chord_index" => to_string(form[:chord_index].value || "0")
+    }
+
+    Map.merge(current_values, params)
   end
 
   defp frame_mbeats_form(value) do
@@ -3283,18 +3879,23 @@ defmodule MenschWeb.ChordMatrixShowLive do
       "focus-visible:ring-2 focus-visible:ring-offset-0 focus-visible:[--tw-ring-color:var(--cm-pad-focus-ring)]",
       if(assigned?,
         do:
-          "[border-color:var(--cm-pad-assigned-border)] [background-color:var(--cm-pad-assigned-bg)] [color:var(--cm-pad-assigned-text)] hover:[border-color:var(--cm-pad-assigned-border-hover)] hover:[background-color:var(--cm-pad-assigned-bg-hover)] [box-shadow:var(--cm-pad-assigned-shadow)]",
+          if(selected?,
+            do:
+              "[border-color:var(--cm-pad-assigned-border)] [background-color:var(--cm-pad-assigned-bg)] [color:var(--cm-pad-assigned-text)] [box-shadow:var(--cm-pad-assigned-shadow)]",
+            else:
+              "[border-color:var(--cm-pad-assigned-border)] [background-color:var(--cm-pad-assigned-bg)] [color:var(--cm-pad-assigned-text)] hover:[border-color:var(--cm-pad-assigned-border-hover)] hover:[background-color:var(--cm-pad-assigned-bg-hover)] [box-shadow:var(--cm-pad-assigned-shadow)]"
+          ),
         else:
-          "[border-color:var(--cm-pad-unassigned-border)] [background-color:var(--cm-pad-unassigned-bg)] [color:var(--cm-pad-unassigned-text)] hover:[border-color:var(--cm-pad-unassigned-border-hover)] hover:[background-color:var(--cm-pad-unassigned-bg-hover)] [box-shadow:var(--cm-pad-unassigned-shadow)]"
+          if(selected?,
+            do:
+              "[border-color:var(--cm-pad-unassigned-border)] [background-color:var(--cm-pad-unassigned-bg)] [color:var(--cm-pad-unassigned-text)] [box-shadow:var(--cm-pad-unassigned-shadow)]",
+            else:
+              "[border-color:var(--cm-pad-unassigned-border)] [background-color:var(--cm-pad-unassigned-bg)] [color:var(--cm-pad-unassigned-text)] hover:[border-color:var(--cm-pad-unassigned-border-hover)] hover:[background-color:var(--cm-pad-unassigned-bg-hover)] [box-shadow:var(--cm-pad-unassigned-shadow)]"
+          )
       ),
       if(selected?,
         do:
-          if(assigned?,
-            do:
-              "border-2 [border-color:var(--cm-pad-assigned-active-border)] [background-color:var(--cm-pad-assigned-active-bg)] [color:var(--cm-pad-assigned-active-text)] [box-shadow:var(--cm-pad-assigned-active-shadow)]",
-            else:
-              "border-2 [border-color:var(--cm-pad-unassigned-active-border)] [background-color:var(--cm-pad-unassigned-active-bg)] [color:var(--cm-pad-unassigned-active-text)] [box-shadow:var(--cm-pad-unassigned-active-shadow)]"
-          ),
+          "border-2 border-sky-300/90 bg-sky-500/25 text-sky-100 hover:border-sky-300/90 hover:bg-sky-500/25 hover:text-sky-100 [box-shadow:0_0_0_1px_rgba(56,189,248,0.35)]",
         else: ""
       )
     ]

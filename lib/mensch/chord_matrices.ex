@@ -146,6 +146,31 @@ defmodule Mensch.ChordMatrices do
 
   def clear_pad_assignment(_id, _row, _column), do: {:error, :invalid_params}
 
+  @spec clear_row_assignments(String.t(), integer()) ::
+          {:ok, chord_matrix_record()} | {:error, term()}
+  def clear_row_assignments(id, row_index) when is_binary(id) and is_integer(row_index) do
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
+      with :ok <- ensure_axis_index_in_bounds(chord_matrix, :row, row_index) do
+        clear_axis_assignments(chord_matrix, :row, row_index)
+      end
+    end)
+  end
+
+  def clear_row_assignments(_id, _row_index), do: {:error, :invalid_params}
+
+  @spec clear_column_assignments(String.t(), integer()) ::
+          {:ok, chord_matrix_record()} | {:error, term()}
+  def clear_column_assignments(id, column_index)
+      when is_binary(id) and is_integer(column_index) do
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
+      with :ok <- ensure_axis_index_in_bounds(chord_matrix, :column, column_index) do
+        clear_axis_assignments(chord_matrix, :column, column_index)
+      end
+    end)
+  end
+
+  def clear_column_assignments(_id, _column_index), do: {:error, :invalid_params}
+
   @spec insert_row_before(String.t(), integer()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
   def insert_row_before(id, row_index) when is_binary(id) do
@@ -621,6 +646,21 @@ defmodule Mensch.ChordMatrices do
 
   defp axis_coordinate(:row, row_index, offset), do: {row_index, offset}
   defp axis_coordinate(:column, column_index, offset), do: {offset, column_index}
+
+  defp clear_axis_assignments(%ChordMatrix{} = chord_matrix, axis, axis_index)
+       when axis in [:row, :column] do
+    capacity = axis_capacity(chord_matrix, axis)
+
+    0..(capacity - 1)
+    |> Enum.reduce_while({:ok, chord_matrix}, fn offset, {:ok, acc} ->
+      {row, column} = axis_coordinate(axis, axis_index, offset)
+
+      case ChordMatrix.clear_pad_assignment(acc, row, column) do
+        {:ok, next} -> {:cont, {:ok, next}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
 
   defp ensure_axis_index_in_bounds(%ChordMatrix{} = chord_matrix, :row, axis_index) do
     if axis_index >= 0 and axis_index < chord_matrix.number_rows,

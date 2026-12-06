@@ -28,10 +28,38 @@ import topbar from "../vendor/topbar";
 const csrfToken = document
   .querySelector("meta[name='csrf-token']")
   .getAttribute("content");
+
+const hooks = {
+  ...colocatedHooks,
+  BoardContextMenu: {
+    mounted() {
+      this.handleContextMenu = (event) => {
+        if (this.el.dataset.hasSelection !== "true") {
+          return;
+        }
+
+        event.preventDefault();
+        this.pushEvent("open_board_context_menu", {
+          x: Math.max(0, Math.round(event.clientX)),
+          y: Math.max(0, Math.round(event.clientY)),
+        });
+      };
+
+      this.el.addEventListener("contextmenu", this.handleContextMenu);
+    },
+
+    destroyed() {
+      if (this.handleContextMenu) {
+        this.el.removeEventListener("contextmenu", this.handleContextMenu);
+      }
+    },
+  },
+};
+
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: { _csrf_token: csrfToken },
-  hooks: { ...colocatedHooks },
+  hooks,
 });
 
 // Show progress bar on live navigation and form submits
