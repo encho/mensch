@@ -5,7 +5,6 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
 
   alias Mensch.ChordMatrices
   alias Mensch.ChordMatrixFolders
-  alias Mensch.ChordProgressions
   alias Mensch.Harmony.ChordSpec
 
   setup do
@@ -101,11 +100,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert persisted_group.leader_matrix_id == hd(persisted_group.matrix_ids)
   end
 
-  test "assigns selected pad and updates validity automatically", %{conn: conn} do
+  test "does not render chord progressions section on group page", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set B")
-
-    assert {:ok, progression} =
-             ChordProgressions.create_progression("Assign Test", "", [chord(:d, :min7)])
 
     assert {:ok, %{matrix: leader_record}} =
              ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
@@ -130,20 +126,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     })
     |> render_change()
 
-    view
-    |> element("#group-pad-0-0")
-    |> render_click()
-
-    view
-    |> element("#toggle-progression-#{progression.id}")
-    |> render_click()
-
-    view
-    |> element("#assign-#{progression.id}-0")
-    |> render_click()
-
-    assert render(view) =~ "Assigned chord to pad"
-    assert has_element?(view, "#group-validity-badge", "Invalid")
+    refute render(view) =~ "Chord Progressions"
   end
 
   test "shows nonconforming pad labels and invalid panel only for active matrix", %{conn: conn} do

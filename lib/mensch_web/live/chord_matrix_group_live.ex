@@ -1121,6 +1121,56 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
         <div :if={@group} class="space-y-4">
           <div
+            :if={@matrices != []}
+            class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                Size
+              </span>
+              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
+                {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_rows} rows x {selected_matrix(
+                  @matrices,
+                  @selected_matrix_id
+                ).chord_matrix.number_columns} columns
+              </span>
+              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
+                {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.bpm} BPM
+              </span>
+              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
+                Frame {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.frame_mbeats} mbeats
+              </span>
+              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
+                Pad Total {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.pad_total_duration_mbeats} mbeats
+              </span>
+              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
+                TS {elem(
+                  selected_matrix(@matrices, @selected_matrix_id).chord_matrix.time_signature,
+                  0
+                )}/{elem(
+                  selected_matrix(@matrices, @selected_matrix_id).chord_matrix.time_signature,
+                  1
+                )}
+              </span>
+            </div>
+
+            <div class="mt-3 flex items-center justify-between gap-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2.5">
+              <p class="font-mono text-xs text-zinc-300">
+                Group matrix settings are global and apply to all matrices in this group.
+              </p>
+
+              <button
+                id="open-matrix-settings-modal"
+                type="button"
+                phx-click="open_matrix_settings_modal"
+                class="shrink-0 rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+              >
+                Edit Settings
+              </button>
+            </div>
+          </div>
+
+          <div
             :if={map_size(@nonconforming_pad_expectations) > 0}
             id="group-nonconforming-pads-alert"
             class="rounded-sm border border-red-500/70 bg-red-950/35 p-3"
@@ -1174,78 +1224,22 @@ defmodule MenschWeb.ChordMatrixGroupLive do
             :if={@matrices != []}
             class="space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/40 p-3"
           >
-            <div class="grid gap-3 md:grid-cols-2">
-              <.form
-                for={to_form(%{"selected_matrix_id" => @selected_matrix_id}, as: :matrix_select)}
-                id="group-matrix-select-form"
-                phx-change="select_matrix"
-              >
-                <.input
-                  field={
-                    to_form(%{"selected_matrix_id" => @selected_matrix_id}, as: :matrix_select)[
-                      :selected_matrix_id
-                    ]
-                  }
-                  type="select"
-                  label="Active Matrix"
-                  options={matrix_options(@matrices)}
-                />
-              </.form>
-
-              <div class="rounded-sm border border-zinc-700/80 bg-zinc-900/60 p-2">
-                <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
-                  Active Group Preset
-                </p>
-                <p class="font-mono text-xs text-zinc-100">{active_preset_name(@group)}</p>
-              </div>
-            </div>
-
-            <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                  Size
-                </span>
-                <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                  {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_rows} rows x {selected_matrix(
-                    @matrices,
-                    @selected_matrix_id
-                  ).chord_matrix.number_columns} columns
-                </span>
-                <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                  {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.bpm} BPM
-                </span>
-                <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                  Frame {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.frame_mbeats} mbeats
-                </span>
-                <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                  Pad Total {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.pad_total_duration_mbeats} mbeats
-                </span>
-                <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                  TS {elem(
-                    selected_matrix(@matrices, @selected_matrix_id).chord_matrix.time_signature,
-                    0
-                  )}/{elem(
-                    selected_matrix(@matrices, @selected_matrix_id).chord_matrix.time_signature,
-                    1
-                  )}
-                </span>
-              </div>
-
-              <div class="mt-3 flex items-center justify-between gap-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2.5">
-                <p class="font-mono text-xs text-zinc-300">
-                  Group matrix settings are global and apply to all matrices in this group.
-                </p>
-
-                <button
-                  id="open-matrix-settings-modal"
-                  type="button"
-                  phx-click="open_matrix_settings_modal"
-                  class="shrink-0 rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                >
-                  Edit Settings
-                </button>
-              </div>
-            </div>
+            <.form
+              for={to_form(%{"selected_matrix_id" => @selected_matrix_id}, as: :matrix_select)}
+              id="group-matrix-select-form"
+              phx-change="select_matrix"
+            >
+              <.input
+                field={
+                  to_form(%{"selected_matrix_id" => @selected_matrix_id}, as: :matrix_select)[
+                    :selected_matrix_id
+                  ]
+                }
+                type="select"
+                label="Active Matrix"
+                options={matrix_options(@matrices)}
+              />
+            </.form>
 
             <div class="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-2.5">
               <div class="flex items-center gap-3">
@@ -1562,126 +1556,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   </button>
                 </div>
               <% end %>
-            </div>
-
-            <div class="flex flex-wrap gap-2 rounded-sm border border-zinc-700/60 bg-zinc-950/60 p-2">
-              <button
-                id="group-open-assign-modal"
-                type="button"
-                phx-click="open_selection_assign_modal_from_context"
-                disabled={not selection_present?(@selected_pad, @selected_row, @selected_column)}
-                class="rounded-sm border border-sky-600/80 bg-sky-900/20 px-3 py-1.5 font-mono text-xs text-sky-100 transition-colors duration-150 enabled:hover:border-sky-300 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                Assign From Progression
-              </button>
-              <button
-                id="group-clear-selection"
-                type="button"
-                phx-click="clear_selection_assignments"
-                disabled={not selection_present?(@selected_pad, @selected_row, @selected_column)}
-                class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-3 py-1.5 font-mono text-xs text-rose-100 transition-colors duration-150 enabled:hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                Clear Selection
-              </button>
-              <button
-                id="group-play-selection"
-                type="button"
-                phx-click="play_current_selection"
-                disabled={is_nil(@selected_pad)}
-                class="rounded-sm border border-emerald-600/80 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 enabled:hover:border-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                Play Selected Pad
-              </button>
-            </div>
-
-            <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
-              <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                Chord Progressions
-              </h3>
-
-              <div
-                :if={@progressions == []}
-                class="mt-2 rounded-sm border border-zinc-700/60 bg-zinc-950/70 p-2"
-              >
-                <p class="font-mono text-xs text-zinc-400">No stored progressions found.</p>
-              </div>
-
-              <div :if={@progressions != []} class="mt-2 space-y-2">
-                <div
-                  :for={item <- @progressions}
-                  class="rounded-sm border border-zinc-700/70 bg-zinc-950/70"
-                >
-                  <button
-                    id={"toggle-progression-#{item.id}"}
-                    type="button"
-                    phx-click="toggle_progression"
-                    phx-value-id={item.id}
-                    class="flex w-full items-center justify-between px-2.5 py-2 text-left"
-                  >
-                    <span class="min-w-0 truncate font-mono text-xs text-zinc-100">{item.name}</span>
-                    <span class="font-mono text-[10px] text-zinc-400">
-                      {if MapSet.member?(@expanded_progression_ids, item.id), do: "Hide", else: "Show"}
-                    </span>
-                  </button>
-
-                  <div
-                    :if={MapSet.member?(@expanded_progression_ids, item.id)}
-                    class="border-t border-zinc-700/60 px-2 py-2"
-                  >
-                    <%= case Map.get(@progression_records, item.id) do %>
-                      <% nil -> %>
-                        <p class="font-mono text-xs text-zinc-400">Unable to load progression.</p>
-                      <% progression_record -> %>
-                        <div class="space-y-1.5">
-                          <button
-                            id={"assign-sequence-#{item.id}"}
-                            type="button"
-                            phx-click="assign_progression_to_selection"
-                            phx-value-progression_id={item.id}
-                            disabled={is_nil(axis_selection(@selected_row, @selected_column))}
-                            class="w-full rounded-sm border border-amber-500/80 bg-amber-900/20 px-2 py-1.5 text-left font-mono text-[10px] uppercase tracking-wide text-amber-100 transition-colors duration-150 enabled:hover:border-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            {assign_selection_button_label(@selected_row, @selected_column)}
-                          </button>
-
-                          <div
-                            :for={
-                              {chord_spec, chord_index} <-
-                                Enum.with_index(progression_record.progression.chords)
-                            }
-                            class="flex items-center gap-1 rounded-sm border border-zinc-700/60 bg-zinc-900/70 p-1"
-                          >
-                            <button
-                              type="button"
-                              phx-click="play_progression_chord"
-                              phx-value-progression_id={item.id}
-                              phx-value-chord_index={chord_index}
-                              class="rounded-sm border border-emerald-600/80 bg-emerald-800/20 px-1.5 py-1 font-mono text-[10px] text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                            >
-                              Play
-                            </button>
-
-                            <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-100">
-                              {ChordSpec.symbol_label(chord_spec)}
-                            </span>
-
-                            <button
-                              id={"assign-#{item.id}-#{chord_index}"}
-                              type="button"
-                              phx-click="assign_pad_chord"
-                              phx-value-progression_id={item.id}
-                              phx-value-chord_index={chord_index}
-                              disabled={is_nil(@selected_pad)}
-                              class="rounded-sm border border-sky-500/80 bg-sky-900/20 px-1.5 py-1 font-mono text-[10px] text-sky-100 transition-colors duration-150 enabled:hover:border-sky-300 disabled:cursor-not-allowed disabled:opacity-40"
-                            >
-                              Assign
-                            </button>
-                          </div>
-                        </div>
-                    <% end %>
-                  </div>
-                </div>
-              </div>
             </div>
 
             <div class="space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2">
@@ -2518,13 +2392,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     end
   end
 
-  defp active_preset_name(group) do
-    case Enum.find(group.presets, &(&1.id == group.active_preset_id)) do
-      nil -> group.active_preset_id
-      preset -> preset.name
-    end
-  end
-
   defp preset_attrs_from_params(params) do
     name = params["name"]
     blueprint_id = params["blueprint_id"]
@@ -2707,14 +2574,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp selection_assign_highlight?(_record, _scope, _option_index, _selected_chord_index),
     do: false
-
-  defp assign_selection_button_label(selected_row, selected_column) do
-    case axis_selection(selected_row, selected_column) do
-      {:row, row} -> "Assign Full Progression To Row #{row + 1}"
-      {:column, column} -> "Assign Full Progression To Column #{column + 1}"
-      nil -> "Select a row or column first"
-    end
-  end
 
   defp truncate_confirmation_message(%{
          progression_name: progression_name,

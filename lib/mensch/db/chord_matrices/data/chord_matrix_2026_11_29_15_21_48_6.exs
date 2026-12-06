@@ -5,7 +5,7 @@
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 3,
     number_columns: 8,
-    bpm: 120,
+    bpm: 60,
     frame_mbeats: 50,
     pad_total_duration_mbeats: 4000,
     pad_sound_mbeats: 2000,
@@ -204,6 +204,6 @@
       }
     }
   },
-  updated_at: "2026-12-06T19:34:20Z",
+  updated_at: "2026-12-06T19:39:11Z",
   inserted_at: "2026-11-29T15:21:48Z"
 }
