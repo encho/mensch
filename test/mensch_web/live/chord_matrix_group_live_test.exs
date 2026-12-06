@@ -146,6 +146,38 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert has_element?(view, "#group-validity-badge", "Invalid")
   end
 
+  test "shows nonconforming pad labels and invalid panel only for active matrix", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set D")
+
+    assert {:ok, %{matrix: leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _leader_after} =
+             ChordMatrices.assign_chord_to_pad(
+               leader_record.id,
+               0,
+               0,
+               chord(:c, :maj7),
+               %{}
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    refute has_element?(view, "#group-all-nonconforming-pads-panel")
+
+    view
+    |> form("#group-matrix-select-form", %{
+      "matrix_select" => %{"selected_matrix_id" => follower_record.id}
+    })
+    |> render_change()
+
+    assert has_element?(view, "#group-pad-nonconforming-hint-0-0", "Cmaj7")
+    assert has_element?(view, "#group-nonconforming-pads-alert")
+  end
+
   test "manages group presets and matrix x preset sample cells", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set C")
 

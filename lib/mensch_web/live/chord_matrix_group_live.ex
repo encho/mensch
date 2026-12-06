@@ -71,6 +71,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:bend_axis, bend_axis({-1.0, 1.0}))
      |> assign(:chart_grid, %{subbeat_xs: [], beat_xs: [], bar_xs: []})
      |> assign(:nonconforming_pad_expectations, %{})
+     |> assign(:nonconforming_expectations_by_matrix_id, %{})
      |> assign(
        :new_preset_form,
        new_preset_form("", 4000, SampleBlueprint.default_blueprint_id())
@@ -143,6 +144,16 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   @impl true
   def handle_event("select_matrix", _params, socket) do
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_event("select_matrix_quick", %{"matrix_id" => matrix_id}, socket) do
+    {:noreply, refresh_group_page_data(socket, matrix_id)}
+  end
+
+  @impl true
+  def handle_event("select_matrix_quick", _params, socket) do
     {:noreply, socket}
   end
 
@@ -2254,20 +2265,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         matrix_records
         |> Enum.flat_map(fn matrix -> SampleDb.list_samples_for_chord_matrix(matrix.id) end)
 
-      nonconforming =
-        case Enum.find(matrix_records, &(&1.id == selected_id)) do
-          %{id: matrix_id, chord_matrix: %ChordMatrix{} = chord_matrix} ->
-            case ChordMatrixFolders.nonconforming_pad_expectations_against_leader(
-                   matrix_id,
-                   chord_matrix
-                 ) do
-              {:ok, expectations} -> expectations
-              _ -> %{}
-            end
+      nonconforming_by_matrix_id = nonconforming_expectations_by_matrix_id(matrix_records)
 
-          _ ->
-            %{}
-        end
+      nonconforming = Map.get(nonconforming_by_matrix_id, selected_id, %{})
 
       {:ok,
        %{
@@ -2278,6 +2278,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          selected_pad: {0, 0},
          selected_row: nil,
          selected_column: nil,
+         nonconforming_expectations_by_matrix_id: nonconforming_by_matrix_id,
          nonconforming_pad_expectations: nonconforming
        }}
     end
@@ -3037,6 +3038,22 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     |> Enum.sort_by(fn {{row, col}, _label} -> {row, col} end)
     |> Enum.map(fn {{row, col}, label} ->
       "Row #{row + 1}, Column #{col + 1} should be #{label}"
+    end)
+  end
+
+  defp nonconforming_expectations_by_matrix_id(matrix_records) when is_list(matrix_records) do
+    matrix_records
+    |> Enum.reduce(%{}, fn matrix_record, acc ->
+      expectations =
+        case ChordMatrixFolders.nonconforming_pad_expectations_against_leader(
+               matrix_record.id,
+               matrix_record.chord_matrix
+             ) do
+          {:ok, result} when is_map(result) -> result
+          _ -> %{}
+        end
+
+      Map.put(acc, matrix_record.id, expectations)
     end)
   end
 
