@@ -103,10 +103,9 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert ChordSpec.root(assignment.chord_spec) == :g
 
     view
-    |> element("button[phx-click='clear_selected_pad_assignment']")
-    |> render_click()
+    |> render_hook("clear_selection_assignments", %{})
 
-    assert render(view) =~ "Pad cleared"
+    assert render(view) =~ "Pad assignment cleared"
 
     assert {:ok, persisted_after_clear} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
     assert Map.get(persisted_after_clear.chord_matrix.assignments, {0, 0}) == nil

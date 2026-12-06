@@ -1095,24 +1095,6 @@ defmodule MenschWeb.ChordMatrixShowLive do
   end
 
   @impl true
-  def handle_event("clear_selected_pad_assignment", _params, socket) do
-    case socket.assigns.selected_pad do
-      {row, column} when is_integer(row) and is_integer(column) ->
-        case ChordMatrices.clear_pad_assignment(socket.assigns.record.id, row, column) do
-          {:ok, record} ->
-            {:noreply, socket |> assign(:record, record) |> put_flash(:info, "Pad cleared")}
-
-          {:error, reason} ->
-            {:noreply,
-             put_flash(socket, :error, "Failed to clear pad assignment: #{inspect(reason)}")}
-        end
-
-      _ ->
-        {:noreply, put_flash(socket, :error, "Select a pad first")}
-    end
-  end
-
-  @impl true
   def handle_event("open_board_context_menu", %{"x" => x, "y" => y}, socket) do
     case current_selection_scope(socket.assigns) do
       nil ->
@@ -2077,60 +2059,6 @@ defmodule MenschWeb.ChordMatrixShowLive do
           </div>
 
           <aside class="space-y-3">
-            <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
-              <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                Selection
-              </h3>
-
-              <%= cond do %>
-                <% match?({row, col} when is_integer(row) and is_integer(col), @selected_pad) -> %>
-                  <% {row, column} = @selected_pad %>
-                  <p class="mt-2 font-mono text-xs text-zinc-200">
-                    Pad selected: Row {row + 1}, Column {column + 1}
-                  </p>
-
-                  <%= case pad_assignment(@record, row, column) do %>
-                    <% nil -> %>
-                      <p class="mt-2 font-mono text-xs text-zinc-400">No chord assigned.</p>
-                    <% assignment -> %>
-                      <div class="mt-2 space-y-1 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2">
-                        <p class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                          Chord Spec
-                        </p>
-                        <p class="font-mono text-xs text-zinc-200">
-                          {ChordSpec.symbol_label(assignment.chord_spec)}
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        phx-click="clear_selected_pad_assignment"
-                        class="mt-2 rounded-sm border border-rose-700/80 bg-rose-900/20 px-2.5 py-1.5 font-mono text-[11px] text-rose-200 transition-colors duration-150 hover:border-rose-500"
-                      >
-                        Clear Pad
-                      </button>
-                  <% end %>
-                <% is_integer(@selected_row) -> %>
-                  <p class="mt-2 font-mono text-xs text-zinc-200">
-                    Row selected: Row {@selected_row + 1}
-                  </p>
-                  <p class="mt-2 font-mono text-xs text-zinc-400">
-                    The full row is highlighted and row controls are active.
-                  </p>
-                <% is_integer(@selected_column) -> %>
-                  <p class="mt-2 font-mono text-xs text-zinc-200">
-                    Column selected: Column {@selected_column + 1}
-                  </p>
-                  <p class="mt-2 font-mono text-xs text-zinc-400">
-                    The full column is highlighted and column controls are active.
-                  </p>
-                <% true -> %>
-                  <p class="mt-2 font-mono text-xs text-zinc-400">
-                    Select a pad, row, or column on the board.
-                  </p>
-              <% end %>
-            </div>
-
             <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
               <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
                 Chord Progressions
