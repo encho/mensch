@@ -3,20 +3,20 @@
   name: "Chord Matrix chord_matrix_2026_11_29_15_21_48_6",
   version: 9,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
-    number_rows: 2,
+    number_rows: 3,
     number_columns: 8,
     bpm: 120,
     frame_mbeats: 50,
     pad_total_duration_mbeats: 4000,
-    pad_sound_mbeats: 2000,
+    pad_sound_mbeats: 3000,
     time_signature: {4, 4},
     machine: %{
       additional_params: %{
-        "pressure_attack_mbeats" => 120.0,
-        "pressure_curve" => "sine",
-        "velocity" => 100
+        "direction_mode" => "alternate",
+        "number_of_inversions" => 4,
+        "pressure_attack_mbeats" => 50.0
       },
-      blueprint_id: "progression__steady_strum__strum1"
+      blueprint_id: "progression__alternating_wander__dv1"
     },
     presets: [
       %{
@@ -46,7 +46,7 @@
         pad_sound_mbeats: 2000
       }
     ],
-    active_preset_id: "test_1_102",
+    active_preset_id: "preset_default",
     assignments: %{
       {0, 0} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -201,9 +201,53 @@
           min_voice_count: 3,
           foreign_bass: nil
         }
+      },
+      {1, 0} => %Mensch.Harmony.ChordMatrix.Pad{
+        chord_spec: %Mensch.Harmony.ChordSpec{
+          harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
+            root: :c,
+            quality: :maj,
+            foreign_bass: nil
+          },
+          octave: 2,
+          inversion: 0,
+          voicing: %Mensch.Harmony.ChordSpec.Voicing{
+            type: :close,
+            center_note: 48,
+            range_min: nil,
+            range_max: nil,
+            voice_count: nil,
+            doubling: :auto,
+            inversion_resolution_mode: :per_step_centered
+          },
+          min_voice_count: 3,
+          foreign_bass: nil
+        }
+      },
+      {1, 1} => %Mensch.Harmony.ChordMatrix.Pad{
+        chord_spec: %Mensch.Harmony.ChordSpec{
+          harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
+            root: :c,
+            quality: :maj,
+            foreign_bass: nil
+          },
+          octave: 3,
+          inversion: 0,
+          voicing: %Mensch.Harmony.ChordSpec.Voicing{
+            type: :close,
+            center_note: 60,
+            range_min: nil,
+            range_max: nil,
+            voice_count: nil,
+            doubling: :auto,
+            inversion_resolution_mode: :per_step_centered
+          },
+          min_voice_count: 3,
+          foreign_bass: nil
+        }
       }
     }
   },
-  updated_at: "2026-12-06T10:34:09Z",
+  updated_at: "2026-12-06T10:48:05Z",
   inserted_at: "2026-11-29T15:21:48Z"
 }

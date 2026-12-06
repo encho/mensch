@@ -1221,7 +1221,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} midi_status={@midi_status} nav_active={:chord_matrix}>
-      <section class="mx-auto w-full max-w-7xl space-y-4">
+      <section class="w-full space-y-4">
         <.page_heading
           title={if @record, do: @record.name, else: "Chord Matrix"}
           subtitle={
@@ -1232,7 +1232,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
           }
         />
 
-        <div :if={@record} class="grid gap-3 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">
+        <div :if={@record} class="space-y-3">
           <div class="space-y-3">
             <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
               <div class="flex flex-wrap items-center gap-2">
@@ -1625,191 +1625,195 @@ defmodule MenschWeb.ChordMatrixShowLive do
                 </div>
               </div>
 
-              <div class="mt-3 space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2">
-                <div class="flex items-center justify-between gap-2">
-                  <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                    Active Chord Keyboard
-                  </h4>
-                  <p class="truncate font-mono text-[11px] text-zinc-400">{@keyboard_source}</p>
-                </div>
-
-                <FullPianoKeyboard.keyboard
-                  id="chord-matrix-active-keyboard"
-                  keys={piano_keys(@keyboard_active_notes)}
-                  height_class="h-28"
-                  show_bottom_lane={false}
-                  color_mode={:dark}
-                />
-              </div>
-
-              <div
-                id="pad-mpe-detail-panel"
-                class="mt-3 space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2"
-              >
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-2">
-                    <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                      Detail MPE Data
-                    </h4>
-                    <p
-                      :if={@latest_pad_performance && @show_detail_mpe_data}
-                      class="font-mono text-[10px] text-zinc-400"
-                    >
-                      {@latest_pad_performance.bpm} BPM · {elem(
-                        @latest_pad_performance.time_signature,
-                        0
-                      )}/{elem(@latest_pad_performance.time_signature, 1)}
-                    </p>
-                  </div>
-
-                  <button
-                    id="toggle-display-detail-mpe-data"
-                    type="button"
-                    phx-click="toggle_display_detail_mpe_data"
-                    role="switch"
-                    aria-checked={to_string(@show_detail_mpe_data)}
-                    class="group inline-flex items-center gap-2 rounded-sm border border-zinc-700/80 bg-zinc-900/60 px-2 py-1 transition-colors duration-150 hover:border-zinc-500"
+              <div class="mt-3 grid gap-3 lg:grid-cols-2 lg:items-start">
+                <div class="overflow-x-auto">
+                  <div
+                    id="chord-matrix-board"
+                    class="inline-grid gap-1"
+                    style={
+                      "grid-template-columns: 2rem repeat(#{@record.chord_matrix.number_columns}, minmax(0, 6rem));"
+                    }
                   >
-                    <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-300">Show MPE Charts</span>
-                    <span class={[
-                      "relative h-4 w-8 rounded-full border transition-colors duration-200",
-                      if(@show_detail_mpe_data,
-                        do: "border-emerald-300/90 bg-emerald-500/60",
-                        else: "border-zinc-500/80 bg-zinc-800"
-                      )
-                    ]}>
-                      <span class={[
-                        "absolute top-0.5 size-2.5 rounded-full bg-zinc-100 transition-transform duration-200",
-                        if(@show_detail_mpe_data, do: "translate-x-4", else: "translate-x-0.5")
-                      ]}></span>
-                    </span>
-                  </button>
-                </div>
-
-                <div
-                  :if={not @show_detail_mpe_data}
-                  class="rounded-sm border border-zinc-700/60 bg-zinc-950/80 p-2 font-mono text-xs text-zinc-400"
-                >
-                  MPE charts are hidden. Toggle "Show MPE Charts" to display them.
-                </div>
-
-                <div
-                  :if={
-                    @show_detail_mpe_data and
-                      @note_matrix == [] and
-                      @pressure_chart == [] and @slide_chart == [] and @bend_chart == []
-                  }
-                  class="rounded-sm border border-zinc-700/60 bg-zinc-950/80 p-2 font-mono text-xs text-zinc-400"
-                >
-                  Click an assigned pad while play mode is on to render expression charts.
-                </div>
-
-                <div
-                  :if={
-                    @show_detail_mpe_data and
-                      (@note_matrix != [] or
-                         @pressure_chart != [] or @slide_chart != [] or @bend_chart != [])
-                  }
-                  class="space-y-2"
-                >
-                  <.note_matrix_chart note_matrix={@note_matrix} grid={@note_matrix_grid} />
-                  <.mpe_chart
-                    title="Pressure"
-                    chart={@pressure_chart}
-                    grid={@chart_grid}
-                    axis={@pressure_axis}
-                  />
-                  <.mpe_chart
-                    title="Slide (Aftertouch)"
-                    chart={@slide_chart}
-                    grid={@chart_grid}
-                    axis={@slide_axis}
-                  />
-                  <.mpe_chart
-                    title="Bend (Vibrato)"
-                    chart={@bend_chart}
-                    grid={@chart_grid}
-                    axis={@bend_axis}
-                  />
-                </div>
-              </div>
-
-              <div class="mt-3 overflow-x-auto">
-                <div
-                  id="chord-matrix-board"
-                  class="inline-grid gap-1"
-                  style={
-                    "grid-template-columns: 2rem repeat(#{@record.chord_matrix.number_columns}, minmax(0, 6rem));"
-                  }
-                >
-                  <div class="h-8"></div>
-
-                  <button
-                    :for={col <- 0..(@record.chord_matrix.number_columns - 1)}
-                    id={"column-header-#{col}"}
-                    type="button"
-                    phx-click="select_column"
-                    phx-value-column={col}
-                    title={"Select column #{col + 1}"}
-                    class={column_header_classes(@selected_column == col)}
-                  >
-                    C{col + 1}
-                  </button>
-
-                  <div :for={row <- 0..(@record.chord_matrix.number_rows - 1)} class="contents">
-                    <button
-                      id={"row-header-#{row}"}
-                      type="button"
-                      phx-click="select_row"
-                      phx-value-row={row}
-                      title={"Select row #{row + 1}"}
-                      class={row_header_classes(@selected_row == row)}
-                    >
-                      R{row + 1}
-                    </button>
+                    <div class="h-8"></div>
 
                     <button
                       :for={col <- 0..(@record.chord_matrix.number_columns - 1)}
-                      id={"pad-#{row}-#{col}"}
+                      id={"column-header-#{col}"}
                       type="button"
-                      phx-click="select_pad"
-                      phx-value-row={row}
+                      phx-click="select_column"
                       phx-value-column={col}
-                      class={
-                        pad_cell_classes(
-                          @selected_pad == {row, col},
-                          pad_assignment(@record, row, col) != nil
-                        )
-                      }
+                      title={"Select column #{col + 1}"}
+                      class={column_header_classes(@selected_column == col)}
                     >
-                      <%= if @selected_pad != {row, col} do %>
-                        <span
-                          :if={@selected_row == row and @selected_column == col}
-                          class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-intersection-cue)] cm-pad-intersection-pulse"
-                        ></span>
-                        <span
-                          :if={@selected_row == row and @selected_column != col}
-                          class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-row-cue)]"
-                        ></span>
-                        <span
-                          :if={@selected_column == col and @selected_row != row}
-                          class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-column-cue)]"
-                        ></span>
-                      <% end %>
-
-                      <%= case pad_assignment(@record, row, col) do %>
-                        <% nil -> %>
-                          <span class="relative z-10 flex h-full w-full items-center justify-center font-mono text-[10px] text-zinc-500">
-                            {row},{col}
-                          </span>
-                        <% assignment -> %>
-                          <span class="relative z-10 flex h-full w-full items-center justify-center">
-                            <span class="w-full truncate text-center font-mono text-base font-semibold leading-none tracking-tight text-inherit">
-                              {ChordSpec.symbol_label(assignment.chord_spec)}
-                            </span>
-                          </span>
-                      <% end %>
+                      C{col + 1}
                     </button>
+
+                    <div :for={row <- 0..(@record.chord_matrix.number_rows - 1)} class="contents">
+                      <button
+                        id={"row-header-#{row}"}
+                        type="button"
+                        phx-click="select_row"
+                        phx-value-row={row}
+                        title={"Select row #{row + 1}"}
+                        class={row_header_classes(@selected_row == row)}
+                      >
+                        R{row + 1}
+                      </button>
+
+                      <button
+                        :for={col <- 0..(@record.chord_matrix.number_columns - 1)}
+                        id={"pad-#{row}-#{col}"}
+                        type="button"
+                        phx-click="select_pad"
+                        phx-value-row={row}
+                        phx-value-column={col}
+                        class={
+                          pad_cell_classes(
+                            @selected_pad == {row, col},
+                            pad_assignment(@record, row, col) != nil
+                          )
+                        }
+                      >
+                        <%= if @selected_pad != {row, col} do %>
+                          <span
+                            :if={@selected_row == row and @selected_column == col}
+                            class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-intersection-cue)] cm-pad-intersection-pulse"
+                          ></span>
+                          <span
+                            :if={@selected_row == row and @selected_column != col}
+                            class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-row-cue)]"
+                          ></span>
+                          <span
+                            :if={@selected_column == col and @selected_row != row}
+                            class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-column-cue)]"
+                          ></span>
+                        <% end %>
+
+                        <%= case pad_assignment(@record, row, col) do %>
+                          <% nil -> %>
+                            <span class="relative z-10 flex h-full w-full items-center justify-center font-mono text-[10px] text-zinc-500">
+                              {row},{col}
+                            </span>
+                          <% assignment -> %>
+                            <span class="relative z-10 flex h-full w-full items-center justify-center">
+                              <span class="w-full truncate text-center font-mono text-base font-semibold leading-none tracking-tight text-inherit">
+                                {ChordSpec.symbol_label(assignment.chord_spec)}
+                              </span>
+                            </span>
+                        <% end %>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="space-y-3">
+                  <div class="space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                        Active Chord Keyboard
+                      </h4>
+                      <p class="truncate font-mono text-[11px] text-zinc-400">{@keyboard_source}</p>
+                    </div>
+
+                    <FullPianoKeyboard.keyboard
+                      id="chord-matrix-active-keyboard"
+                      keys={piano_keys(@keyboard_active_notes)}
+                      height_class="h-28"
+                      show_bottom_lane={false}
+                      color_mode={:dark}
+                    />
+                  </div>
+
+                  <div
+                    id="pad-mpe-detail-panel"
+                    class="space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-2">
+                        <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                          Detail MPE Data
+                        </h4>
+                        <p
+                          :if={@latest_pad_performance && @show_detail_mpe_data}
+                          class="font-mono text-[10px] text-zinc-400"
+                        >
+                          {@latest_pad_performance.bpm} BPM · {elem(
+                            @latest_pad_performance.time_signature,
+                            0
+                          )}/{elem(@latest_pad_performance.time_signature, 1)}
+                        </p>
+                      </div>
+
+                      <button
+                        id="toggle-display-detail-mpe-data"
+                        type="button"
+                        phx-click="toggle_display_detail_mpe_data"
+                        role="switch"
+                        aria-checked={to_string(@show_detail_mpe_data)}
+                        class="group inline-flex items-center gap-2 rounded-sm border border-zinc-700/80 bg-zinc-900/60 px-2 py-1 transition-colors duration-150 hover:border-zinc-500"
+                      >
+                        <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-300">Show MPE Charts</span>
+                        <span class={[
+                          "relative h-4 w-8 rounded-full border transition-colors duration-200",
+                          if(@show_detail_mpe_data,
+                            do: "border-emerald-300/90 bg-emerald-500/60",
+                            else: "border-zinc-500/80 bg-zinc-800"
+                          )
+                        ]}>
+                          <span class={[
+                            "absolute top-0.5 size-2.5 rounded-full bg-zinc-100 transition-transform duration-200",
+                            if(@show_detail_mpe_data, do: "translate-x-4", else: "translate-x-0.5")
+                          ]}></span>
+                        </span>
+                      </button>
+                    </div>
+
+                    <div
+                      :if={not @show_detail_mpe_data}
+                      class="rounded-sm border border-zinc-700/60 bg-zinc-950/80 p-2 font-mono text-xs text-zinc-400"
+                    >
+                      MPE charts are hidden. Toggle "Show MPE Charts" to display them.
+                    </div>
+
+                    <div
+                      :if={
+                        @show_detail_mpe_data and
+                          @note_matrix == [] and
+                          @pressure_chart == [] and @slide_chart == [] and @bend_chart == []
+                      }
+                      class="rounded-sm border border-zinc-700/60 bg-zinc-950/80 p-2 font-mono text-xs text-zinc-400"
+                    >
+                      Click an assigned pad while play mode is on to render expression charts.
+                    </div>
+
+                    <div
+                      :if={
+                        @show_detail_mpe_data and
+                          (@note_matrix != [] or
+                             @pressure_chart != [] or @slide_chart != [] or @bend_chart != [])
+                      }
+                      class="space-y-2"
+                    >
+                      <.note_matrix_chart note_matrix={@note_matrix} grid={@note_matrix_grid} />
+                      <.mpe_chart
+                        title="Pressure"
+                        chart={@pressure_chart}
+                        grid={@chart_grid}
+                        axis={@pressure_axis}
+                      />
+                      <.mpe_chart
+                        title="Slide (Aftertouch)"
+                        chart={@slide_chart}
+                        grid={@chart_grid}
+                        axis={@slide_axis}
+                      />
+                      <.mpe_chart
+                        title="Bend (Vibrato)"
+                        chart={@bend_chart}
+                        grid={@chart_grid}
+                        axis={@bend_axis}
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
