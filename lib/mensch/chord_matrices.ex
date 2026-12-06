@@ -118,6 +118,44 @@ defmodule Mensch.ChordMatrices do
 
   def create_chord_matrix(_number_rows, _number_columns), do: {:error, :invalid_params}
 
+  @spec delete_chord_matrix(String.t()) :: :ok | {:error, term()}
+  def delete_chord_matrix(id) when is_binary(id) do
+    with {:ok, _record} <- fetch_chord_matrix(id),
+         samples when is_list(samples) <- SampleDb.list_samples_for_chord_matrix(id),
+         :ok <- delete_samples(samples),
+         :ok <- delete_chord_matrix_file(id) do
+      :ok
+    end
+  end
+
+  def delete_chord_matrix(_id), do: {:error, :invalid_params}
+
+  @spec clone_chord_matrix(String.t()) :: {:ok, chord_matrix_record()} | {:error, term()}
+  def clone_chord_matrix(source_id) when is_binary(source_id) do
+    with {:ok, source_record} <- fetch_chord_matrix(source_id) do
+      storage_dir()
+      |> ensure_storage_dir!()
+
+      id = unique_id()
+      now = now_iso8601()
+
+      record = %{
+        version: @current_version,
+        id: id,
+        name: "Copy of #{source_record.name}",
+        inserted_at: now,
+        updated_at: now,
+        chord_matrix: source_record.chord_matrix
+      }
+
+      with :ok <- write_term_file(chord_matrix_path(id), record) do
+        {:ok, record}
+      end
+    end
+  end
+
+  def clone_chord_matrix(_source_id), do: {:error, :invalid_params}
+
   @spec assign_chord_to_pad(String.t(), integer(), integer(), ChordSpec.t(), map()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
   def assign_chord_to_pad(
@@ -878,5 +916,13 @@ defmodule Mensch.ChordMatrices do
         {:error, reason} -> {:halt, {:error, reason}}
       end
     end)
+  end
+
+  defp delete_chord_matrix_file(id) when is_binary(id) do
+    case File.rm(chord_matrix_path(id)) do
+      :ok -> :ok
+      {:error, :enoent} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
   end
 end

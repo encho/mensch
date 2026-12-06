@@ -4,12 +4,14 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
   import Phoenix.LiveViewTest
 
   alias Mensch.ChordMatrices
+  alias Mensch.ChordMatrixFolders
   alias Mensch.ChordProgressions
   alias Mensch.Harmony.ChordSpec
   alias Mensch.SampleDb
 
   setup do
     original_matrices_dir = Application.get_env(:mensch, :chord_matrices_dir)
+    original_groups_dir = Application.get_env(:mensch, :chord_matrix_folders_dir)
     original_progressions_dir = Application.get_env(:mensch, :chord_progressions_dir)
     original_samples_dir = Application.get_env(:mensch, :samples_dir)
 
@@ -25,6 +27,12 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
         "mensch_chord_matrix_show_progressions_#{System.unique_integer([:positive])}"
       )
 
+    groups_dir =
+      Path.join(
+        System.tmp_dir!(),
+        "mensch_chord_matrix_show_groups_#{System.unique_integer([:positive])}"
+      )
+
     samples_dir =
       Path.join(
         System.tmp_dir!(),
@@ -32,10 +40,12 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
       )
 
     Application.put_env(:mensch, :chord_matrices_dir, matrices_dir)
+    Application.put_env(:mensch, :chord_matrix_folders_dir, groups_dir)
     Application.put_env(:mensch, :chord_progressions_dir, progressions_dir)
     Application.put_env(:mensch, :samples_dir, samples_dir)
 
     File.mkdir_p!(matrices_dir)
+    File.mkdir_p!(groups_dir)
     File.mkdir_p!(progressions_dir)
     File.mkdir_p!(samples_dir)
 
@@ -44,6 +54,12 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
         Application.put_env(:mensch, :chord_matrices_dir, original_matrices_dir)
       else
         Application.delete_env(:mensch, :chord_matrices_dir)
+      end
+
+      if original_groups_dir do
+        Application.put_env(:mensch, :chord_matrix_folders_dir, original_groups_dir)
+      else
+        Application.delete_env(:mensch, :chord_matrix_folders_dir)
       end
 
       if original_progressions_dir do
@@ -59,6 +75,7 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
       end
 
       File.rm_rf(matrices_dir)
+      File.rm_rf(groups_dir)
       File.rm_rf(progressions_dir)
       File.rm_rf(samples_dir)
     end)
@@ -976,6 +993,91 @@ defmodule MenschWeb.ChordMatrixShowLiveTest do
     assert {:ok, after_confirm} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
     assert ChordSpec.root(after_confirm.chord_matrix.assignments[{0, 0}].chord_spec) == :c
     assert ChordSpec.root(after_confirm.chord_matrix.assignments[{0, 1}].chord_spec) == :d
+  end
+
+  test "shows nonconforming pad hint only on mismatched pads for non-leader matrix", %{conn: conn} do
+    assert {:ok, leader_record} = ChordMatrices.create_chord_matrix(2, 2)
+    assert {:ok, follower_record} = ChordMatrices.clone_chord_matrix(leader_record.id)
+
+    assert {:ok, group} = ChordMatrixFolders.create_group("Verse Group")
+    assert {:ok, _group} = ChordMatrixFolders.add_matrix_to_group(group.id, leader_record.id)
+    assert {:ok, _group} = ChordMatrixFolders.add_matrix_to_group(group.id, follower_record.id)
+
+    assert {:ok, _updated_leader} =
+             ChordMatrices.assign_chord_to_pad(
+               leader_record.id,
+               0,
+               0,
+               chord(:c, :maj7),
+               %{
+                 source_progression_id: "leader",
+                 source_progression_name: "Leader",
+                 source_chord_index: 0
+               }
+             )
+
+    assert {:ok, _updated_follower} =
+             ChordMatrices.assign_chord_to_pad(
+               follower_record.id,
+               0,
+               0,
+               chord(:d, :maj7),
+               %{
+                 source_progression_id: "follower",
+                 source_progression_name: "Follower",
+                 source_chord_index: 0
+               }
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{follower_record.id}")
+
+    expected_label = ChordSpec.symbol_label(chord(:c, :maj7))
+    assert has_element?(view, "#pad-nonconforming-hint-0-0", expected_label)
+    assert has_element?(view, "#nonconforming-pads-alert")
+    assert render(view) =~ "Row 1, Column 1 should be #{expected_label}"
+    refute has_element?(view, "#pad-nonconforming-hint-0-1")
+    refute has_element?(view, "#pad-nonconforming-hint-1-0")
+    refute has_element?(view, "#pad-nonconforming-hint-1-1")
+  end
+
+  test "does not show nonconforming pad hints on leader matrix page", %{conn: conn} do
+    assert {:ok, leader_record} = ChordMatrices.create_chord_matrix(1, 1)
+    assert {:ok, follower_record} = ChordMatrices.clone_chord_matrix(leader_record.id)
+
+    assert {:ok, group} = ChordMatrixFolders.create_group("Chorus Group")
+    assert {:ok, _group} = ChordMatrixFolders.add_matrix_to_group(group.id, leader_record.id)
+    assert {:ok, _group} = ChordMatrixFolders.add_matrix_to_group(group.id, follower_record.id)
+
+    assert {:ok, _updated_leader} =
+             ChordMatrices.assign_chord_to_pad(
+               leader_record.id,
+               0,
+               0,
+               chord(:c, :maj7),
+               %{
+                 source_progression_id: "leader",
+                 source_progression_name: "Leader",
+                 source_chord_index: 0
+               }
+             )
+
+    assert {:ok, _updated_follower} =
+             ChordMatrices.assign_chord_to_pad(
+               follower_record.id,
+               0,
+               0,
+               chord(:f, :maj7),
+               %{
+                 source_progression_id: "follower",
+                 source_progression_name: "Follower",
+                 source_chord_index: 0
+               }
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix/#{leader_record.id}")
+
+    refute has_element?(view, "#nonconforming-pads-alert")
+    refute has_element?(view, "#pad-nonconforming-hint-0-0")
   end
 
   defp chord(root, quality) do

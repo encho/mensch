@@ -2,6 +2,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
   use MenschWeb, :live_view
 
   alias Mensch.ChordMatrices
+  alias Mensch.ChordMatrixFolders
   alias Mensch.ChordMatrixPadPlayer
   alias Mensch.ChordProgressions
   alias Mensch.Harmony.ChordMatrix
@@ -79,6 +80,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
      |> assign(:show_preset_editor_modal, false)
      |> assign(:export_sample_form, export_sample_form(""))
      |> assign(:matrix_samples, [])
+     |> assign(:nonconforming_pad_expectations, %{})
      |> assign(:preview_note_channels, [])
      |> assign(:preview_stop_ref, nil)}
   end
@@ -1424,6 +1426,24 @@ defmodule MenschWeb.ChordMatrixShowLive do
           }
         />
 
+        <div
+          :if={map_size(@nonconforming_pad_expectations) > 0}
+          id="nonconforming-pads-alert"
+          class="rounded-sm border border-red-500/70 bg-red-950/35 p-3"
+        >
+          <p class="font-mono text-[11px] uppercase tracking-wide text-red-200">
+            This matrix differs from the leader at:
+          </p>
+          <ul class="mt-2 space-y-1">
+            <li
+              :for={line <- nonconforming_pad_summary_lines(@nonconforming_pad_expectations)}
+              class="font-mono text-xs text-red-100"
+            >
+              {line}
+            </li>
+          </ul>
+        </div>
+
         <div :if={@record} class="space-y-3">
           <div class="space-y-3">
             <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
@@ -1900,6 +1920,14 @@ defmodule MenschWeb.ChordMatrixShowLive do
                               </span>
                             </span>
                         <% end %>
+
+                        <span
+                          :if={pad_nonconforming?(@nonconforming_pad_expectations, row, col)}
+                          id={"pad-nonconforming-hint-#{row}-#{col}"}
+                          class="pointer-events-none absolute bottom-0.5 left-1 right-1 z-20 truncate rounded-sm border border-red-500/80 bg-red-950/45 px-1 py-0.5 text-center font-mono text-[9px] tracking-wide text-red-200"
+                        >
+                          {pad_nonconforming_hint(@nonconforming_pad_expectations, row, col)}
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -4062,6 +4090,8 @@ defmodule MenschWeb.ChordMatrixShowLive do
   end
 
   defp assign_keyboard_from_selected_pad(socket) do
+    socket = refresh_nonconforming_pads(socket)
+
     case socket.assigns do
       %{record: %{chord_matrix: %ChordMatrix{} = chord_matrix}, selected_pad: {row, col}} ->
         case ChordMatrix.assignment_at(chord_matrix, row, col) do
@@ -4081,6 +4111,47 @@ defmodule MenschWeb.ChordMatrixShowLive do
         |> assign(:keyboard_active_notes, [])
         |> assign(:keyboard_source, "No chord selected")
     end
+  end
+
+  defp refresh_nonconforming_pads(socket) do
+    case socket.assigns do
+      %{record: %{id: matrix_id, chord_matrix: %ChordMatrix{} = chord_matrix}} ->
+        case ChordMatrixFolders.nonconforming_pad_expectations_against_leader(
+               matrix_id,
+               chord_matrix
+             ) do
+          {:ok, expectations} -> assign(socket, :nonconforming_pad_expectations, expectations)
+          {:error, _reason} -> assign(socket, :nonconforming_pad_expectations, %{})
+        end
+
+      _ ->
+        assign(socket, :nonconforming_pad_expectations, %{})
+    end
+  end
+
+  defp pad_nonconforming?(expectations, row, col)
+       when is_integer(row) and is_integer(col) do
+    is_map(expectations) and Map.has_key?(expectations, {row, col})
+  end
+
+  defp pad_nonconforming?(_expectations, _row, _col), do: false
+
+  defp pad_nonconforming_hint(expectations, row, col)
+       when is_map(expectations) and is_integer(row) and is_integer(col) do
+    case Map.fetch(expectations, {row, col}) do
+      {:ok, expected} when is_binary(expected) and expected != "" -> expected
+      _ -> "?"
+    end
+  end
+
+  defp pad_nonconforming_hint(_expectations, _row, _col), do: "?"
+
+  defp nonconforming_pad_summary_lines(expectations) when is_map(expectations) do
+    expectations
+    |> Enum.sort_by(fn {{row, col}, _label} -> {row, col} end)
+    |> Enum.map(fn {{row, col}, label} ->
+      "Row #{row + 1}, Column #{col + 1} should be #{label}"
+    end)
   end
 
   defp piano_keys(active_notes) when is_list(active_notes) do
