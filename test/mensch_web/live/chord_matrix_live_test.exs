@@ -62,6 +62,7 @@ defmodule MenschWeb.ChordMatrixLiveTest do
     [folder] = ChordMatrixFolders.list_folders()
     assert folder.name == "Set A"
     assert folder.matrix_ids == []
+    assert has_element?(view, "#open-group-link-#{folder.id}", "Open Group")
   end
 
   test "creates leader matrix in an empty group", %{conn: conn} do
@@ -132,7 +133,7 @@ defmodule MenschWeb.ChordMatrixLiveTest do
     assert {:error, :not_found} = ChordMatrices.fetch_chord_matrix(cloned_record.id)
   end
 
-  test "recalculate group validity ignores inversion but checks foreign bass", %{conn: conn} do
+  test "group validity updates automatically when matrix pads change", %{conn: conn} do
     assert {:ok, folder} = ChordMatrixFolders.create_group("Set E")
 
     assert {:ok, %{matrix: leader_record}} =
@@ -161,10 +162,6 @@ defmodule MenschWeb.ChordMatrixLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix")
 
-    view
-    |> form("#recalculate-group-validity-form-#{folder.id}", %{"group_id" => folder.id})
-    |> render_submit()
-
     assert has_element?(view, "#group-validity-badge-#{folder.id}", "Valid")
 
     assert has_element?(
@@ -182,9 +179,7 @@ defmodule MenschWeb.ChordMatrixLiveTest do
                %{}
              )
 
-    view
-    |> form("#recalculate-group-validity-form-#{folder.id}", %{"group_id" => folder.id})
-    |> render_submit()
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix")
 
     assert has_element?(view, "#group-validity-badge-#{folder.id}", "Invalid")
 

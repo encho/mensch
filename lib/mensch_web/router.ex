@@ -23,7 +23,7 @@ defmodule MenschWeb.Router do
     live "/chord-progressions/new", ProgressionLive
     live "/chord-progressions/:id", ChordProgressionShowLive
     live "/chord-matrix", ChordMatrixLive
-    live "/chord-matrix/:id", ChordMatrixShowLive
+    live "/chord-matrix-groups/:group_id", ChordMatrixGroupLive
     live "/chord-matrix/:id/samples/:sample_id", HomeLive
     live "/scale-lab", ScaleLabLive
     live "/scale-chord-lab", ScaleChordLabLive

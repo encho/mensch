@@ -252,10 +252,22 @@ defmodule Mensch.SampleDb do
     with {:ok, _chord_matrix_id} <-
            normalize_non_empty(sample.chord_matrix_id || "", "chord_matrix_id"),
          {:ok, _chord_matrix_preset_id} <-
-           normalize_non_empty(sample.chord_matrix_preset_id || "", "chord_matrix_preset_id") do
+           normalize_non_empty(sample.chord_matrix_preset_id || "", "chord_matrix_preset_id"),
+         :ok <- validate_optional_group_id(sample.chord_matrix_group_id) do
       :ok
     end
   end
+
+  defp validate_optional_group_id(nil), do: :ok
+
+  defp validate_optional_group_id(value) when is_binary(value) do
+    case normalize_non_empty(value, "chord_matrix_group_id") do
+      {:ok, _} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp validate_optional_group_id(_value), do: {:error, "chord_matrix_group_id is required"}
 
   defp fetch_required_field(record, key) when is_map(record) and is_atom(key) do
     if Map.has_key?(record, key) do

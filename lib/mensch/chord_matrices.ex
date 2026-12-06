@@ -613,6 +613,7 @@ defmodule Mensch.ChordMatrices do
     }
 
     with :ok <- write_term_file(chord_matrix_path(record.id), updated_record) do
+      _ = Mensch.ChordMatrixFolders.recalculate_group_validity_for_matrix(record.id)
       {:ok, updated_record}
     end
   end

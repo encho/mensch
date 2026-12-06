@@ -110,24 +110,6 @@ defmodule MenschWeb.ChordMatrixLive do
   end
 
   @impl true
-  def handle_event("recalculate_group_validity", %{"group_id" => group_id}, socket) do
-    with true <- String.trim(group_id) != "",
-         {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(group_id) do
-      {:noreply,
-       socket
-       |> refresh_listing_data()
-       |> put_flash(:info, "Group validity recalculated")}
-    else
-      false ->
-        {:noreply, put_flash(socket, :error, "Group is required")}
-
-      {:error, reason} ->
-        {:noreply,
-         put_flash(socket, :error, "Failed to recalculate group validity: #{inspect(reason)}")}
-    end
-  end
-
-  @impl true
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} midi_status={@midi_status} nav_active={:chord_matrix}>
@@ -144,7 +126,7 @@ defmodule MenschWeb.ChordMatrixLive do
             <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
               Groups
             </h3>
-            <span class="font-mono text-[10px] text-zinc-500">Optional grouping only</span>
+            <span class="font-mono text-[10px] text-zinc-500">Open a group to edit matrices and presets</span>
           </div>
 
           <.form
@@ -181,6 +163,13 @@ defmodule MenschWeb.ChordMatrixLive do
                 <p class="font-mono text-[10px] text-zinc-500">{group.id}</p>
               </div>
               <div class="flex items-center gap-2">
+                <.link
+                  id={"open-group-link-#{group.id}"}
+                  navigate={~p"/chord-matrix-groups/#{group.id}"}
+                  class="rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-2 py-1 font-mono text-[10px] text-cyan-100 transition-colors duration-150 hover:border-cyan-400"
+                >
+                  Open Group
+                </.link>
                 <span
                   id={"group-validity-badge-#{group.id}"}
                   class={[
@@ -195,21 +184,6 @@ defmodule MenschWeb.ChordMatrixLive do
                 </span>
               </div>
             </div>
-
-            <form
-              id={"recalculate-group-validity-form-#{group.id}"}
-              phx-submit="recalculate_group_validity"
-              class="flex justify-start"
-            >
-              <input type="hidden" name="group_id" value={group.id} />
-              <button
-                id={"recalculate-group-validity-submit-#{group.id}"}
-                type="submit"
-                class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-              >
-                Recalculate Validity
-              </button>
-            </form>
 
             <form
               id={"create-group-matrix-form-#{group.id}"}
@@ -262,7 +236,7 @@ defmodule MenschWeb.ChordMatrixLive do
                     </td>
                     <td class="px-2 py-1.5 text-zinc-300">
                       <.link
-                        navigate={~p"/chord-matrix/#{matrix.id}"}
+                        navigate={~p"/chord-matrix-groups/#{group.id}"}
                         class="transition-colors duration-150 hover:text-cyan-200"
                       >
                         {matrix.id}

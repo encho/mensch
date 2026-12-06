@@ -9,6 +9,7 @@ defmodule Mensch.ChordMatrixFolders do
   alias Mensch.ChordMatrices
   alias Mensch.Harmony.ChordMatrix
   alias Mensch.Harmony.ChordSpec
+  alias Mensch.SampleBlueprint
 
   @type folder_record :: %{
           version: pos_integer(),
@@ -16,6 +17,8 @@ defmodule Mensch.ChordMatrixFolders do
           name: String.t(),
           matrix_ids: [String.t()],
           leader_matrix_id: String.t() | nil,
+          presets: [map()],
+          active_preset_id: String.t(),
           validity: %{
             status: :unknown | :valid | :invalid,
             checked_at: String.t() | nil,
@@ -53,9 +56,27 @@ defmodule Mensch.ChordMatrixFolders do
 
     if File.exists?(path) do
       case read_term_file(path) do
-        {:ok, %{} = record} -> normalize_loaded_folder(id, record)
-        {:ok, _other} -> {:error, :invalid_folder_format}
-        {:error, reason} -> {:error, reason}
+        {:ok, %{} = record} ->
+          case normalize_loaded_folder(id, record) do
+            {:ok, normalized} ->
+              if needs_preset_migration?(record) do
+                case write_term_file(path, normalized) do
+                  :ok -> {:ok, normalized}
+                  {:error, reason} -> {:error, reason}
+                end
+              else
+                {:ok, normalized}
+              end
+
+            other ->
+              other
+          end
+
+        {:ok, _other} ->
+          {:error, :invalid_folder_format}
+
+        {:error, reason} ->
+          {:error, reason}
       end
     else
       {:error, :not_found}
@@ -77,6 +98,8 @@ defmodule Mensch.ChordMatrixFolders do
         name: normalized_name,
         matrix_ids: [],
         leader_matrix_id: nil,
+        presets: [default_preset()],
+        active_preset_id: "preset_default",
         validity: default_validity(),
         inserted_at: now,
         updated_at: now
@@ -105,7 +128,7 @@ defmodule Mensch.ChordMatrixFolders do
         | matrix_ids: updated_matrix_ids,
           leader_matrix_id:
             normalize_leader_matrix_id(updated_matrix_ids, folder.leader_matrix_id),
-          validity: default_validity(),
+          validity: calculate_group_validity(%{folder | matrix_ids: updated_matrix_ids}),
           updated_at: now_iso8601()
       }
 
@@ -132,7 +155,7 @@ defmodule Mensch.ChordMatrixFolders do
         | matrix_ids: updated_matrix_ids,
           leader_matrix_id:
             normalize_leader_matrix_id(updated_matrix_ids, folder.leader_matrix_id),
-          validity: default_validity(),
+          validity: calculate_group_validity(%{folder | matrix_ids: updated_matrix_ids}),
           updated_at: now_iso8601()
       }
 
@@ -195,6 +218,26 @@ defmodule Mensch.ChordMatrixFolders do
   @spec list_groups() :: [folder_record()]
   def list_groups, do: list_folders()
 
+  @spec fetch_group(String.t()) :: {:ok, folder_record()} | {:error, term()}
+  def fetch_group(group_id) when is_binary(group_id), do: fetch_folder(group_id)
+  def fetch_group(_group_id), do: {:error, :invalid_params}
+
+  @spec update_group_name(String.t(), String.t()) :: {:ok, folder_record()} | {:error, term()}
+  def update_group_name(group_id, name) when is_binary(group_id) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, normalized_name} <- parse_required_string(name),
+         false <-
+           normalized_name != group.name and folder_name_taken?(normalized_name) do
+      updated = %{group | name: normalized_name, updated_at: now_iso8601()}
+      persist_folder(updated)
+    else
+      true -> {:error, :folder_name_taken}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def update_group_name(_group_id, _name), do: {:error, :invalid_params}
+
   @spec recalculate_group_validity(String.t()) :: {:ok, folder_record()} | {:error, term()}
   def recalculate_group_validity(group_id) when is_binary(group_id) do
     with {:ok, group} <- fetch_folder(group_id) do
@@ -211,6 +254,180 @@ defmodule Mensch.ChordMatrixFolders do
   end
 
   def recalculate_group_validity(_group_id), do: {:error, :invalid_params}
+
+  @spec recalculate_group_validity_for_matrix(String.t()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def recalculate_group_validity_for_matrix(matrix_id) when is_binary(matrix_id) do
+    with {:ok, group} <- find_group_by_matrix_id(matrix_id) do
+      recalculate_group_validity(group.id)
+    end
+  end
+
+  def recalculate_group_validity_for_matrix(_matrix_id), do: {:error, :invalid_params}
+
+  @spec group_for_matrix(String.t()) :: {:ok, folder_record()} | {:error, term()}
+  def group_for_matrix(matrix_id) when is_binary(matrix_id),
+    do: find_group_by_matrix_id(matrix_id)
+
+  def group_for_matrix(_matrix_id), do: {:error, :invalid_params}
+
+  @spec active_preset(folder_record()) :: {:ok, map()} | {:error, term()}
+  def active_preset(%{} = group) do
+    preset_id = Map.get(group, :active_preset_id)
+
+    case Enum.find(Map.get(group, :presets, []), &(&1.id == preset_id)) do
+      nil -> {:error, :preset_not_found}
+      preset -> {:ok, preset}
+    end
+  end
+
+  def active_preset(_group), do: {:error, :preset_not_found}
+
+  @spec activate_group_preset(String.t(), String.t()) :: {:ok, folder_record()} | {:error, term()}
+  def activate_group_preset(group_id, preset_id)
+      when is_binary(group_id) and is_binary(preset_id) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, normalized_preset_id} <- parse_required_string(preset_id),
+         true <- Enum.any?(group.presets, &(&1.id == normalized_preset_id)) do
+      updated = %{group | active_preset_id: normalized_preset_id, updated_at: now_iso8601()}
+      persist_folder(updated)
+    else
+      false -> {:error, :preset_not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def activate_group_preset(_group_id, _preset_id), do: {:error, :invalid_params}
+
+  @spec add_group_preset(String.t(), map()) :: {:ok, folder_record()} | {:error, term()}
+  def add_group_preset(group_id, attrs) when is_binary(group_id) and is_map(attrs) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, preset} <- normalize_preset(attrs),
+         false <- Enum.any?(group.presets, &(&1.id == preset.id)) do
+      updated = %{group | presets: group.presets ++ [preset], updated_at: now_iso8601()}
+      persist_folder(updated)
+    else
+      true -> {:error, :preset_id_taken}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def add_group_preset(_group_id, _attrs), do: {:error, :invalid_params}
+
+  @spec update_group_preset(String.t(), String.t(), map()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def update_group_preset(group_id, preset_id, attrs)
+      when is_binary(group_id) and is_binary(preset_id) and is_map(attrs) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, normalized_preset_id} <- parse_required_string(preset_id) do
+      cond do
+        not Enum.any?(group.presets, &(&1.id == normalized_preset_id)) ->
+          {:error, :preset_not_found}
+
+        preset_locked_by_samples?(group, normalized_preset_id) ->
+          {:error, :preset_locked_by_sample}
+
+        true ->
+          with {:ok, replacement} <-
+                 normalize_preset(
+                   attrs
+                   |> Map.put(:id, normalized_preset_id)
+                   |> Map.put("id", normalized_preset_id)
+                 ) do
+            updated_presets =
+              Enum.map(group.presets, fn preset ->
+                if preset.id == normalized_preset_id, do: replacement, else: preset
+              end)
+
+            updated = %{group | presets: updated_presets, updated_at: now_iso8601()}
+            persist_folder(updated)
+          end
+      end
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def update_group_preset(_group_id, _preset_id, _attrs), do: {:error, :invalid_params}
+
+  @spec delete_group_preset(String.t(), String.t()) :: {:ok, folder_record()} | {:error, term()}
+  def delete_group_preset(group_id, preset_id)
+      when is_binary(group_id) and is_binary(preset_id) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, normalized_preset_id} <- parse_required_string(preset_id) do
+      cond do
+        not Enum.any?(group.presets, &(&1.id == normalized_preset_id)) ->
+          {:error, :preset_not_found}
+
+        length(group.presets) <= 1 ->
+          {:error, :minimum_presets}
+
+        preset_locked_by_samples?(group, normalized_preset_id) ->
+          {:error, :preset_locked_by_sample}
+
+        true ->
+          updated_presets = Enum.reject(group.presets, &(&1.id == normalized_preset_id))
+
+          next_active_preset_id =
+            if group.active_preset_id == normalized_preset_id do
+              Enum.at(updated_presets, 0).id
+            else
+              group.active_preset_id
+            end
+
+          updated =
+            group
+            |> Map.put(:presets, updated_presets)
+            |> Map.put(:active_preset_id, next_active_preset_id)
+            |> Map.put(:updated_at, now_iso8601())
+
+          persist_folder(updated)
+      end
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def delete_group_preset(_group_id, _preset_id), do: {:error, :invalid_params}
+
+  @spec export_group_matrix_preset_sample(String.t(), String.t(), String.t(), map()) ::
+          {:ok, map()} | {:error, term()}
+  def export_group_matrix_preset_sample(group_id, matrix_id, preset_id, opts \\ %{})
+
+  def export_group_matrix_preset_sample(group_id, matrix_id, preset_id, opts)
+      when is_binary(group_id) and is_binary(matrix_id) and is_binary(preset_id) and is_map(opts) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, normalized_preset_id} <- parse_required_string(preset_id),
+         {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id) do
+      cond do
+        matrix_id not in group.matrix_ids ->
+          {:error, :matrix_not_in_group}
+
+        Mensch.SampleDb.has_sample_for_chord_matrix_preset?(matrix_id, normalized_preset_id) ->
+          {:error, :sample_exists}
+
+        true ->
+          case Enum.find(group.presets, &(&1.id == normalized_preset_id)) do
+            nil ->
+              {:error, :preset_not_found}
+
+            preset ->
+              export_opts =
+                opts
+                |> Map.put(:preset_id, normalized_preset_id)
+                |> Map.put(:preset, preset)
+                |> Map.put(:group_id, group_id)
+
+              Mensch.ChordMatrixSampleExporter.export_to_sample_db(matrix_record, export_opts)
+          end
+      end
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def export_group_matrix_preset_sample(_group_id, _matrix_id, _preset_id, _opts),
+    do: {:error, :invalid_params}
 
   @spec nonconforming_pads_against_leader(String.t(), ChordMatrix.t()) ::
           {:ok, MapSet.t({non_neg_integer(), non_neg_integer()})} | {:error, term()}
@@ -318,6 +535,7 @@ defmodule Mensch.ChordMatrixFolders do
          true <- is_list(matrix_ids),
          true <- Enum.all?(matrix_ids, &is_binary/1),
          {:ok, leader_matrix_id} <- fetch_optional_leader(record),
+         {:ok, presets, active_preset_id} <- fetch_optional_presets(record, matrix_ids),
          {:ok, validity} <- fetch_optional_validity(record),
          {:ok, inserted_at} <- fetch_required_field(record, :inserted_at),
          true <- is_binary(inserted_at),
@@ -330,6 +548,8 @@ defmodule Mensch.ChordMatrixFolders do
          name: String.trim(name),
          matrix_ids: matrix_ids,
          leader_matrix_id: normalize_leader_matrix_id(matrix_ids, leader_matrix_id),
+         presets: presets,
+         active_preset_id: active_preset_id,
          validity: validity,
          inserted_at: inserted_at,
          updated_at: updated_at
@@ -383,6 +603,49 @@ defmodule Mensch.ChordMatrixFolders do
     end
   end
 
+  defp fetch_optional_presets(record, matrix_ids) when is_map(record) and is_list(matrix_ids) do
+    case {Map.get(record, :presets), Map.get(record, :active_preset_id)} do
+      {presets, active_preset_id} when is_list(presets) and is_binary(active_preset_id) ->
+        with {:ok, normalized_presets} <- normalize_preset_list(presets),
+             true <- Enum.any?(normalized_presets, &(&1.id == String.trim(active_preset_id))) do
+          {:ok, normalized_presets, String.trim(active_preset_id)}
+        else
+          false -> {:error, :invalid_folder_format}
+          {:error, reason} -> {:error, reason}
+        end
+
+      _ ->
+        migrated_presets(matrix_ids)
+    end
+  end
+
+  defp migrated_presets([leader_id | _rest]) when is_binary(leader_id) do
+    case ChordMatrices.fetch_chord_matrix(leader_id) do
+      {:ok, leader_record} ->
+        presets =
+          leader_record.chord_matrix.presets
+          |> Enum.map(fn preset ->
+            %{
+              id: preset.id,
+              name: preset.name,
+              machine: preset.machine,
+              pad_sound_mbeats: preset.pad_sound_mbeats
+            }
+          end)
+
+        {:ok, presets, leader_record.chord_matrix.active_preset_id}
+
+      {:error, _reason} ->
+        default = default_preset()
+        {:ok, [default], default.id}
+    end
+  end
+
+  defp migrated_presets([]) do
+    default = default_preset()
+    {:ok, [default], default.id}
+  end
+
   defp persist_folder(%{} = folder) do
     with :ok <- write_term_file(folder_path(folder.id), folder) do
       {:ok, folder}
@@ -398,6 +661,81 @@ defmodule Mensch.ChordMatrixFolders do
 
   defp default_validity do
     %{status: :unknown, checked_at: nil, invalid_matrix_ids: []}
+  end
+
+  defp default_preset do
+    blueprint_id = SampleBlueprint.default_blueprint_id()
+
+    additional_params =
+      case SampleBlueprint.default_additional_params(blueprint_id) do
+        {:ok, params} when is_map(params) -> params
+        _ -> %{}
+      end
+
+    %{
+      id: "preset_default",
+      name: "Default",
+      machine: %{blueprint_id: blueprint_id, additional_params: additional_params},
+      pad_sound_mbeats: 4000
+    }
+  end
+
+  defp normalize_preset_list(presets) when is_list(presets) do
+    with {:ok, normalized} <-
+           Enum.reduce_while(presets, {:ok, []}, fn preset, {:ok, acc} ->
+             case normalize_preset(preset) do
+               {:ok, normalized_preset} -> {:cont, {:ok, acc ++ [normalized_preset]}}
+               {:error, reason} -> {:halt, {:error, reason}}
+             end
+           end),
+         true <- normalized != [],
+         true <- unique_preset_ids?(normalized) do
+      {:ok, normalized}
+    else
+      false -> {:error, :invalid_preset}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp normalize_preset(%{} = attrs) do
+    id = attrs[:id] || attrs["id"]
+    name = attrs[:name] || attrs["name"]
+    machine = attrs[:machine] || attrs["machine"]
+    pad_sound_mbeats = attrs[:pad_sound_mbeats] || attrs["pad_sound_mbeats"]
+
+    with {:ok, normalized_id} <- parse_required_string(to_string(id || "")),
+         {:ok, normalized_name} <- parse_required_string(to_string(name || "")),
+         true <- is_map(machine),
+         true <- is_integer(pad_sound_mbeats) and pad_sound_mbeats > 0 do
+      {:ok,
+       %{
+         id: normalized_id,
+         name: normalized_name,
+         machine: machine,
+         pad_sound_mbeats: pad_sound_mbeats
+       }}
+    else
+      false -> {:error, :invalid_preset}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp normalize_preset(_attrs), do: {:error, :invalid_preset}
+
+  defp unique_preset_ids?(presets) when is_list(presets) do
+    ids = Enum.map(presets, & &1.id)
+    Enum.uniq(ids) == ids
+  end
+
+  defp needs_preset_migration?(record) when is_map(record) do
+    not (Map.has_key?(record, :presets) and Map.has_key?(record, :active_preset_id))
+  end
+
+  defp preset_locked_by_samples?(group, preset_id)
+       when is_map(group) and is_binary(preset_id) do
+    Enum.any?(group.matrix_ids, fn matrix_id ->
+      Mensch.SampleDb.has_sample_for_chord_matrix_preset?(matrix_id, preset_id)
+    end)
   end
 
   defp normalize_leader_matrix_id(matrix_ids, _leader_matrix_id) when is_list(matrix_ids) do

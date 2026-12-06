@@ -21,18 +21,15 @@ defmodule Mensch.ChordMatrixSampleExporter do
   def export_to_sample_db(record, opts, export_opts)
       when is_map(record) and is_map(opts) and is_list(export_opts) do
     with {:ok, chord_matrix} <- fetch_chord_matrix(record),
-         {:ok, preset} <-
-           resolve_export_preset(
-             chord_matrix,
-             opts[:preset_id] || opts["preset_id"]
-           ),
+         {:ok, preset} <- resolve_export_preset(chord_matrix, opts),
          name <- derived_sample_name(record, preset),
          sample <-
            build_sample_definition(
              record,
              chord_matrix,
              name,
-             preset
+             preset,
+             opts
            ),
          {:ok, result} <-
            SampleBlueprint.export_sample_definition_to_sample_db(
@@ -45,7 +42,7 @@ defmodule Mensch.ChordMatrixSampleExporter do
 
   def export_to_sample_db(_record, _opts, _export_opts), do: {:error, :invalid_params}
 
-  defp build_sample_definition(record, chord_matrix, name, preset) do
+  defp build_sample_definition(record, chord_matrix, name, preset, opts) do
     sample_context =
       SampleContext.new!(%{
         bpm: chord_matrix.bpm,
@@ -96,6 +93,7 @@ defmodule Mensch.ChordMatrixSampleExporter do
       created_at: DateTime.utc_now() |> DateTime.truncate(:second),
       folder: @default_folder,
       name: name,
+      chord_matrix_group_id: export_group_id(opts),
       chord_matrix_id: Map.get(record, :id),
       chord_matrix_preset_id: preset.id,
       sample_context: sample_context,
@@ -103,6 +101,7 @@ defmodule Mensch.ChordMatrixSampleExporter do
       total_length_mbeats: total_length_mbeats,
       blueprint_meta: %{
         source: "chord_matrix",
+        chord_matrix_group_id: export_group_id(opts),
         chord_matrix_id: Map.get(record, :id),
         chord_matrix_preset_id: preset.id,
         pad_sound_mbeats: pad_sound_mbeats,
@@ -165,11 +164,26 @@ defmodule Mensch.ChordMatrixSampleExporter do
 
   defp machine_additional_params(_preset), do: %{}
 
-  defp resolve_export_preset(%ChordMatrix{} = chord_matrix, nil) do
+  defp resolve_export_preset(%ChordMatrix{} = chord_matrix, opts) when is_map(opts) do
+    case opts[:preset] || opts["preset"] do
+      %{} = preset ->
+        normalize_export_preset(preset)
+
+      nil ->
+        resolve_export_preset_id(chord_matrix, opts[:preset_id] || opts["preset_id"])
+
+      _ ->
+        {:error, :preset_not_found}
+    end
+  end
+
+  defp resolve_export_preset(_chord_matrix, _opts), do: {:error, :preset_not_found}
+
+  defp resolve_export_preset_id(%ChordMatrix{} = chord_matrix, nil) do
     ChordMatrix.active_preset(chord_matrix)
   end
 
-  defp resolve_export_preset(%ChordMatrix{} = chord_matrix, preset_id)
+  defp resolve_export_preset_id(%ChordMatrix{} = chord_matrix, preset_id)
        when is_binary(preset_id) do
     normalized = String.trim(preset_id)
 
@@ -179,7 +193,38 @@ defmodule Mensch.ChordMatrixSampleExporter do
     end
   end
 
-  defp resolve_export_preset(_chord_matrix, _preset_id), do: {:error, :preset_not_found}
+  defp resolve_export_preset_id(_chord_matrix, _preset_id), do: {:error, :preset_not_found}
+
+  defp normalize_export_preset(%{} = preset) do
+    with id when is_binary(id) and id != "" <- preset[:id] || preset["id"],
+         name when is_binary(name) and name != "" <- preset[:name] || preset["name"],
+         pad_sound_mbeats when is_integer(pad_sound_mbeats) and pad_sound_mbeats > 0 <-
+           preset[:pad_sound_mbeats] || preset["pad_sound_mbeats"],
+         machine when is_map(machine) <- preset[:machine] || preset["machine"] do
+      {:ok,
+       %{
+         id: String.trim(id),
+         name: String.trim(name),
+         pad_sound_mbeats: pad_sound_mbeats,
+         machine: machine
+       }}
+    else
+      _ -> {:error, :preset_not_found}
+    end
+  end
+
+  defp export_group_id(opts) when is_map(opts) do
+    case opts[:group_id] || opts["group_id"] do
+      value when is_binary(value) ->
+        trimmed = String.trim(value)
+        if trimmed == "", do: nil, else: trimmed
+
+      _ ->
+        nil
+    end
+  end
+
+  defp export_group_id(_opts), do: nil
 
   defp generated_id(name, record_id) do
     base =

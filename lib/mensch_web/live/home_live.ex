@@ -10,6 +10,7 @@ defmodule MenschWeb.HomeLive do
   use MenschWeb, :live_view
 
   alias Mensch.BeatPosition
+  alias Mensch.ChordMatrixFolders
   alias Mensch.Harmony.ChordSpec
   alias Mensch.Machines.DynamicVoicing
   alias Mensch.Machines.DynamicVoicingParams
@@ -122,10 +123,12 @@ defmodule MenschWeb.HomeLive do
 
     case sample_index_from_param(socket.assigns.samples, chord_matrix_id, sample_id) do
       nil ->
+        back_path = matrix_group_back_path(chord_matrix_id)
+
         {:noreply,
          socket
          |> put_flash(:error, "Sample not found")
-         |> push_navigate(to: ~p"/chord-matrix/#{chord_matrix_id}")}
+         |> push_navigate(to: back_path)}
 
       index when index == socket.assigns.active_sample_index ->
         {:noreply, assign(socket, :chord_matrix_id, chord_matrix_id)}
@@ -328,10 +331,10 @@ defmodule MenschWeb.HomeLive do
           <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div class="space-y-1">
               <.link
-                navigate={~p"/chord-matrix/#{@chord_matrix_id}"}
+                navigate={matrix_group_back_path(@chord_matrix_id)}
                 class="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wide text-zinc-400 transition-colors duration-150 hover:text-zinc-200"
               >
-                <.icon name="hero-arrow-left" class="size-3.5" /> Back to Chord Matrix
+                <.icon name="hero-arrow-left" class="size-3.5" /> Back to Chord Matrix Group
               </.link>
 
               <h1 class="h-10 w-[24rem] truncate border-0 bg-transparent px-0 font-mono text-xl text-zinc-100 md:w-[40rem] md:text-2xl">
@@ -1035,6 +1038,15 @@ defmodule MenschWeb.HomeLive do
   defp normalize_bool_filter("false"), do: false
   defp normalize_bool_filter("no_filter"), do: :no_filter
   defp normalize_bool_filter(_), do: :no_filter
+
+  defp matrix_group_back_path(chord_matrix_id) when is_binary(chord_matrix_id) do
+    case ChordMatrixFolders.group_for_matrix(chord_matrix_id) do
+      {:ok, group} -> "/chord-matrix-groups/#{group.id}"
+      _ -> "/chord-matrix"
+    end
+  end
+
+  defp matrix_group_back_path(_chord_matrix_id), do: "/chord-matrix"
 
   defp bool_filter_match?(_value, :no_filter), do: true
   defp bool_filter_match?(true, true), do: true
