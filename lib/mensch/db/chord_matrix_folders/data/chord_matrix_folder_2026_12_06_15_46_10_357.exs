@@ -3,11 +3,11 @@
   name: "C Major Diatonic SImple",
   version: 1,
   matrix_ids: ["chord_matrix_2026_11_29_15_21_48_6", "chord_matrix_2026_12_06_20_02_44_4",
-   "chord_matrix_2026_12_21_12_40_01_808", "chord_matrix_2026_12_21_12_40_18_809"],
+   "chord_matrix_2026_12_21_12_40_01_808"],
   validity: %{
-    status: :invalid,
-    invalid_matrix_ids: ["chord_matrix_2026_12_21_12_40_18_809"],
-    checked_at: "2026-12-21T14:30:35Z",
+    status: :accepted,
+    invalid_matrix_ids: [],
+    checked_at: "2026-12-21T15:03:05Z",
     accepted_matrix_ids: ["chord_matrix_2026_12_06_20_02_44_4",
      "chord_matrix_2026_12_21_12_40_01_808"]
   },
@@ -18,12 +18,13 @@
         blueprint_id: "progression__alternating_wander__dv1",
         additional_params: %{
           "direction_mode" => "alternate",
-          "number_of_inversions" => 4,
+          "number_of_inversions" => 8,
           "pressure_attack_mbeats" => 50.0
         }
       },
       name: "Default",
-      pad_sound_mbeats: 3000
+      pad_sound_mbeats: 10000,
+      pad_total_duration_mbeats: 10000
     },
     %{
       id: "test_1_102",
@@ -36,7 +37,8 @@
         }
       },
       name: "test 1",
-      pad_sound_mbeats: 2000
+      pad_sound_mbeats: 2000,
+      pad_total_duration_mbeats: 2000
     },
     %{
       id: "aaaaaaa_921",
@@ -49,13 +51,28 @@
         }
       },
       name: "aaaaaaa",
-      pad_sound_mbeats: 4000
+      pad_sound_mbeats: 4000,
+      pad_total_duration_mbeats: 4000
+    },
+    %{
+      id: "hehe_1343",
+      machine: %{
+        blueprint_id: "progression__steady_strum__strum1",
+        additional_params: %{
+          "pressure_attack_mbeats" => 120.0,
+          "pressure_curve" => "sine",
+          "velocity" => 100
+        }
+      },
+      name: "hehe",
+      pad_sound_mbeats: 2000,
+      pad_total_duration_mbeats: 4000
     }
   ],
   leader_matrix_id: "chord_matrix_2026_11_29_15_21_48_6",
   active_preset_id: "preset_default",
   inserted_at: "2026-12-06T15:46:10Z",
-  updated_at: "2026-12-21T14:32:15Z",
+  updated_at: "2026-12-21T15:03:30Z",
   manual_acceptances: %{
     "chord_matrix_2026_12_06_20_02_44_4" => %{
       "0:0" => %{
@@ -117,5 +134,7 @@
       },
       "scope:row:2" => %{source: %{index: 2, scope: :row}, accepted_at: "2026-12-21T14:30:35Z"}
     }
-  }
+  },
+  preset_default_pad_sound_mbeats: 2000,
+  preset_default_pad_total_duration_mbeats: 4000
 }

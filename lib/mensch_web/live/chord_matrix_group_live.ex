@@ -80,8 +80,14 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:group_detail_tab, :matrices)
      |> assign(
        :new_preset_form,
-       new_preset_form("", 4000, SampleBlueprint.default_blueprint_id())
+       new_preset_form("", 4000, 4000, SampleBlueprint.default_blueprint_id())
      )
+     |> assign(
+       :edit_preset_form,
+       edit_preset_form("", 4000, 4000, SampleBlueprint.default_blueprint_id())
+     )
+     |> assign(:show_edit_preset_modal, false)
+     |> assign(:editing_preset_id, nil)
      |> assign(:group_validity_badge, nil)}
   end
 
@@ -95,6 +101,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     case load_group_page_data(group_id, selected_matrix_id) do
       {:ok, assigns} ->
         selected_matrix = selected_matrix(assigns.matrices, assigns.selected_matrix_id)
+        preset_pad_sound_mbeats = group_preset_default_pad_sound_mbeats(assigns.group)
+        preset_pad_total_mbeats = group_preset_default_pad_total_mbeats(assigns.group)
 
         {:noreply,
          socket
@@ -102,7 +110,21 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          |> assign(:matrix_settings_form, matrix_settings_form(assigns.group, selected_matrix))
          |> assign(
            :new_preset_form,
-           new_preset_form("", 4000, SampleBlueprint.default_blueprint_id())
+           new_preset_form(
+             "",
+             preset_pad_sound_mbeats,
+             preset_pad_total_mbeats,
+             SampleBlueprint.default_blueprint_id()
+           )
+         )
+         |> assign(
+           :edit_preset_form,
+           edit_preset_form(
+             "",
+             preset_pad_sound_mbeats,
+             preset_pad_total_mbeats,
+             SampleBlueprint.default_blueprint_id()
+           )
          )}
 
       {:error, :not_found} ->
@@ -659,7 +681,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     name = Map.get(params, "name", "")
     bpm_value = Map.get(params, "bpm", "")
     frame_mbeats_value = Map.get(params, "frame_mbeats", "")
-    pad_total_duration_value = Map.get(params, "pad_total_duration_mbeats", "")
+    preset_default_sound_value = Map.get(params, "preset_default_pad_sound_mbeats", "")
+    preset_default_total_value = Map.get(params, "preset_default_pad_total_duration_mbeats", "")
     ts_num_value = Map.get(params, "time_signature_numerator", "")
     ts_den_value = Map.get(params, "time_signature_denominator", "")
 
@@ -667,8 +690,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          {:ok, parsed_bpm} <- parse_modal_positive_integer(bpm_value, :bpm),
          {:ok, parsed_frame_mbeats} <-
            parse_modal_positive_integer(frame_mbeats_value, :frame_mbeats),
-         {:ok, parsed_pad_total_duration} <-
-           parse_modal_positive_integer(pad_total_duration_value, :pad_total_duration),
+         {:ok, parsed_default_sound} <-
+           parse_modal_positive_integer(preset_default_sound_value, :preset_default_sound),
+         {:ok, parsed_default_total} <-
+           parse_modal_positive_integer(preset_default_total_value, :preset_default_total),
+         true <- parsed_default_total >= parsed_default_sound,
          {:ok, parsed_ts_num} <- parse_modal_positive_integer(ts_num_value, :time_signature),
          {:ok, parsed_ts_den} <- parse_modal_positive_integer(ts_den_value, :time_signature),
          {:ok, selected_matrix} <- selected_matrix_record(socket),
@@ -677,22 +703,44 @@ defmodule MenschWeb.ChordMatrixGroupLive do
              socket.assigns.group,
              parsed_bpm,
              parsed_frame_mbeats,
-             parsed_pad_total_duration,
              {parsed_ts_num, parsed_ts_den}
            ),
          {:ok, _group} <-
            ChordMatrixFolders.update_group_name(socket.assigns.group.id, normalized_name),
+         {:ok, _group} <-
+           ChordMatrixFolders.update_group_preset_defaults(
+             socket.assigns.group.id,
+             parsed_default_sound,
+             parsed_default_total
+           ),
          {:ok, _updated_group} <-
            apply_group_matrix_settings(
              socket.assigns.group,
              parsed_bpm,
              parsed_frame_mbeats,
-             parsed_pad_total_duration,
              {parsed_ts_num, parsed_ts_den}
            ) do
       {:noreply,
        socket
        |> refresh_group_page_data(selected_matrix.id)
+       |> assign(
+         :new_preset_form,
+         new_preset_form(
+           "",
+           parsed_default_sound,
+           parsed_default_total,
+           SampleBlueprint.default_blueprint_id()
+         )
+       )
+       |> assign(
+         :edit_preset_form,
+         edit_preset_form(
+           "",
+           parsed_default_sound,
+           parsed_default_total,
+           SampleBlueprint.default_blueprint_id()
+         )
+       )
        |> assign(:show_matrix_settings_modal, false)
        |> put_flash(:info, "Group matrix settings updated")}
     else
@@ -714,11 +762,23 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          |> assign(:matrix_settings_form, matrix_settings_form(params))
          |> put_flash(:error, "Frame mbeats must be a positive divisor of 1000")}
 
-      {:error, :invalid_pad_total_duration_mbeats} ->
+      {:error, :invalid_preset_default_pad_sound_mbeats} ->
         {:noreply,
          socket
          |> assign(:matrix_settings_form, matrix_settings_form(params))
-         |> put_flash(:error, "Pad total duration must be a positive integer")}
+         |> put_flash(:error, "Preset default sound must be a positive integer")}
+
+      {:error, :invalid_preset_default_pad_total_duration_mbeats} ->
+        {:noreply,
+         socket
+         |> assign(:matrix_settings_form, matrix_settings_form(params))
+         |> put_flash(:error, "Preset default total must be a positive integer")}
+
+      false ->
+        {:noreply,
+         socket
+         |> assign(:matrix_settings_form, matrix_settings_form(params))
+         |> put_flash(:error, "Preset default total must be >= preset default sound")}
 
       {:error, :preset_exceeds_total_duration} ->
         {:noreply,
@@ -1511,6 +1571,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   @impl true
   def handle_event("add_group_preset", %{"preset" => params}, socket) do
+    default_total_mbeats = selected_group_preset_pad_total_mbeats(socket)
+    default_sound_mbeats = selected_group_preset_pad_sound_mbeats(socket)
+
     with {:ok, attrs} <- preset_attrs_from_params(params),
          {:ok, _group} <- ChordMatrixFolders.add_group_preset(socket.assigns.group.id, attrs) do
       {:noreply,
@@ -1518,7 +1581,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
        |> refresh_group_page_data(socket.assigns.selected_matrix_id)
        |> assign(
          :new_preset_form,
-         new_preset_form("", 4000, SampleBlueprint.default_blueprint_id())
+         new_preset_form(
+           "",
+           selected_group_preset_pad_sound_mbeats(socket),
+           selected_group_preset_pad_total_mbeats(socket),
+           SampleBlueprint.default_blueprint_id()
+         )
        )
        |> put_flash(:info, "Preset added")}
     else
@@ -1529,7 +1597,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
            :new_preset_form,
            new_preset_form(
              params["name"] || "",
-             parse_int_or_default(params["pad_sound_mbeats"], 4000),
+             parse_int_or_default(params["pad_sound_mbeats"], default_sound_mbeats),
+             parse_int_or_default(params["pad_total_duration_mbeats"], default_total_mbeats),
              params["blueprint_id"] || SampleBlueprint.default_blueprint_id()
            )
          )
@@ -1555,6 +1624,113 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, "Failed to delete preset: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("open_edit_group_preset_modal", %{"preset_id" => preset_id}, socket) do
+    case Enum.find(socket.assigns.group.presets, &(&1.id == preset_id)) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Preset not found")}
+
+      preset ->
+        {:noreply,
+         socket
+         |> assign(:show_edit_preset_modal, true)
+         |> assign(:editing_preset_id, preset.id)
+         |> assign(
+           :edit_preset_form,
+           edit_preset_form(
+             preset.name,
+             preset.pad_sound_mbeats,
+             preset.pad_total_duration_mbeats || selected_group_preset_pad_total_mbeats(socket),
+             preset.machine.blueprint_id
+           )
+         )}
+    end
+  end
+
+  @impl true
+  def handle_event("close_edit_group_preset_modal", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_edit_preset_modal, false)
+     |> assign(:editing_preset_id, nil)
+     |> assign(
+       :edit_preset_form,
+       edit_preset_form(
+         "",
+         selected_group_preset_pad_sound_mbeats(socket),
+         selected_group_preset_pad_total_mbeats(socket),
+         SampleBlueprint.default_blueprint_id()
+       )
+     )}
+  end
+
+  @impl true
+  def handle_event("save_edit_group_preset_modal", %{"preset_edit" => params}, socket) do
+    with preset_id when is_binary(preset_id) <- socket.assigns.editing_preset_id,
+         {:ok, attrs} <- preset_update_attrs_from_params(params),
+         {:ok, _group} <-
+           ChordMatrixFolders.update_group_preset(socket.assigns.group.id, preset_id, attrs) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(socket.assigns.selected_matrix_id)
+       |> assign(:show_edit_preset_modal, false)
+       |> assign(:editing_preset_id, nil)
+       |> assign(
+         :edit_preset_form,
+         edit_preset_form(
+           "",
+           selected_group_preset_pad_sound_mbeats(socket),
+           selected_group_preset_pad_total_mbeats(socket),
+           SampleBlueprint.default_blueprint_id()
+         )
+       )
+       |> put_flash(:info, "Preset updated")}
+    else
+      nil ->
+        {:noreply, put_flash(socket, :error, "No preset selected for editing")}
+
+      {:error, :preset_locked_by_sample} ->
+        {:noreply,
+         socket
+         |> assign(
+           :edit_preset_form,
+           edit_preset_form(
+             params["name"] || "",
+             parse_int_or_default(
+               params["pad_sound_mbeats"],
+               selected_group_preset_pad_sound_mbeats(socket)
+             ),
+             parse_int_or_default(
+               params["pad_total_duration_mbeats"],
+               selected_group_preset_pad_total_mbeats(socket)
+             ),
+             params["blueprint_id"] || SampleBlueprint.default_blueprint_id()
+           )
+         )
+         |> put_flash(:error, "Preset is locked because at least one sample exists")}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> assign(
+           :edit_preset_form,
+           edit_preset_form(
+             params["name"] || "",
+             parse_int_or_default(
+               params["pad_sound_mbeats"],
+               selected_group_preset_pad_sound_mbeats(socket)
+             ),
+             parse_int_or_default(
+               params["pad_total_duration_mbeats"],
+               selected_group_preset_pad_total_mbeats(socket)
+             ),
+             params["blueprint_id"] || SampleBlueprint.default_blueprint_id()
+           )
+         )
+         |> put_flash(:error, "Failed to update preset: #{inspect(reason)}")}
     end
   end
 
@@ -1668,6 +1844,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
                     Pad Total {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.pad_total_duration_mbeats} mbeats
                   </span>
+                  <span class="px-1 py-1 font-mono text-xs text-zinc-300">
+                    Default Pad Sound {group_preset_default_pad_sound_mbeats(@group)} mbeats
+                  </span>
+                  <span class="px-1 py-1 font-mono text-xs text-zinc-300">
+                    Default Pad Total {group_preset_default_pad_total_mbeats(@group)} mbeats
+                  </span>
                   <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
                     TS {elem(
                       selected_matrix(@matrices, @selected_matrix_id).chord_matrix.time_signature,
@@ -1741,6 +1923,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                         <th class="px-2 py-1.5 font-normal">State</th>
                         <th class="px-2 py-1.5 font-normal">Name</th>
                         <th class="px-2 py-1.5 font-normal">Sound mbeats</th>
+                        <th class="px-2 py-1.5 font-normal">Pad total mbeats</th>
                         <th class="px-2 py-1.5 font-normal">Machine</th>
                         <th class="px-2 py-1.5 font-normal">Actions</th>
                       </tr>
@@ -1773,9 +1956,19 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                         </td>
                         <td class="px-2 py-1.5">{preset.name}</td>
                         <td class="px-2 py-1.5">{preset.pad_sound_mbeats}</td>
+                        <td class="px-2 py-1.5">{preset.pad_total_duration_mbeats}</td>
                         <td class="px-2 py-1.5">{preset.machine.blueprint_id}</td>
                         <td class="px-2 py-1.5">
                           <div class="flex flex-wrap gap-1.5">
+                            <button
+                              id={"group-preset-edit-#{preset.id}"}
+                              type="button"
+                              phx-click="open_edit_group_preset_modal"
+                              phx-value-preset_id={preset.id}
+                              class="rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                            >
+                              Edit
+                            </button>
                             <button
                               id={"group-preset-delete-#{preset.id}"}
                               type="button"
@@ -1796,7 +1989,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   for={@new_preset_form}
                   id="group-new-preset-form"
                   phx-submit="add_group_preset"
-                  class="grid gap-2 md:grid-cols-4"
+                  class="grid gap-2 md:grid-cols-5"
                 >
                   <.input field={@new_preset_form[:name]} type="text" label="Preset Name" required />
                   <.input
@@ -1804,6 +1997,13 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     type="number"
                     min="1"
                     label="Pad Sound mbeats"
+                    required
+                  />
+                  <.input
+                    field={@new_preset_form[:pad_total_duration_mbeats]}
+                    type="number"
+                    min="1"
+                    label="Pad Total mbeats"
                     required
                   />
                   <.input
@@ -2673,7 +2873,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     <div>
                       <h4 class="font-mono text-sm text-zinc-100">Edit Matrix Settings</h4>
                       <p class="mt-1 font-mono text-xs text-zinc-400">
-                        Update group name, tempo, frame, total duration, and time signature for all matrices.
+                        Update group name, tempo, frame, time signature, and preset defaults.
                       </p>
                     </div>
 
@@ -2717,10 +2917,18 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     />
 
                     <.input
-                      field={@matrix_settings_form[:pad_total_duration_mbeats]}
+                      field={@matrix_settings_form[:preset_default_pad_sound_mbeats]}
                       type="number"
                       min="1"
-                      label="Pad Total (mbeats)"
+                      label="Default Pad Sound mbeats"
+                      required
+                    />
+
+                    <.input
+                      field={@matrix_settings_form[:preset_default_pad_total_duration_mbeats]}
+                      type="number"
+                      min="1"
+                      label="Default Pad Total mbeats"
                       required
                     />
 
@@ -2747,6 +2955,80 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                         class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
                       >
                         Save Settings
+                      </button>
+                    </div>
+                  </.form>
+                </div>
+              </div>
+            <% end %>
+
+            <%= if @show_edit_preset_modal do %>
+              <div
+                id="group-preset-edit-modal"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+              >
+                <div class="w-full max-w-xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 class="font-mono text-sm text-zinc-100">Edit Group Preset</h4>
+                      <p class="mt-1 font-mono text-xs text-zinc-400">
+                        Update preset name, sound duration, and machine blueprint.
+                      </p>
+                    </div>
+
+                    <button
+                      id="group-preset-edit-modal-close"
+                      type="button"
+                      phx-click="close_edit_group_preset_modal"
+                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <.form
+                    for={@edit_preset_form}
+                    id="group-edit-preset-form"
+                    phx-submit="save_edit_group_preset_modal"
+                    class="mt-3 grid gap-2 md:grid-cols-4"
+                  >
+                    <.input field={@edit_preset_form[:name]} type="text" label="Preset Name" required />
+                    <.input
+                      field={@edit_preset_form[:pad_sound_mbeats]}
+                      type="number"
+                      min="1"
+                      label="Pad Sound mbeats"
+                      required
+                    />
+                    <.input
+                      field={@edit_preset_form[:pad_total_duration_mbeats]}
+                      type="number"
+                      min="1"
+                      label="Pad Total mbeats"
+                      required
+                    />
+                    <.input
+                      field={@edit_preset_form[:blueprint_id]}
+                      type="select"
+                      label="Machine Blueprint"
+                      options={blueprint_options()}
+                    />
+
+                    <div class="md:col-span-4 flex items-center justify-end gap-2">
+                      <button
+                        id="group-edit-preset-cancel"
+                        type="button"
+                        phx-click="close_edit_group_preset_modal"
+                        class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        id="group-edit-preset-save"
+                        type="submit"
+                        class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                      >
+                        Save Preset
                       </button>
                     </div>
                   </.form>
@@ -3325,7 +3607,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       {:error, :invalid_integer} ->
         case field do
           :frame_mbeats -> {:error, :invalid_frame_mbeats}
-          :pad_total_duration -> {:error, :invalid_pad_total_duration_mbeats}
+          :preset_default_sound -> {:error, :invalid_preset_default_pad_sound_mbeats}
+          :preset_default_total -> {:error, :invalid_preset_default_pad_total_duration_mbeats}
           :time_signature -> {:error, :invalid_time_signature}
           _ -> {:error, :invalid_integer}
         end
@@ -3355,7 +3638,10 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       "name" => to_string(group.name),
       "bpm" => to_string(chord_matrix.bpm),
       "frame_mbeats" => to_string(chord_matrix.frame_mbeats),
-      "pad_total_duration_mbeats" => to_string(chord_matrix.pad_total_duration_mbeats),
+      "preset_default_pad_sound_mbeats" =>
+        to_string(group_preset_default_pad_sound_mbeats(group)),
+      "preset_default_pad_total_duration_mbeats" =>
+        to_string(group_preset_default_pad_total_mbeats(group)),
       "time_signature_numerator" => to_string(elem(chord_matrix.time_signature, 0)),
       "time_signature_denominator" => to_string(elem(chord_matrix.time_signature, 1))
     })
@@ -3366,7 +3652,10 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       "name" => to_string(group.name),
       "bpm" => "120",
       "frame_mbeats" => "50",
-      "pad_total_duration_mbeats" => "4000",
+      "preset_default_pad_sound_mbeats" =>
+        to_string(group_preset_default_pad_sound_mbeats(group)),
+      "preset_default_pad_total_duration_mbeats" =>
+        to_string(group_preset_default_pad_total_mbeats(group)),
       "time_signature_numerator" => "4",
       "time_signature_denominator" => "4"
     })
@@ -3378,8 +3667,10 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         "name" => to_string(Map.get(values, "name", "")),
         "bpm" => to_string(Map.get(values, "bpm", "")),
         "frame_mbeats" => to_string(Map.get(values, "frame_mbeats", "")),
-        "pad_total_duration_mbeats" =>
-          to_string(Map.get(values, "pad_total_duration_mbeats", "")),
+        "preset_default_pad_sound_mbeats" =>
+          to_string(Map.get(values, "preset_default_pad_sound_mbeats", "")),
+        "preset_default_pad_total_duration_mbeats" =>
+          to_string(Map.get(values, "preset_default_pad_total_duration_mbeats", "")),
         "time_signature_numerator" => to_string(Map.get(values, "time_signature_numerator", "")),
         "time_signature_denominator" =>
           to_string(Map.get(values, "time_signature_denominator", ""))
@@ -3392,7 +3683,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          group,
          bpm,
          frame_mbeats,
-         pad_total_duration,
          time_signature
        ) do
     with {:ok, matrices} <- fetch_group_matrix_records(group),
@@ -3402,7 +3692,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                matrix_record,
                bpm,
                frame_mbeats,
-               pad_total_duration,
                time_signature
              ) do
           {:ok, _validated} -> {:cont, :ok}
@@ -3412,27 +3701,20 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     end
   end
 
-  defp validate_matrix_settings(record, bpm, frame_mbeats, pad_total_duration, time_signature)
+  defp validate_matrix_settings(record, bpm, frame_mbeats, time_signature)
        when is_map(record) do
     with {:ok, chord_matrix} <- ChordMatrix.set_bpm(record.chord_matrix, bpm),
          {:ok, chord_matrix} <- ChordMatrix.set_frame_mbeats(chord_matrix, frame_mbeats),
-         {:ok, chord_matrix} <-
-           ChordMatrix.set_pad_total_duration_mbeats(chord_matrix, pad_total_duration),
          {:ok, chord_matrix} <- ChordMatrix.set_time_signature(chord_matrix, time_signature) do
       {:ok, chord_matrix}
     end
   end
 
-  defp apply_group_matrix_settings(group, bpm, frame_mbeats, pad_total_duration, time_signature) do
+  defp apply_group_matrix_settings(group, bpm, frame_mbeats, time_signature) do
     with {:ok, matrices} <- fetch_group_matrix_records(group) do
       Enum.reduce_while(matrices, {:ok, group}, fn matrix_record, {:ok, _acc} ->
         with {:ok, _updated} <- ChordMatrices.update_bpm(matrix_record.id, bpm),
              {:ok, _updated} <- ChordMatrices.update_frame_mbeats(matrix_record.id, frame_mbeats),
-             {:ok, _updated} <-
-               ChordMatrices.update_pad_total_duration_mbeats(
-                 matrix_record.id,
-                 pad_total_duration
-               ),
              {:ok, _updated} <-
                ChordMatrices.update_time_signature(matrix_record.id, time_signature) do
           {:cont, {:ok, group}}
@@ -3833,11 +4115,14 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   defp preset_attrs_from_params(params) do
     name = params["name"]
     blueprint_id = params["blueprint_id"]
+    pad_total_duration_mbeats = params["pad_total_duration_mbeats"]
 
     with true <- is_binary(name),
          true <- String.trim(name) != "",
          {pad_sound_mbeats, ""} <- Integer.parse(to_string(params["pad_sound_mbeats"] || "")),
          true <- pad_sound_mbeats > 0,
+         {pad_total_mbeats, ""} <- Integer.parse(to_string(pad_total_duration_mbeats || "")),
+         true <- pad_total_mbeats >= pad_sound_mbeats,
          true <- is_binary(blueprint_id),
          true <- String.trim(blueprint_id) != "",
          {:ok, additional_params} <- SampleBlueprint.default_additional_params(blueprint_id) do
@@ -3848,6 +4133,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          id: preset_id,
          name: String.trim(name),
          pad_sound_mbeats: pad_sound_mbeats,
+         pad_total_duration_mbeats: pad_total_mbeats,
          machine: %{blueprint_id: blueprint_id, additional_params: additional_params}
        }}
     else
@@ -3871,15 +4157,54 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     |> Enum.map(fn blueprint -> {blueprint.label, blueprint.id} end)
   end
 
-  defp new_preset_form(name, pad_sound_mbeats, blueprint_id) do
+  defp new_preset_form(name, pad_sound_mbeats, pad_total_duration_mbeats, blueprint_id) do
     to_form(
       %{
         "name" => name,
         "pad_sound_mbeats" => pad_sound_mbeats,
+        "pad_total_duration_mbeats" => pad_total_duration_mbeats,
         "blueprint_id" => blueprint_id
       },
       as: :preset
     )
+  end
+
+  defp edit_preset_form(name, pad_sound_mbeats, pad_total_duration_mbeats, blueprint_id) do
+    to_form(
+      %{
+        "name" => name,
+        "pad_sound_mbeats" => pad_sound_mbeats,
+        "pad_total_duration_mbeats" => pad_total_duration_mbeats,
+        "blueprint_id" => blueprint_id
+      },
+      as: :preset_edit
+    )
+  end
+
+  defp preset_update_attrs_from_params(params) do
+    name = params["name"]
+    blueprint_id = params["blueprint_id"]
+    pad_total_duration_mbeats = params["pad_total_duration_mbeats"]
+
+    with true <- is_binary(name),
+         true <- String.trim(name) != "",
+         {pad_sound_mbeats, ""} <- Integer.parse(to_string(params["pad_sound_mbeats"] || "")),
+         true <- pad_sound_mbeats > 0,
+         {pad_total_mbeats, ""} <- Integer.parse(to_string(pad_total_duration_mbeats || "")),
+         true <- pad_total_mbeats >= pad_sound_mbeats,
+         true <- is_binary(blueprint_id),
+         true <- String.trim(blueprint_id) != "",
+         {:ok, additional_params} <- SampleBlueprint.default_additional_params(blueprint_id) do
+      {:ok,
+       %{
+         name: String.trim(name),
+         pad_sound_mbeats: pad_sound_mbeats,
+         pad_total_duration_mbeats: pad_total_mbeats,
+         machine: %{blueprint_id: blueprint_id, additional_params: additional_params}
+       }}
+    else
+      _ -> {:error, :invalid_preset}
+    end
   end
 
   defp parse_int_or_default(value, _default) when is_integer(value), do: value
@@ -3892,6 +4217,26 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   end
 
   defp parse_int_or_default(_value, default), do: default
+
+  defp selected_group_preset_pad_total_mbeats(socket) do
+    group_preset_default_pad_total_mbeats(socket.assigns.group)
+  end
+
+  defp selected_group_preset_pad_sound_mbeats(socket) do
+    group_preset_default_pad_sound_mbeats(socket.assigns.group)
+  end
+
+  defp group_preset_default_pad_sound_mbeats(%{preset_default_pad_sound_mbeats: value})
+       when is_integer(value) and value > 0,
+       do: value
+
+  defp group_preset_default_pad_sound_mbeats(_group), do: 4000
+
+  defp group_preset_default_pad_total_mbeats(%{preset_default_pad_total_duration_mbeats: value})
+       when is_integer(value) and value > 0,
+       do: value
+
+  defp group_preset_default_pad_total_mbeats(_group), do: 4000
 
   defp selection_present?(socket) do
     is_tuple(socket.assigns.selected_pad) or is_integer(socket.assigns.selected_row) or

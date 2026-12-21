@@ -719,14 +719,50 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
     view
+    |> element("#open-matrix-settings-modal")
+    |> render_click()
+
+    refute has_element?(
+             view,
+             "#matrix-settings-form input[name='matrix_settings[pad_total_duration_mbeats]']"
+           )
+
+    view
+    |> form("#matrix-settings-form", %{
+      "matrix_settings" => %{
+        "name" => "Set C",
+        "bpm" => "120",
+        "frame_mbeats" => "50",
+        "preset_default_pad_sound_mbeats" => "2600",
+        "preset_default_pad_total_duration_mbeats" => "5200",
+        "time_signature_numerator" => "4",
+        "time_signature_denominator" => "4"
+      }
+    })
+    |> render_submit()
+
+    assert render(view) =~ "Group matrix settings updated"
+
+    view
     |> element("#group-tab-presets")
     |> render_click()
+
+    assert has_element?(
+             view,
+             "#group-new-preset-form input[name='preset[pad_sound_mbeats]'][value='2600']"
+           )
+
+    assert has_element?(
+             view,
+             "#group-new-preset-form input[name='preset[pad_total_duration_mbeats]'][value='5200']"
+           )
 
     view
     |> form("#group-new-preset-form", %{
       "preset" => %{
         "name" => "Alt",
         "pad_sound_mbeats" => "3000",
+        "pad_total_duration_mbeats" => "5000",
         "blueprint_id" => "progression__alternating_wander__dv1"
       }
     })
@@ -738,6 +774,34 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert {:ok, refreshed_group} = ChordMatrixFolders.fetch_group(group.id)
     added_preset = Enum.find(refreshed_group.presets, &(&1.name == "Alt"))
     assert is_map(added_preset)
+    assert added_preset.pad_total_duration_mbeats == 5000
+
+    view
+    |> element("#group-preset-edit-#{added_preset.id}")
+    |> render_click()
+
+    assert has_element?(view, "#group-preset-edit-modal")
+
+    view
+    |> form("#group-edit-preset-form", %{
+      "preset_edit" => %{
+        "name" => "Alt Updated",
+        "pad_sound_mbeats" => "2500",
+        "pad_total_duration_mbeats" => "4500",
+        "blueprint_id" => "progression__alternating_wander__dv1"
+      }
+    })
+    |> render_submit()
+
+    refute has_element?(view, "#group-preset-edit-modal")
+    assert render(view) =~ "Preset updated"
+    assert render(view) =~ "Alt Updated"
+
+    assert {:ok, edited_group} = ChordMatrixFolders.fetch_group(group.id)
+    edited_preset = Enum.find(edited_group.presets, &(&1.id == added_preset.id))
+    assert edited_preset.name == "Alt Updated"
+    assert edited_preset.pad_sound_mbeats == 2500
+    assert edited_preset.pad_total_duration_mbeats == 4500
 
     view
     |> element("#group-tab-samples")

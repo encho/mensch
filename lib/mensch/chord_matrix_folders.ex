@@ -20,6 +20,8 @@ defmodule Mensch.ChordMatrixFolders do
           manual_acceptances: %{optional(String.t()) => %{optional(String.t()) => map()}},
           presets: [map()],
           active_preset_id: String.t(),
+          preset_default_pad_sound_mbeats: pos_integer(),
+          preset_default_pad_total_duration_mbeats: pos_integer(),
           validity: %{
             status: :unknown | :valid | :accepted | :invalid,
             checked_at: String.t() | nil,
@@ -103,6 +105,8 @@ defmodule Mensch.ChordMatrixFolders do
         manual_acceptances: %{},
         presets: [default_preset()],
         active_preset_id: "preset_default",
+        preset_default_pad_sound_mbeats: 4000,
+        preset_default_pad_total_duration_mbeats: 4000,
         validity: default_validity(),
         inserted_at: now,
         updated_at: now
@@ -258,6 +262,30 @@ defmodule Mensch.ChordMatrixFolders do
   end
 
   def update_group_name(_group_id, _name), do: {:error, :invalid_params}
+
+  @spec update_group_preset_defaults(String.t(), pos_integer(), pos_integer()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def update_group_preset_defaults(group_id, sound_mbeats, total_mbeats)
+      when is_binary(group_id) and is_integer(sound_mbeats) and is_integer(total_mbeats) do
+    with {:ok, group} <- fetch_folder(group_id),
+         true <- sound_mbeats > 0,
+         true <- total_mbeats > 0,
+         true <- total_mbeats >= sound_mbeats do
+      updated =
+        group
+        |> Map.put(:preset_default_pad_sound_mbeats, sound_mbeats)
+        |> Map.put(:preset_default_pad_total_duration_mbeats, total_mbeats)
+        |> Map.put(:updated_at, now_iso8601())
+
+      persist_folder(updated)
+    else
+      false -> {:error, :invalid_preset_defaults}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def update_group_preset_defaults(_group_id, _sound_mbeats, _total_mbeats),
+    do: {:error, :invalid_params}
 
   @spec recalculate_group_validity(String.t()) :: {:ok, folder_record()} | {:error, term()}
   def recalculate_group_validity(group_id) when is_binary(group_id) do
@@ -998,6 +1026,7 @@ defmodule Mensch.ChordMatrixFolders do
          {:ok, leader_matrix_id} <- fetch_optional_leader(record),
          {:ok, manual_acceptances} <- fetch_optional_manual_acceptances(record),
          {:ok, presets, active_preset_id} <- fetch_optional_presets(record, matrix_ids),
+         {:ok, preset_defaults} <- fetch_optional_preset_defaults(record),
          {:ok, validity} <- fetch_optional_validity(record),
          {:ok, inserted_at} <- fetch_required_field(record, :inserted_at),
          true <- is_binary(inserted_at),
@@ -1013,6 +1042,8 @@ defmodule Mensch.ChordMatrixFolders do
          manual_acceptances: prune_manual_acceptances(manual_acceptances, matrix_ids),
          presets: presets,
          active_preset_id: active_preset_id,
+         preset_default_pad_sound_mbeats: preset_defaults.sound,
+         preset_default_pad_total_duration_mbeats: preset_defaults.total,
          validity: validity,
          inserted_at: inserted_at,
          updated_at: updated_at
@@ -1130,6 +1161,17 @@ defmodule Mensch.ChordMatrixFolders do
     end
   end
 
+  defp fetch_optional_preset_defaults(record) when is_map(record) do
+    sound = Map.get(record, :preset_default_pad_sound_mbeats, 4000)
+    total = Map.get(record, :preset_default_pad_total_duration_mbeats, 4000)
+
+    if is_integer(sound) and sound > 0 and is_integer(total) and total > 0 and total >= sound do
+      {:ok, %{sound: sound, total: total}}
+    else
+      {:error, :invalid_folder_format}
+    end
+  end
+
   defp migrated_presets([leader_id | _rest]) when is_binary(leader_id) do
     case ChordMatrices.fetch_chord_matrix(leader_id) do
       {:ok, leader_record} ->
@@ -1140,7 +1182,8 @@ defmodule Mensch.ChordMatrixFolders do
               id: preset.id,
               name: preset.name,
               machine: preset.machine,
-              pad_sound_mbeats: preset.pad_sound_mbeats
+              pad_sound_mbeats: preset.pad_sound_mbeats,
+              pad_total_duration_mbeats: leader_record.chord_matrix.pad_total_duration_mbeats
             }
           end)
 
@@ -1187,7 +1230,8 @@ defmodule Mensch.ChordMatrixFolders do
       id: "preset_default",
       name: "Default",
       machine: %{blueprint_id: blueprint_id, additional_params: additional_params},
-      pad_sound_mbeats: 4000
+      pad_sound_mbeats: 4000,
+      pad_total_duration_mbeats: 4000
     }
   end
 
@@ -1214,16 +1258,22 @@ defmodule Mensch.ChordMatrixFolders do
     machine = attrs[:machine] || attrs["machine"]
     pad_sound_mbeats = attrs[:pad_sound_mbeats] || attrs["pad_sound_mbeats"]
 
+    pad_total_duration_mbeats =
+      attrs[:pad_total_duration_mbeats] || attrs["pad_total_duration_mbeats"] || pad_sound_mbeats
+
     with {:ok, normalized_id} <- parse_required_string(to_string(id || "")),
          {:ok, normalized_name} <- parse_required_string(to_string(name || "")),
          true <- is_map(machine),
-         true <- is_integer(pad_sound_mbeats) and pad_sound_mbeats > 0 do
+         true <- is_integer(pad_sound_mbeats) and pad_sound_mbeats > 0,
+         true <- is_integer(pad_total_duration_mbeats) and pad_total_duration_mbeats > 0,
+         true <- pad_total_duration_mbeats >= pad_sound_mbeats do
       {:ok,
        %{
          id: normalized_id,
          name: normalized_name,
          machine: machine,
-         pad_sound_mbeats: pad_sound_mbeats
+         pad_sound_mbeats: pad_sound_mbeats,
+         pad_total_duration_mbeats: pad_total_duration_mbeats
        }}
     else
       false -> {:error, :invalid_preset}

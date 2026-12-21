@@ -51,8 +51,8 @@ defmodule Mensch.ChordMatrixSampleExporter do
       })
 
     pad_sound_mbeats = preset.pad_sound_mbeats
-    slice_mbeats = chord_matrix.pad_total_duration_mbeats
-    slice_silence_mbeats = slice_mbeats - pad_sound_mbeats
+    slice_mbeats = preset_slice_mbeats(preset, chord_matrix)
+    slice_silence_mbeats = max(slice_mbeats - pad_sound_mbeats, 0)
     total_slices = chord_matrix.number_rows * chord_matrix.number_columns
     total_length_mbeats = total_slices * slice_mbeats
 
@@ -200,12 +200,19 @@ defmodule Mensch.ChordMatrixSampleExporter do
          name when is_binary(name) and name != "" <- preset[:name] || preset["name"],
          pad_sound_mbeats when is_integer(pad_sound_mbeats) and pad_sound_mbeats > 0 <-
            preset[:pad_sound_mbeats] || preset["pad_sound_mbeats"],
+         pad_total_duration_mbeats
+         when is_integer(pad_total_duration_mbeats) and
+                pad_total_duration_mbeats >=
+                  pad_sound_mbeats <-
+           preset[:pad_total_duration_mbeats] || preset["pad_total_duration_mbeats"] ||
+             pad_sound_mbeats,
          machine when is_map(machine) <- preset[:machine] || preset["machine"] do
       {:ok,
        %{
          id: String.trim(id),
          name: String.trim(name),
          pad_sound_mbeats: pad_sound_mbeats,
+         pad_total_duration_mbeats: pad_total_duration_mbeats,
          machine: machine
        }}
     else
@@ -225,6 +232,13 @@ defmodule Mensch.ChordMatrixSampleExporter do
   end
 
   defp export_group_id(_opts), do: nil
+
+  defp preset_slice_mbeats(preset, chord_matrix) do
+    case preset[:pad_total_duration_mbeats] || preset["pad_total_duration_mbeats"] do
+      value when is_integer(value) and value > 0 -> value
+      _ -> chord_matrix.pad_total_duration_mbeats
+    end
+  end
 
   defp generated_id(name, record_id) do
     base =
