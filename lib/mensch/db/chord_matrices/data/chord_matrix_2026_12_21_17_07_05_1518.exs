@@ -1,6 +1,6 @@
 %{
   id: "chord_matrix_2026_12_21_17_07_05_1518",
-  name: "Matrix 2026-12-21 17:07:05",
+  name: "Fourth",
   version: 9,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 4,
@@ -535,5 +535,5 @@
     }
   },
   inserted_at: "2026-12-21T17:07:05Z",
-  updated_at: "2026-12-21T17:07:05Z"
+  updated_at: "2026-12-21T17:23:36Z"
 }

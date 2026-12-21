@@ -773,9 +773,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert {:ok, group_after_settings} = ChordMatrixFolders.fetch_group(group.id)
     assert group_after_settings.description == "Group presets for set C"
 
-    view
-    |> element("#group-tab-presets")
-    |> render_click()
+    assert has_element?(view, "h3", "Group Presets")
+    refute has_element?(view, "h3", "Sample Presets")
 
     view
     |> element("#group-open-add-preset-modal")
@@ -840,8 +839,10 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert edited_preset.pad_total_duration_mbeats == 4500
 
     view
-    |> element("#group-tab-samples")
+    |> element("#open-sample-presets-modal")
     |> render_click()
+
+    assert has_element?(view, "#sample-presets-modal")
 
     view
     |> element("#sample-grid-create-#{matrix_record.id}-#{added_preset.id}")
