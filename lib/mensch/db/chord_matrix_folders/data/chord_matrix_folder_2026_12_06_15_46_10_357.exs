@@ -17,14 +17,14 @@
       machine: %{
         blueprint_id: "progression__alternating_wander__dv1",
         additional_params: %{
-          "direction_mode" => "alternate",
-          "number_of_inversions" => 8,
-          "pressure_attack_mbeats" => 50.0
+          "direction_mode" => "down",
+          "number_of_inversions" => "6",
+          "pressure_attack_mbeats" => "50.0"
         }
       },
       name: "Default",
-      pad_sound_mbeats: 10000,
-      pad_total_duration_mbeats: 10000
+      pad_sound_mbeats: 3000,
+      pad_total_duration_mbeats: 4000
     },
     %{
       id: "test_1_102",
@@ -72,7 +72,7 @@
   leader_matrix_id: "chord_matrix_2026_11_29_15_21_48_6",
   active_preset_id: "preset_default",
   inserted_at: "2026-12-06T15:46:10Z",
-  updated_at: "2026-12-21T15:03:30Z",
+  updated_at: "2026-12-21T15:12:56Z",
   manual_acceptances: %{
     "chord_matrix_2026_12_06_20_02_44_4" => %{
       "0:0" => %{

@@ -21,6 +21,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   @impl true
   def mount(_params, _session, socket) do
+    new_preset_machine_settings =
+      normalize_machine_settings(SampleBlueprint.default_blueprint_id(), %{})
+
     {:ok,
      socket
      |> assign(:midi_status, Mensch.Midi.Connection.status())
@@ -82,10 +85,14 @@ defmodule MenschWeb.ChordMatrixGroupLive do
        :new_preset_form,
        new_preset_form("", 4000, 4000, SampleBlueprint.default_blueprint_id())
      )
+     |> assign(:new_preset_machine_settings, new_preset_machine_settings)
+     |> assign(:new_preset_machine_schema, machine_settings_schema(new_preset_machine_settings))
      |> assign(
        :edit_preset_form,
        edit_preset_form("", 4000, 4000, SampleBlueprint.default_blueprint_id())
      )
+     |> assign(:edit_preset_machine_settings, new_preset_machine_settings)
+     |> assign(:edit_preset_machine_schema, machine_settings_schema(new_preset_machine_settings))
      |> assign(:show_edit_preset_modal, false)
      |> assign(:editing_preset_id, nil)
      |> assign(:group_validity_badge, nil)}
@@ -103,6 +110,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         selected_matrix = selected_matrix(assigns.matrices, assigns.selected_matrix_id)
         preset_pad_sound_mbeats = group_preset_default_pad_sound_mbeats(assigns.group)
         preset_pad_total_mbeats = group_preset_default_pad_total_mbeats(assigns.group)
+        preset_blueprint_id = SampleBlueprint.default_blueprint_id()
+        preset_machine_settings = normalize_machine_settings(preset_blueprint_id, %{})
 
         {:noreply,
          socket
@@ -114,18 +123,22 @@ defmodule MenschWeb.ChordMatrixGroupLive do
              "",
              preset_pad_sound_mbeats,
              preset_pad_total_mbeats,
-             SampleBlueprint.default_blueprint_id()
+             preset_blueprint_id
            )
          )
+         |> assign(:new_preset_machine_settings, preset_machine_settings)
+         |> assign(:new_preset_machine_schema, machine_settings_schema(preset_machine_settings))
          |> assign(
            :edit_preset_form,
            edit_preset_form(
              "",
              preset_pad_sound_mbeats,
              preset_pad_total_mbeats,
-             SampleBlueprint.default_blueprint_id()
+             preset_blueprint_id
            )
-         )}
+         )
+         |> assign(:edit_preset_machine_settings, preset_machine_settings)
+         |> assign(:edit_preset_machine_schema, machine_settings_schema(preset_machine_settings))}
 
       {:error, :not_found} ->
         {:noreply,
@@ -1576,6 +1589,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
     with {:ok, attrs} <- preset_attrs_from_params(params),
          {:ok, _group} <- ChordMatrixFolders.add_group_preset(socket.assigns.group.id, attrs) do
+      reset_machine_settings =
+        normalize_machine_settings(SampleBlueprint.default_blueprint_id(), %{})
+
       {:noreply,
        socket
        |> refresh_group_page_data(socket.assigns.selected_matrix_id)
@@ -1588,9 +1604,17 @@ defmodule MenschWeb.ChordMatrixGroupLive do
            SampleBlueprint.default_blueprint_id()
          )
        )
+       |> assign(:new_preset_machine_settings, reset_machine_settings)
+       |> assign(:new_preset_machine_schema, machine_settings_schema(reset_machine_settings))
        |> put_flash(:info, "Preset added")}
     else
       {:error, reason} ->
+        machine_settings =
+          normalize_machine_settings(
+            params["blueprint_id"] || SampleBlueprint.default_blueprint_id(),
+            Map.get(params, "additional", %{})
+          )
+
         {:noreply,
          socket
          |> assign(
@@ -1599,11 +1623,42 @@ defmodule MenschWeb.ChordMatrixGroupLive do
              params["name"] || "",
              parse_int_or_default(params["pad_sound_mbeats"], default_sound_mbeats),
              parse_int_or_default(params["pad_total_duration_mbeats"], default_total_mbeats),
-             params["blueprint_id"] || SampleBlueprint.default_blueprint_id()
+             machine_settings["blueprint_id"]
            )
          )
+         |> assign(:new_preset_machine_settings, machine_settings)
+         |> assign(:new_preset_machine_schema, machine_settings_schema(machine_settings))
          |> put_flash(:error, "Failed to add preset: #{inspect(reason)}")}
     end
+  end
+
+  @impl true
+  def handle_event("set_new_group_preset_machine_settings", %{"preset" => params}, socket) do
+    machine_settings =
+      normalize_machine_settings(
+        params["blueprint_id"] || socket.assigns.new_preset_machine_settings["blueprint_id"],
+        Map.get(params, "additional", %{})
+      )
+
+    {:noreply,
+     socket
+     |> assign(
+       :new_preset_form,
+       new_preset_form(
+         params["name"] || "",
+         parse_int_or_default(
+           params["pad_sound_mbeats"],
+           selected_group_preset_pad_sound_mbeats(socket)
+         ),
+         parse_int_or_default(
+           params["pad_total_duration_mbeats"],
+           selected_group_preset_pad_total_mbeats(socket)
+         ),
+         machine_settings["blueprint_id"]
+       )
+     )
+     |> assign(:new_preset_machine_settings, machine_settings)
+     |> assign(:new_preset_machine_schema, machine_settings_schema(machine_settings))}
   end
 
   @impl true
@@ -1634,6 +1689,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         {:noreply, put_flash(socket, :error, "Preset not found")}
 
       preset ->
+        machine_settings =
+          normalize_machine_settings(
+            preset.machine.blueprint_id,
+            Map.get(preset.machine, :additional_params, %{})
+          )
+
         {:noreply,
          socket
          |> assign(:show_edit_preset_modal, true)
@@ -1644,14 +1705,19 @@ defmodule MenschWeb.ChordMatrixGroupLive do
              preset.name,
              preset.pad_sound_mbeats,
              preset.pad_total_duration_mbeats || selected_group_preset_pad_total_mbeats(socket),
-             preset.machine.blueprint_id
+             machine_settings["blueprint_id"]
            )
-         )}
+         )
+         |> assign(:edit_preset_machine_settings, machine_settings)
+         |> assign(:edit_preset_machine_schema, machine_settings_schema(machine_settings))}
     end
   end
 
   @impl true
   def handle_event("close_edit_group_preset_modal", _params, socket) do
+    reset_machine_settings =
+      normalize_machine_settings(SampleBlueprint.default_blueprint_id(), %{})
+
     {:noreply,
      socket
      |> assign(:show_edit_preset_modal, false)
@@ -1664,15 +1730,50 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          selected_group_preset_pad_total_mbeats(socket),
          SampleBlueprint.default_blueprint_id()
        )
-     )}
+     )
+     |> assign(:edit_preset_machine_settings, reset_machine_settings)
+     |> assign(:edit_preset_machine_schema, machine_settings_schema(reset_machine_settings))}
+  end
+
+  @impl true
+  def handle_event("set_edit_group_preset_machine_settings", %{"preset_edit" => params}, socket) do
+    blueprint_id = socket.assigns.edit_preset_machine_settings["blueprint_id"]
+
+    machine_settings =
+      normalize_machine_settings(blueprint_id, Map.get(params, "additional", %{}))
+
+    {:noreply,
+     socket
+     |> assign(
+       :edit_preset_form,
+       edit_preset_form(
+         params["name"] || "",
+         parse_int_or_default(
+           params["pad_sound_mbeats"],
+           selected_group_preset_pad_sound_mbeats(socket)
+         ),
+         parse_int_or_default(
+           params["pad_total_duration_mbeats"],
+           selected_group_preset_pad_total_mbeats(socket)
+         ),
+         blueprint_id
+       )
+     )
+     |> assign(:edit_preset_machine_settings, machine_settings)
+     |> assign(:edit_preset_machine_schema, machine_settings_schema(machine_settings))}
   end
 
   @impl true
   def handle_event("save_edit_group_preset_modal", %{"preset_edit" => params}, socket) do
+    locked_blueprint_id = socket.assigns.edit_preset_machine_settings["blueprint_id"]
+
     with preset_id when is_binary(preset_id) <- socket.assigns.editing_preset_id,
-         {:ok, attrs} <- preset_update_attrs_from_params(params),
+         {:ok, attrs} <- preset_update_attrs_from_params(params, locked_blueprint_id),
          {:ok, _group} <-
            ChordMatrixFolders.update_group_preset(socket.assigns.group.id, preset_id, attrs) do
+      reset_machine_settings =
+        normalize_machine_settings(SampleBlueprint.default_blueprint_id(), %{})
+
       {:noreply,
        socket
        |> refresh_group_page_data(socket.assigns.selected_matrix_id)
@@ -1687,12 +1788,17 @@ defmodule MenschWeb.ChordMatrixGroupLive do
            SampleBlueprint.default_blueprint_id()
          )
        )
+       |> assign(:edit_preset_machine_settings, reset_machine_settings)
+       |> assign(:edit_preset_machine_schema, machine_settings_schema(reset_machine_settings))
        |> put_flash(:info, "Preset updated")}
     else
       nil ->
         {:noreply, put_flash(socket, :error, "No preset selected for editing")}
 
       {:error, :preset_locked_by_sample} ->
+        machine_settings =
+          normalize_machine_settings(locked_blueprint_id, Map.get(params, "additional", %{}))
+
         {:noreply,
          socket
          |> assign(
@@ -1707,12 +1813,17 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                params["pad_total_duration_mbeats"],
                selected_group_preset_pad_total_mbeats(socket)
              ),
-             params["blueprint_id"] || SampleBlueprint.default_blueprint_id()
+             machine_settings["blueprint_id"]
            )
          )
+         |> assign(:edit_preset_machine_settings, machine_settings)
+         |> assign(:edit_preset_machine_schema, machine_settings_schema(machine_settings))
          |> put_flash(:error, "Preset is locked because at least one sample exists")}
 
       {:error, reason} ->
+        machine_settings =
+          normalize_machine_settings(locked_blueprint_id, Map.get(params, "additional", %{}))
+
         {:noreply,
          socket
          |> assign(
@@ -1727,9 +1838,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                params["pad_total_duration_mbeats"],
                selected_group_preset_pad_total_mbeats(socket)
              ),
-             params["blueprint_id"] || SampleBlueprint.default_blueprint_id()
+             machine_settings["blueprint_id"]
            )
          )
+         |> assign(:edit_preset_machine_settings, machine_settings)
+         |> assign(:edit_preset_machine_schema, machine_settings_schema(machine_settings))
          |> put_flash(:error, "Failed to update preset: #{inspect(reason)}")}
     end
   end
@@ -1988,6 +2101,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                 <.form
                   for={@new_preset_form}
                   id="group-new-preset-form"
+                  phx-change="set_new_group_preset_machine_settings"
                   phx-submit="add_group_preset"
                   class="grid gap-2 md:grid-cols-5"
                 >
@@ -2019,6 +2133,56 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   >
                     Add Preset
                   </button>
+
+                  <div class="md:col-span-5 space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3">
+                    <h5 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                      Machine Configuration
+                    </h5>
+
+                    <div
+                      :if={@new_preset_machine_schema == []}
+                      class="font-mono text-xs text-zinc-400"
+                    >
+                      No parameters required for this machine.
+                    </div>
+
+                    <div :if={@new_preset_machine_schema != []} class="grid gap-2 md:grid-cols-3">
+                      <div :for={field <- @new_preset_machine_schema} class="space-y-1">
+                        <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                          {field.label}
+                        </label>
+
+                        <select
+                          :if={field.type == :enum}
+                          name={"preset[additional][#{field.name}]"}
+                          value={machine_additional_value(@new_preset_machine_settings, field)}
+                          class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                        >
+                          <option
+                            :for={option <- Map.get(field, :options, [])}
+                            value={option.value}
+                            selected={
+                              machine_additional_value(@new_preset_machine_settings, field) ==
+                                to_string(option.value)
+                            }
+                          >
+                            {option.label}
+                          </option>
+                        </select>
+
+                        <input
+                          :if={field.type in [:int, :float]}
+                          name={"preset[additional][#{field.name}]"}
+                          type="number"
+                          min={Map.get(field, :min)}
+                          max={Map.get(field, :max)}
+                          step={machine_field_input_step(field)}
+                          value={machine_additional_value(@new_preset_machine_settings, field)}
+                          class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </.form>
               </div>
 
@@ -2989,6 +3153,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   <.form
                     for={@edit_preset_form}
                     id="group-edit-preset-form"
+                    phx-change="set_edit_group_preset_machine_settings"
                     phx-submit="save_edit_group_preset_modal"
                     class="mt-3 grid gap-2 md:grid-cols-4"
                   >
@@ -3009,10 +3174,67 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     />
                     <.input
                       field={@edit_preset_form[:blueprint_id]}
-                      type="select"
-                      label="Machine Blueprint"
-                      options={blueprint_options()}
+                      type="hidden"
                     />
+
+                    <label class="md:col-span-4 space-y-1">
+                      <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                        Machine Blueprint
+                      </span>
+                      <span class="block rounded-sm border border-zinc-700/70 bg-zinc-900/60 px-2 py-1 font-mono text-xs text-zinc-100">
+                        {machine_blueprint_label(@edit_preset_machine_settings["blueprint_id"])}
+                      </span>
+                    </label>
+
+                    <div class="md:col-span-4 space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3">
+                      <h5 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                        Machine Configuration
+                      </h5>
+
+                      <div
+                        :if={@edit_preset_machine_schema == []}
+                        class="font-mono text-xs text-zinc-400"
+                      >
+                        No parameters required for this machine.
+                      </div>
+
+                      <div :if={@edit_preset_machine_schema != []} class="grid gap-2 md:grid-cols-3">
+                        <div :for={field <- @edit_preset_machine_schema} class="space-y-1">
+                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                            {field.label}
+                          </label>
+
+                          <select
+                            :if={field.type == :enum}
+                            name={"preset_edit[additional][#{field.name}]"}
+                            value={machine_additional_value(@edit_preset_machine_settings, field)}
+                            class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                          >
+                            <option
+                              :for={option <- Map.get(field, :options, [])}
+                              value={option.value}
+                              selected={
+                                machine_additional_value(@edit_preset_machine_settings, field) ==
+                                  to_string(option.value)
+                              }
+                            >
+                              {option.label}
+                            </option>
+                          </select>
+
+                          <input
+                            :if={field.type in [:int, :float]}
+                            name={"preset_edit[additional][#{field.name}]"}
+                            type="number"
+                            min={Map.get(field, :min)}
+                            max={Map.get(field, :max)}
+                            step={machine_field_input_step(field)}
+                            value={machine_additional_value(@edit_preset_machine_settings, field)}
+                            class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                          />
+                        </div>
+                      </div>
+                    </div>
 
                     <div class="md:col-span-4 flex items-center justify-end gap-2">
                       <button
@@ -4116,6 +4338,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     name = params["name"]
     blueprint_id = params["blueprint_id"]
     pad_total_duration_mbeats = params["pad_total_duration_mbeats"]
+    additional = Map.get(params, "additional", %{})
 
     with true <- is_binary(name),
          true <- String.trim(name) != "",
@@ -4123,9 +4346,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          true <- pad_sound_mbeats > 0,
          {pad_total_mbeats, ""} <- Integer.parse(to_string(pad_total_duration_mbeats || "")),
          true <- pad_total_mbeats >= pad_sound_mbeats,
-         true <- is_binary(blueprint_id),
-         true <- String.trim(blueprint_id) != "",
-         {:ok, additional_params} <- SampleBlueprint.default_additional_params(blueprint_id) do
+         {:ok, machine} <- machine_from_params(blueprint_id, additional) do
       preset_id = generated_preset_id(name)
 
       {:ok,
@@ -4134,7 +4355,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          name: String.trim(name),
          pad_sound_mbeats: pad_sound_mbeats,
          pad_total_duration_mbeats: pad_total_mbeats,
-         machine: %{blueprint_id: blueprint_id, additional_params: additional_params}
+         machine: machine
        }}
     else
       _ -> {:error, :invalid_preset}
@@ -4181,10 +4402,10 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     )
   end
 
-  defp preset_update_attrs_from_params(params) do
+  defp preset_update_attrs_from_params(params, locked_blueprint_id) do
     name = params["name"]
-    blueprint_id = params["blueprint_id"]
     pad_total_duration_mbeats = params["pad_total_duration_mbeats"]
+    additional = Map.get(params, "additional", %{})
 
     with true <- is_binary(name),
          true <- String.trim(name) != "",
@@ -4192,20 +4413,120 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          true <- pad_sound_mbeats > 0,
          {pad_total_mbeats, ""} <- Integer.parse(to_string(pad_total_duration_mbeats || "")),
          true <- pad_total_mbeats >= pad_sound_mbeats,
-         true <- is_binary(blueprint_id),
-         true <- String.trim(blueprint_id) != "",
-         {:ok, additional_params} <- SampleBlueprint.default_additional_params(blueprint_id) do
+         {:ok, machine} <- machine_from_params(locked_blueprint_id, additional) do
       {:ok,
        %{
          name: String.trim(name),
          pad_sound_mbeats: pad_sound_mbeats,
          pad_total_duration_mbeats: pad_total_mbeats,
-         machine: %{blueprint_id: blueprint_id, additional_params: additional_params}
+         machine: machine
        }}
     else
       _ -> {:error, :invalid_preset}
     end
   end
+
+  defp machine_blueprint_options do
+    SampleBlueprint.available_blueprints()
+  end
+
+  defp machine_blueprint_label(blueprint_id) when is_binary(blueprint_id) do
+    case Enum.find(machine_blueprint_options(), &(&1.id == blueprint_id)) do
+      nil -> blueprint_id
+      blueprint -> blueprint.label
+    end
+  end
+
+  defp machine_blueprint_label(_blueprint_id), do: "Unknown"
+
+  defp default_machine_settings(blueprint_id \\ SampleBlueprint.default_blueprint_id()) do
+    additional =
+      case SampleBlueprint.default_additional_params(blueprint_id) do
+        {:ok, values} -> normalize_map_string_keys(values)
+        {:error, _reason} -> %{}
+      end
+
+    %{"blueprint_id" => blueprint_id, "additional" => additional}
+  end
+
+  defp normalize_machine_settings(blueprint_id, additional) when is_binary(blueprint_id) do
+    normalized_additional = normalize_map_string_keys(additional)
+
+    with {:ok, schema} <- SampleBlueprint.additional_param_schema(blueprint_id),
+         {:ok, defaults} <- SampleBlueprint.default_additional_params(blueprint_id) do
+      allowed_keys = Enum.map(schema, & &1.name)
+
+      merged_additional =
+        defaults
+        |> normalize_map_string_keys()
+        |> Map.merge(normalized_additional)
+        |> Map.take(allowed_keys)
+
+      %{"blueprint_id" => blueprint_id, "additional" => merged_additional}
+    else
+      _ ->
+        default_machine_settings()
+    end
+  end
+
+  defp normalize_machine_settings(_blueprint_id, _additional), do: default_machine_settings()
+
+  defp machine_settings_schema(settings) when is_map(settings) do
+    blueprint_id = Map.get(settings, "blueprint_id", SampleBlueprint.default_blueprint_id())
+
+    case SampleBlueprint.additional_param_schema(blueprint_id) do
+      {:ok, schema} -> schema
+      {:error, _reason} -> []
+    end
+  end
+
+  defp machine_additional_value(machine_settings, field)
+       when is_map(machine_settings) and is_map(field) do
+    machine_settings
+    |> Map.get("additional", %{})
+    |> Map.get(field.name, field.default)
+    |> to_string()
+  end
+
+  defp machine_additional_value(_machine_settings, field),
+    do: to_string(Map.get(field, :default, ""))
+
+  defp machine_field_input_step(field) when is_map(field) do
+    case field.type do
+      :float -> Map.get(field, :step, 0.1)
+      _ -> 1
+    end
+  end
+
+  defp machine_from_params(blueprint_id, additional)
+       when is_binary(blueprint_id) and is_map(additional) do
+    trimmed_blueprint_id = String.trim(blueprint_id)
+
+    with true <- trimmed_blueprint_id != "",
+         {:ok, _schema} <- SampleBlueprint.additional_param_schema(trimmed_blueprint_id),
+         {:ok, _defaults} <- SampleBlueprint.default_additional_params(trimmed_blueprint_id) do
+      settings = normalize_machine_settings(trimmed_blueprint_id, additional)
+
+      {:ok,
+       %{
+         blueprint_id: settings["blueprint_id"],
+         additional_params: settings["additional"]
+       }}
+    else
+      _ -> {:error, :invalid_preset}
+    end
+  end
+
+  defp machine_from_params(_blueprint_id, _additional), do: {:error, :invalid_preset}
+
+  defp normalize_map_string_keys(map) when is_map(map) do
+    Enum.reduce(map, %{}, fn {key, value}, acc ->
+      normalized_key = if is_atom(key), do: Atom.to_string(key), else: to_string(key)
+      Map.put(acc, normalized_key, value)
+    end)
+  end
+
+  defp normalize_map_string_keys(_map), do: %{}
 
   defp parse_int_or_default(value, _default) when is_integer(value), do: value
 
