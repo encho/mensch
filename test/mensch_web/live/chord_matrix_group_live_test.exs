@@ -179,7 +179,9 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     refute render(view) =~ "Chord Progressions"
   end
 
-  test "shows nonconforming pad labels and invalid panel only for active matrix", %{conn: conn} do
+  test "shows nonconforming pad labels and invalid details modal only for active matrix", %{
+    conn: conn
+  } do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set D")
 
     assert {:ok, %{matrix: leader_record}} =
@@ -206,7 +208,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> render_click()
 
     assert has_element?(view, "#group-pad-nonconforming-hint-0-0", "Cmaj7")
-    assert has_element?(view, "#group-nonconforming-pads-alert")
+    assert has_element?(view, "#open-matrix-invalidity-modal", "Invalid")
+    refute has_element?(view, "#group-nonconforming-pads-alert")
   end
 
   test "keeps active matrix in query params and restores it on reload", %{conn: conn} do
@@ -239,10 +242,10 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
       live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
     assert has_element?(reloaded_view, "#group-pad-nonconforming-hint-0-0", "Cmaj7")
-    assert has_element?(reloaded_view, "#group-nonconforming-pads-alert")
+    assert has_element?(reloaded_view, "#open-matrix-invalidity-modal", "Invalid")
   end
 
-  test "lists missing rows in active invalid panel", %{conn: conn} do
+  test "lists missing rows in active invalidity modal", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set Missing Row")
 
     assert {:ok, %{matrix: _leader_record}} =
@@ -259,7 +262,11 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> element("#group-matrix-tab-#{follower_record.id}")
     |> render_click()
 
-    assert has_element?(view, "#group-nonconforming-pads-alert")
+    view
+    |> element("#open-matrix-invalidity-modal")
+    |> render_click()
+
+    assert has_element?(view, "#matrix-invalidity-modal")
     assert render(view) =~ "Row 2 is missing"
   end
 
@@ -294,18 +301,29 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> render_click()
 
     refute has_element?(view, "#group-row-header-ghost-1")
+    assert has_element?(view, "#open-matrix-invalidity-modal")
+
+    view
+    |> element("#open-matrix-invalidity-modal")
+    |> render_click()
+
     assert render(view) =~ "Column 2 is missing"
+
+    view
+    |> element("#matrix-invalidity-modal-close")
+    |> render_click()
 
     view
     |> element("#group-add-missing-column-1")
     |> render_click()
 
     refute has_element?(view, "#group-column-header-ghost-1")
+    refute has_element?(view, "#open-matrix-invalidity-modal")
     refute render(view) =~ "Row 2 is missing"
     refute render(view) =~ "Column 2 is missing"
   end
 
-  test "lists extra rows and columns in active invalid panel", %{conn: conn} do
+  test "lists extra rows and columns in active invalidity modal", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set Extra Dimensions")
 
     assert {:ok, %{matrix: _leader_record}} =
@@ -325,7 +343,11 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> element("#group-matrix-tab-#{follower_record.id}")
     |> render_click()
 
-    assert has_element?(view, "#group-nonconforming-pads-alert")
+    view
+    |> element("#open-matrix-invalidity-modal")
+    |> render_click()
+
+    assert has_element?(view, "#matrix-invalidity-modal")
     assert has_element?(view, "#group-row-extra-badge-2", "EXTRA")
     assert has_element?(view, "#group-column-extra-badge-2", "EXTRA")
     assert render(view) =~ "Row 3 is extra"
@@ -491,7 +513,15 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> element("#group-matrix-tab-#{follower_record.id}")
     |> render_click()
 
+    view
+    |> element("#open-matrix-invalidity-modal")
+    |> render_click()
+
     assert render(view) =~ "Row 2 is extra"
+
+    view
+    |> element("#matrix-invalidity-modal-close")
+    |> render_click()
 
     view
     |> element("#group-row-header-1")
@@ -505,7 +535,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> element("#context-accept-selected-scope-override")
     |> render_click()
 
-    refute render(view) =~ "Row 2 is extra"
+    refute has_element?(view, "#open-matrix-invalidity-modal")
     assert has_element?(view, "#context-remove-selected-scope-override")
   end
 
@@ -527,20 +557,34 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> render_click()
 
     assert has_element?(view, "#group-row-header-ghost-1")
+
+    view
+    |> element("#open-matrix-invalidity-modal")
+    |> render_click()
+
     assert render(view) =~ "Row 2 is missing"
+
+    view
+    |> element("#matrix-invalidity-modal-close")
+    |> render_click()
 
     view
     |> element("#group-accept-missing-row-1")
     |> render_click()
 
     assert has_element?(view, "#group-remove-missing-row-acceptance-1")
-    refute render(view) =~ "Row 2 is missing"
+    refute has_element?(view, "#open-matrix-invalidity-modal")
 
     view
     |> element("#group-remove-missing-row-acceptance-1")
     |> render_click()
 
     assert has_element?(view, "#group-accept-missing-row-1")
+
+    view
+    |> element("#open-matrix-invalidity-modal")
+    |> render_click()
+
     assert render(view) =~ "Row 2 is missing"
   end
 

@@ -48,6 +48,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:board_context_menu_x, 0)
      |> assign(:board_context_menu_y, 0)
      |> assign(:show_matrix_settings_modal, false)
+     |> assign(:show_matrix_invalidity_modal, false)
      |> assign(:show_sample_presets_modal, false)
      |> assign(:show_preset_pad_context_menu, false)
      |> assign(:preset_pad_context_menu_x, 0)
@@ -713,6 +714,20 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   @impl true
   def handle_event("close_matrix_settings_modal", _params, socket) do
     {:noreply, assign(socket, :show_matrix_settings_modal, false)}
+  end
+
+  @impl true
+  def handle_event("open_matrix_invalidity_modal", _params, socket) do
+    if socket.assigns.nonconforming_summary_lines != [] do
+      {:noreply, assign(socket, :show_matrix_invalidity_modal, true)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_event("close_matrix_invalidity_modal", _params, socket) do
+    {:noreply, assign(socket, :show_matrix_invalidity_modal, false)}
   end
 
   @impl true
@@ -2306,15 +2321,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   </table>
                 </div>
 
-                <div class="flex justify-end">
-                  <.white_action_button
-                    id="group-open-add-preset-modal"
-                    phx-click="open_add_group_preset_modal"
-                  >
-                    Add Preset
-                  </.white_action_button>
-                </div>
-
                 <div class="space-y-2">
                   <p class="font-mono text-[10px] uppercase tracking-[0.12em] text-zinc-400">
                     Preset Pads
@@ -2345,8 +2351,20 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                         {if @group.active_preset_id == preset.id, do: "Active", else: "Preset"}
                       </span>
 
-                      <span class="mt-5 block w-full truncate font-mono text-sm font-semibold">
+                      <span class="mt-5 block w-full whitespace-normal break-words text-center font-mono text-xs font-semibold leading-tight">
                         {preset.name}
+                      </span>
+                    </button>
+
+                    <button
+                      id="group-open-add-preset-modal"
+                      type="button"
+                      phx-click="open_add_group_preset_modal"
+                      class="h-24 w-24 rounded-sm border border-dashed border-emerald-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[10px] uppercase tracking-wide text-emerald-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-emerald-300 hover:text-emerald-50"
+                    >
+                      <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
+                        <span class="text-base leading-none">+</span>
+                        <span>New Preset</span>
                       </span>
                     </button>
                   </div>
@@ -2376,12 +2394,10 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                       )
                     ]}
                   >
-                    <span
-                      class={[
-                        "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
-                        matrix_validity_indicator_class(@group, matrix.id)
-                      ]}
-                    ></span>
+                    <span class={[
+                      "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
+                      matrix_validity_indicator_class(@group, matrix.id)
+                    ]}></span>
                     <span class="mt-5 block w-full truncate font-mono text-sm font-semibold normal-case tracking-normal">
                       {matrix.name}
                     </span>
@@ -2393,7 +2409,10 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     phx-click="create_group_matrix"
                     class="h-24 w-24 rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[11px] uppercase tracking-wide text-cyan-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-50"
                   >
-                    <span class="flex h-full w-full items-center justify-center">+ New</span>
+                    <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
+                      <span class="text-base leading-none">+</span>
+                      <span>New Matrix</span>
+                    </span>
                   </button>
                 </div>
               </div>
@@ -2442,42 +2461,48 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   >
                     Leader
                   </span>
-                  <span
-                    :if={
-                      show_matrix_validity_badge?(
-                        @group,
-                        selected_matrix(@matrices, @selected_matrix_id).id
-                      )
-                    }
-                    class={[
-                      "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
-                      matrix_validity_badge_class(
-                        @group,
-                        selected_matrix(@matrices, @selected_matrix_id).id
-                      )
-                    ]}
-                  >
-                    {matrix_validity_label(@group, selected_matrix(@matrices, @selected_matrix_id).id)}
-                  </span>
+                  <%= if show_matrix_validity_badge?(
+                       @group,
+                       selected_matrix(@matrices, @selected_matrix_id).id
+                     ) do %>
+                    <%= if matrix_invalidity_dialog_available?(
+                         @group,
+                         selected_matrix(@matrices, @selected_matrix_id).id,
+                         @nonconforming_summary_lines
+                       ) do %>
+                      <button
+                        id="open-matrix-invalidity-modal"
+                        type="button"
+                        phx-click="open_matrix_invalidity_modal"
+                        class={[
+                          "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide transition-colors duration-150 hover:brightness-110",
+                          matrix_validity_badge_class(
+                            @group,
+                            selected_matrix(@matrices, @selected_matrix_id).id
+                          )
+                        ]}
+                      >
+                        {matrix_validity_label(
+                          @group,
+                          selected_matrix(@matrices, @selected_matrix_id).id
+                        )}
+                      </button>
+                    <% else %>
+                      <span class={[
+                        "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
+                        matrix_validity_badge_class(
+                          @group,
+                          selected_matrix(@matrices, @selected_matrix_id).id
+                        )
+                      ]}>
+                        {matrix_validity_label(
+                          @group,
+                          selected_matrix(@matrices, @selected_matrix_id).id
+                        )}
+                      </span>
+                    <% end %>
+                  <% end %>
                 </div>
-              </div>
-
-              <div
-                :if={@nonconforming_summary_lines != []}
-                id="group-nonconforming-pads-alert"
-                class="rounded-sm border border-red-500/70 bg-red-950/35 p-3"
-              >
-                <p class="font-mono text-[11px] uppercase tracking-wide text-red-200">
-                  This matrix differs from the leader at:
-                </p>
-                <ul class="mt-2 space-y-1">
-                  <li
-                    :for={line <- @nonconforming_summary_lines}
-                    class="font-mono text-xs text-red-100"
-                  >
-                    {line}
-                  </li>
-                </ul>
               </div>
 
               <div
@@ -2494,9 +2519,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   <div
                     id="group-chord-matrix-board"
                     class="inline-grid gap-1"
-                    style={"grid-template-columns: 2rem repeat(#{board.display_columns}, minmax(0, 6rem));"}
+                    style={"grid-template-columns: repeat(#{board.display_columns + 1}, minmax(0, 6rem));"}
                   >
-                    <div class="h-8"></div>
+                    <div class="h-24 w-24 rounded-sm border border-zinc-800/60 bg-zinc-950/30"></div>
 
                     <%= for col <- board.column_indices do %>
                       <%= if col < board.actual_columns do %>
@@ -2543,7 +2568,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                         <div
                           id={"group-column-header-ghost-#{col}"}
                           class={[
-                            "flex h-8 items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
+                            "flex aspect-square w-full items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
                             if(
                               missing_scope_override_active?(
                                 @group,
@@ -2659,7 +2684,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                           <div
                             id={"group-row-header-ghost-#{row}"}
                             class={[
-                              "flex items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
+                              "flex h-full w-full items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
                               if(
                                 missing_scope_override_active?(
                                   @group,
@@ -3215,6 +3240,44 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                       </button>
                     </div>
                   </.form>
+                </div>
+              </div>
+            <% end %>
+
+            <%= if @show_matrix_invalidity_modal and @nonconforming_summary_lines != [] do %>
+              <div
+                id="matrix-invalidity-modal"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+              >
+                <div class="w-full max-w-2xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 class="font-mono text-sm text-zinc-100">Matrix Invalidity Details</h4>
+                      <p class="mt-1 font-mono text-xs text-zinc-400">
+                        This matrix differs from the leader at:
+                      </p>
+                    </div>
+
+                    <button
+                      id="matrix-invalidity-modal-close"
+                      type="button"
+                      phx-click="close_matrix_invalidity_modal"
+                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <div class="mt-3 rounded-sm border border-red-500/70 bg-red-950/35 p-3">
+                    <ul class="space-y-1">
+                      <li
+                        :for={line <- @nonconforming_summary_lines}
+                        class="font-mono text-xs text-red-100"
+                      >
+                        {line}
+                      </li>
+                    </ul>
+                  </div>
                 </div>
               </div>
             <% end %>
@@ -4361,6 +4424,13 @@ defmodule MenschWeb.ChordMatrixGroupLive do
            matrix_validity_label(group, matrix_id) == "Valid")
   end
 
+  defp matrix_invalidity_dialog_available?(group, matrix_id, summary_lines)
+       when is_map(group) and is_binary(matrix_id) and is_list(summary_lines) do
+    matrix_validity_label(group, matrix_id) == "Invalid" and summary_lines != []
+  end
+
+  defp matrix_invalidity_dialog_available?(_group, _matrix_id, _summary_lines), do: false
+
   defp can_accept_selected_pad_override?({row, col}, expectations)
        when is_integer(row) and is_integer(col) and is_map(expectations) do
     Map.has_key?(expectations, {row, col})
@@ -5501,7 +5571,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp column_header_classes(selected?, accepted?) do
     [
-      "relative h-8 rounded-sm border font-mono text-[10px] transition-colors duration-150",
+      "relative flex aspect-square w-full items-center justify-center rounded-sm border font-mono text-[10px] transition-colors duration-150",
       if(selected?,
         do: "border-sky-300/90 bg-sky-500/25 text-sky-100",
         else:

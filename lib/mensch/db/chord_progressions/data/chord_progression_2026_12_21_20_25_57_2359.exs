@@ -3,7 +3,8 @@
   version: 2,
   progression: %Mensch.Harmony.ChordProgression{
     name: "Cmajor 48",
-    description: "Variation of Progression 2026-11-29 14:51:17 (step 2), after step 1. Created from empty source at 2026-11-29 14:51:17, after step 2.",
+    description:
+      "Variation of Progression 2026-11-29 14:51:17 (step 2), after step 1. Created from empty source at 2026-11-29 14:51:17, after step 2.",
     chords: [
       %Mensch.Harmony.ChordSpec{
         harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{

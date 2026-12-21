@@ -4,12 +4,14 @@
   version: 1,
   description: "A C Major Diatonic performance set.",
   matrix_ids: ["chord_matrix_2026_11_29_15_21_48_6", "chord_matrix_2026_12_06_20_02_44_4",
-   "chord_matrix_2026_12_21_12_40_01_808", "chord_matrix_2026_12_21_17_07_05_1518"],
+   "chord_matrix_2026_12_21_12_40_01_808", "chord_matrix_2026_12_21_17_07_05_1518",
+   "chord_matrix_2026_12_21_20_44_22_2872", "chord_matrix_2026_12_21_20_52_41_2965",
+   "chord_matrix_2026_12_21_20_58_45_2988"],
   validity: %{
     status: :invalid,
     invalid_matrix_ids: ["chord_matrix_2026_12_06_20_02_44_4",
      "chord_matrix_2026_12_21_12_40_01_808", "chord_matrix_2026_12_21_17_07_05_1518"],
-    checked_at: "2026-12-21T20:26:35Z",
+    checked_at: "2026-12-21T20:58:45Z",
     accepted_matrix_ids: []
   },
   presets: [
@@ -54,7 +56,7 @@
         }
       },
       name: "aaaaaaa",
-      color: nil,
+      color: "violet",
       pad_sound_mbeats: 4000,
       pad_total_duration_mbeats: 4000
     },
@@ -87,12 +89,42 @@
       color: nil,
       pad_sound_mbeats: 2000,
       pad_total_duration_mbeats: 4000
+    },
+    %{
+      id: "preset_801e_2989",
+      machine: %{
+        blueprint_id: "progression__steady_strum__strum1",
+        additional_params: %{
+          "pressure_attack_mbeats" => "50.0",
+          "pressure_curve" => "square",
+          "velocity" => "100"
+        }
+      },
+      name: "Preset 801E",
+      color: nil,
+      pad_sound_mbeats: 2000,
+      pad_total_duration_mbeats: 4000
+    },
+    %{
+      id: "square_strum_2990",
+      machine: %{
+        blueprint_id: "progression__steady_strum__strum1",
+        additional_params: %{
+          "pressure_attack_mbeats" => "50.0",
+          "pressure_curve" => "square",
+          "velocity" => "100"
+        }
+      },
+      name: "Square Strum",
+      color: nil,
+      pad_sound_mbeats: 2000,
+      pad_total_duration_mbeats: 4000
     }
   ],
   leader_matrix_id: "chord_matrix_2026_11_29_15_21_48_6",
   active_preset_id: "preset_default",
   inserted_at: "2026-12-06T15:46:10Z",
-  updated_at: "2026-12-21T20:42:22Z",
+  updated_at: "2026-12-21T21:01:17Z",
   manual_acceptances: %{
     "chord_matrix_2026_12_06_20_02_44_4" => %{
       "0:0" => %{

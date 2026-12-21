@@ -4,7 +4,7 @@
   version: 9,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 5,
-    number_columns: 9,
+    number_columns: 10,
     bpm: 120,
     frame_mbeats: 50,
     pad_total_duration_mbeats: 4000,
@@ -48,28 +48,6 @@
     ],
     active_preset_id: "test_1_102",
     assignments: %{
-      {0, 0} => %Mensch.Harmony.ChordMatrix.Pad{
-        chord_spec: %Mensch.Harmony.ChordSpec{
-          harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
-            root: :c,
-            quality: :maj,
-            foreign_bass: nil
-          },
-          octave: 3,
-          inversion: 0,
-          voicing: %Mensch.Harmony.ChordSpec.Voicing{
-            type: :close,
-            center_note: 60,
-            range_min: nil,
-            range_max: nil,
-            voice_count: nil,
-            doubling: :auto,
-            inversion_resolution_mode: :per_step_centered
-          },
-          min_voice_count: 3,
-          foreign_bass: nil
-        }
-      },
       {0, 1} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
@@ -117,7 +95,7 @@
       {0, 3} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
-            root: :f,
+            root: :c,
             quality: :maj,
             foreign_bass: nil
           },
@@ -125,7 +103,7 @@
           inversion: 0,
           voicing: %Mensch.Harmony.ChordSpec.Voicing{
             type: :close,
-            center_note: 72,
+            center_note: 60,
             range_min: nil,
             range_max: nil,
             voice_count: nil,
@@ -139,7 +117,7 @@
       {0, 4} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
-            root: :g,
+            root: :f,
             quality: :maj,
             foreign_bass: nil
           },
@@ -161,6 +139,28 @@
       {0, 5} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
+            root: :g,
+            quality: :maj,
+            foreign_bass: nil
+          },
+          octave: 3,
+          inversion: 0,
+          voicing: %Mensch.Harmony.ChordSpec.Voicing{
+            type: :close,
+            center_note: 72,
+            range_min: nil,
+            range_max: nil,
+            voice_count: nil,
+            doubling: :auto,
+            inversion_resolution_mode: :per_step_centered
+          },
+          min_voice_count: 3,
+          foreign_bass: nil
+        }
+      },
+      {0, 6} => %Mensch.Harmony.ChordMatrix.Pad{
+        chord_spec: %Mensch.Harmony.ChordSpec{
+          harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
             root: :a,
             quality: :min,
             foreign_bass: nil
@@ -180,7 +180,7 @@
           foreign_bass: nil
         }
       },
-      {0, 6} => %Mensch.Harmony.ChordMatrix.Pad{
+      {0, 7} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
             root: :b,
@@ -202,29 +202,7 @@
           foreign_bass: nil
         }
       },
-      {1, 0} => %Mensch.Harmony.ChordMatrix.Pad{
-        chord_spec: %Mensch.Harmony.ChordSpec{
-          harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
-            root: :c,
-            quality: :maj,
-            foreign_bass: nil
-          },
-          octave: 3,
-          inversion: 0,
-          voicing: %Mensch.Harmony.ChordSpec.Voicing{
-            type: :close,
-            center_note: 60,
-            range_min: nil,
-            range_max: nil,
-            voice_count: nil,
-            doubling: :auto,
-            inversion_resolution_mode: :per_step_centered
-          },
-          min_voice_count: 3,
-          foreign_bass: nil
-        }
-      },
-      {1, 1} => %Mensch.Harmony.ChordMatrix.Pad{
+      {2, 1} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
             root: :d,
@@ -246,7 +224,7 @@
           foreign_bass: nil
         }
       },
-      {1, 2} => %Mensch.Harmony.ChordMatrix.Pad{
+      {2, 2} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
             root: :e,
@@ -268,7 +246,29 @@
           foreign_bass: nil
         }
       },
-      {1, 3} => %Mensch.Harmony.ChordMatrix.Pad{
+      {2, 3} => %Mensch.Harmony.ChordMatrix.Pad{
+        chord_spec: %Mensch.Harmony.ChordSpec{
+          harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
+            root: :c,
+            quality: :maj,
+            foreign_bass: nil
+          },
+          octave: 3,
+          inversion: 0,
+          voicing: %Mensch.Harmony.ChordSpec.Voicing{
+            type: :close,
+            center_note: 60,
+            range_min: nil,
+            range_max: nil,
+            voice_count: nil,
+            doubling: :auto,
+            inversion_resolution_mode: :per_step_centered
+          },
+          min_voice_count: 3,
+          foreign_bass: nil
+        }
+      },
+      {2, 4} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
             root: :f,
@@ -290,7 +290,7 @@
           foreign_bass: nil
         }
       },
-      {1, 4} => %Mensch.Harmony.ChordMatrix.Pad{
+      {2, 5} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
             root: :g,
@@ -312,7 +312,7 @@
           foreign_bass: nil
         }
       },
-      {1, 5} => %Mensch.Harmony.ChordMatrix.Pad{
+      {2, 6} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
             root: :a,
@@ -334,7 +334,7 @@
           foreign_bass: nil
         }
       },
-      {1, 6} => %Mensch.Harmony.ChordMatrix.Pad{
+      {2, 7} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
             root: :b,
@@ -359,5 +359,5 @@
     }
   },
   inserted_at: "2026-12-06T20:02:44Z",
-  updated_at: "2026-12-21T20:21:46Z"
+  updated_at: "2026-12-21T20:55:05Z"
 }
