@@ -36,6 +36,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:board_context_menu_x, 0)
      |> assign(:board_context_menu_y, 0)
      |> assign(:show_matrix_settings_modal, false)
+     |> assign(:show_delete_matrix_modal, false)
+     |> assign(:pending_delete_matrix_id, nil)
      |> assign(
        :matrix_settings_form,
        matrix_settings_form(%{
@@ -73,7 +75,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:nonconforming_pad_expectations, %{})
      |> assign(:nonconforming_expectations_by_matrix_id, %{})
      |> assign(:nonconforming_summary_lines, [])
-     |> assign(:group_detail_tab, :matrices)
+     |> assign(:group_detail_tab, :presets)
      |> assign(
        :new_preset_form,
        new_preset_form("", 4000, SampleBlueprint.default_blueprint_id())
@@ -123,12 +125,18 @@ defmodule MenschWeb.ChordMatrixGroupLive do
            @default_columns
          ) do
       {:ok, %{mode: mode, matrix: matrix}} ->
-        message = if mode == :leader, do: "Leader matrix created", else: "Leader cloned"
+        with {:ok, _renamed_matrix} <-
+               ChordMatrices.update_name(matrix.id, generated_matrix_name()) do
+          message = if mode == :leader, do: "Leader matrix created", else: "Leader cloned"
 
-        {:noreply,
-         socket
-         |> refresh_group_page_data(matrix.id)
-         |> put_flash(:info, message)}
+          {:noreply,
+           socket
+           |> refresh_group_page_data(matrix.id)
+           |> put_flash(:info, message)}
+        else
+          {:error, reason} ->
+            {:noreply, put_flash(socket, :error, "Failed to name matrix: #{inspect(reason)}")}
+        end
 
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, "Failed to create matrix: #{inspect(reason)}")}
@@ -176,34 +184,48 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   @impl true
   def handle_event("delete_group_matrix", %{"matrix_id" => matrix_id}, socket) do
-    next_selected_matrix_id =
-      if socket.assigns.selected_matrix_id == matrix_id do
-        socket.assigns.matrices
-        |> Enum.reject(&(&1.id == matrix_id))
-        |> List.first()
-        |> case do
-          nil -> nil
-          matrix -> matrix.id
-        end
-      else
-        socket.assigns.selected_matrix_id
-      end
-
-    with {:ok, _group} <-
-           ChordMatrixFolders.remove_matrix_from_group(socket.assigns.group.id, matrix_id) do
-      {:noreply,
-       socket
-       |> refresh_group_page_data(next_selected_matrix_id)
-       |> put_flash(:info, "Matrix deleted")}
-    else
-      {:error, reason} ->
-        {:noreply, put_flash(socket, :error, "Failed to delete matrix: #{inspect(reason)}")}
-    end
+    {:noreply, do_delete_group_matrix(socket, matrix_id)}
   end
 
   @impl true
   def handle_event("delete_group_matrix", _params, socket) do
     {:noreply, put_flash(socket, :error, "Invalid matrix selection")}
+  end
+
+  @impl true
+  def handle_event("open_delete_group_matrix_modal", %{"matrix_id" => matrix_id}, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_delete_matrix_modal, true)
+     |> assign(:pending_delete_matrix_id, matrix_id)}
+  end
+
+  @impl true
+  def handle_event("open_delete_group_matrix_modal", _params, socket) do
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_event("close_delete_group_matrix_modal", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_delete_matrix_modal, false)
+     |> assign(:pending_delete_matrix_id, nil)}
+  end
+
+  @impl true
+  def handle_event("confirm_delete_group_matrix", _params, socket) do
+    case socket.assigns.pending_delete_matrix_id do
+      matrix_id when is_binary(matrix_id) and matrix_id != "" ->
+        {:noreply, do_delete_group_matrix(socket, matrix_id)}
+
+      _ ->
+        {:noreply,
+         socket
+         |> assign(:show_delete_matrix_modal, false)
+         |> assign(:pending_delete_matrix_id, nil)
+         |> put_flash(:error, "No matrix selected for deletion")}
+    end
   end
 
   @impl true
@@ -1274,44 +1296,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
           </div>
 
           <div
-            :if={@nonconforming_summary_lines != []}
-            id="group-nonconforming-pads-alert"
-            class="rounded-sm border border-red-500/70 bg-red-950/35 p-3"
-          >
-            <p class="font-mono text-[11px] uppercase tracking-wide text-red-200">
-              This matrix differs from the leader at:
-            </p>
-            <ul class="mt-2 space-y-1">
-              <li
-                :for={line <- @nonconforming_summary_lines}
-                class="font-mono text-xs text-red-100"
-              >
-                {line}
-              </li>
-            </ul>
-          </div>
-
-          <div
             :if={@matrices != []}
             class="space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/40 p-3"
           >
             <div class="space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/40 p-3">
               <div class="flex flex-wrap items-center gap-1.5">
-                <button
-                  id="group-tab-matrices"
-                  type="button"
-                  phx-click="switch_group_detail_tab"
-                  phx-value-tab="matrices"
-                  class={[
-                    "rounded-sm border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide transition-colors duration-150",
-                    if(@group_detail_tab == :matrices,
-                      do: "border-zinc-400 bg-zinc-800 text-zinc-100",
-                      else: "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:border-zinc-500"
-                    )
-                  ]}
-                >
-                  Group Matrices
-                </button>
                 <button
                   id="group-tab-presets"
                   type="button"
@@ -1342,117 +1331,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                 >
                   Group Samples
                 </button>
-              </div>
-
-              <div :if={@group_detail_tab == :matrices} class="space-y-3">
-                <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                  Group Matrices
-                </h3>
-
-                <div class="overflow-x-auto">
-                  <table class="w-full min-w-[760px] text-left font-mono text-[11px] text-zinc-200">
-                    <thead>
-                      <tr class="border-b border-zinc-700/70 text-zinc-400">
-                        <th class="px-2 py-1.5 font-normal">State</th>
-                        <th class="px-2 py-1.5 font-normal">Name</th>
-                        <th class="px-2 py-1.5 font-normal">Size</th>
-                        <th class="px-2 py-1.5 font-normal">Badges</th>
-                        <th class="px-2 py-1.5 font-normal">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr
-                        :for={matrix <- @matrices}
-                        id={"group-matrix-row-#{matrix.id}"}
-                        class="border-b border-zinc-700/40 last:border-b-0"
-                      >
-                        <td class="px-2 py-1.5">
-                          <button
-                            id={"group-matrix-state-#{matrix.id}"}
-                            type="button"
-                            phx-click="select_matrix_quick"
-                            phx-value-matrix_id={matrix.id}
-                            disabled={@selected_matrix_id == matrix.id}
-                            class={[
-                              "inline-flex w-20 justify-center rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide transition-colors duration-150",
-                              if(@selected_matrix_id == matrix.id,
-                                do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200",
-                                else:
-                                  "border-zinc-700/80 bg-zinc-900/70 text-zinc-300 hover:border-zinc-500"
-                              ),
-                              @selected_matrix_id == matrix.id && "cursor-default"
-                            ]}
-                          >
-                            {if @selected_matrix_id == matrix.id, do: "Active", else: "Inactive"}
-                          </button>
-                        </td>
-                        <td class="px-2 py-1.5">
-                          <form
-                            id={"group-matrix-name-form-#{matrix.id}"}
-                            phx-change="rename_group_matrix"
-                          >
-                            <input
-                              id={"group-matrix-name-input-#{matrix.id}"}
-                              type="text"
-                              name="name"
-                              value={matrix.name}
-                              phx-debounce="500"
-                              class="w-full min-w-36 rounded-sm border border-zinc-700 bg-zinc-900/70 px-2 py-1 font-mono text-[11px] text-zinc-100 transition-colors duration-150 focus:border-zinc-500 focus:outline-none"
-                            />
-                            <input type="hidden" name="matrix_id" value={matrix.id} />
-                          </form>
-                        </td>
-                        <td class="px-2 py-1.5">
-                          {matrix.chord_matrix.number_rows} x {matrix.chord_matrix.number_columns}
-                        </td>
-                        <td class="px-2 py-1.5">
-                          <div class="flex flex-wrap gap-1.5">
-                            <span
-                              :if={@group.leader_matrix_id == matrix.id}
-                              class="rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-cyan-100"
-                            >
-                              Leader
-                            </span>
-                            <span
-                              :if={show_matrix_validity_badge?(@group, matrix.id)}
-                              class={[
-                                "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
-                                matrix_validity_badge_class(@group, matrix.id)
-                              ]}
-                            >
-                              {matrix_validity_label(@group, matrix.id)}
-                            </span>
-                          </div>
-                        </td>
-                        <td class="px-2 py-1.5">
-                          <div class="flex flex-wrap gap-1.5">
-                            <button
-                              id={"group-matrix-delete-#{matrix.id}"}
-                              type="button"
-                              phx-click="delete_group_matrix"
-                              phx-value-matrix_id={matrix.id}
-                              class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                <form
-                  id="create-group-matrix-form"
-                  class="flex justify-end"
-                >
-                  <.white_action_button
-                    id="clone-leader-matrix"
-                    phx-click="create_group_matrix"
-                  >
-                    Clone Leader Matrix
-                  </.white_action_button>
-                </form>
               </div>
 
               <div :if={@group_detail_tab == :presets} class="space-y-3">
@@ -1609,6 +1487,125 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   </table>
                 </div>
               </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="border-b border-zinc-700/80">
+                <div role="tablist" class="-mb-px flex flex-wrap items-end gap-1.5">
+                  <button
+                    :for={matrix <- @matrices}
+                    id={"group-matrix-tab-#{matrix.id}"}
+                    type="button"
+                    role="tab"
+                    aria-selected={to_string(@selected_matrix_id == matrix.id)}
+                    phx-click="select_matrix_quick"
+                    phx-value-matrix_id={matrix.id}
+                    class={[
+                      "inline-flex items-center gap-1.5 rounded-t-sm border-x border-t px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wide transition-colors duration-150",
+                      if(@selected_matrix_id == matrix.id,
+                        do: "border-zinc-300 bg-zinc-800 text-zinc-100",
+                        else:
+                          "border-zinc-700/80 bg-zinc-900/65 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+                      )
+                    ]}
+                  >
+                    <span class={[
+                      "inline-block h-1.5 w-1.5 rounded-full",
+                      matrix_validity_indicator_class(@group, matrix.id)
+                    ]}></span>
+                    <span class="max-w-[9rem] truncate normal-case tracking-normal">{matrix.name}</span>
+                  </button>
+
+                  <button
+                    id="group-matrix-tab-new"
+                    type="button"
+                    phx-click="create_group_matrix"
+                    class="inline-flex items-center gap-1.5 rounded-t-sm border-x border-t border-dashed border-zinc-600/90 bg-zinc-900/65 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wide text-zinc-300 transition-colors duration-150 hover:border-zinc-400 hover:text-zinc-100"
+                  >
+                    + New
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                  Active Matrix
+                </p>
+                <button
+                  id="open-delete-matrix-modal"
+                  type="button"
+                  phx-click="open_delete_group_matrix_modal"
+                  phx-value-matrix_id={selected_matrix(@matrices, @selected_matrix_id).id}
+                  class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                >
+                  Delete Matrix
+                </button>
+              </div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-2">
+                <form
+                  id={"group-matrix-name-form-#{selected_matrix(@matrices, @selected_matrix_id).id}"}
+                  phx-change="rename_group_matrix"
+                  class="min-w-52 flex-1"
+                >
+                  <input
+                    id={"group-matrix-name-input-#{selected_matrix(@matrices, @selected_matrix_id).id}"}
+                    type="text"
+                    name="name"
+                    value={selected_matrix(@matrices, @selected_matrix_id).name}
+                    phx-debounce="500"
+                    class="w-full rounded-sm border border-zinc-700 bg-zinc-900/70 px-2 py-1 font-mono text-[12px] text-zinc-100 transition-colors duration-150 focus:border-zinc-500 focus:outline-none"
+                  />
+                  <input
+                    type="hidden"
+                    name="matrix_id"
+                    value={selected_matrix(@matrices, @selected_matrix_id).id}
+                  />
+                </form>
+
+                <span
+                  :if={@group.leader_matrix_id == selected_matrix(@matrices, @selected_matrix_id).id}
+                  class="rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-cyan-100"
+                >
+                  Leader
+                </span>
+                <span
+                  :if={
+                    show_matrix_validity_badge?(
+                      @group,
+                      selected_matrix(@matrices, @selected_matrix_id).id
+                    )
+                  }
+                  class={[
+                    "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
+                    matrix_validity_badge_class(
+                      @group,
+                      selected_matrix(@matrices, @selected_matrix_id).id
+                    )
+                  ]}
+                >
+                  {matrix_validity_label(@group, selected_matrix(@matrices, @selected_matrix_id).id)}
+                </span>
+              </div>
+            </div>
+
+            <div
+              :if={@nonconforming_summary_lines != []}
+              id="group-nonconforming-pads-alert"
+              class="rounded-sm border border-red-500/70 bg-red-950/35 p-3"
+            >
+              <p class="font-mono text-[11px] uppercase tracking-wide text-red-200">
+                This matrix differs from the leader at:
+              </p>
+              <ul class="mt-2 space-y-1">
+                <li
+                  :for={line <- @nonconforming_summary_lines}
+                  class="font-mono text-xs text-red-100"
+                >
+                  {line}
+                </li>
+              </ul>
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-2.5">
@@ -2084,6 +2081,39 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               </div>
             <% end %>
 
+            <%= if @show_delete_matrix_modal do %>
+              <div
+                id="delete-matrix-modal"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+              >
+                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <h4 class="font-mono text-sm text-zinc-100">Delete Matrix</h4>
+                  <p class="mt-2 font-mono text-xs text-zinc-300">
+                    This will permanently delete the selected matrix from this group. Continue?
+                  </p>
+
+                  <div class="mt-3 flex items-center justify-end gap-2">
+                    <button
+                      id="delete-matrix-cancel"
+                      type="button"
+                      phx-click="close_delete_group_matrix_modal"
+                      class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      id="delete-matrix-confirm"
+                      type="button"
+                      phx-click="confirm_delete_group_matrix"
+                      class="rounded-sm border border-rose-600/90 bg-rose-900/30 px-2.5 py-1.5 font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-400"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              </div>
+            <% end %>
+
             <%= if @bulk_assign_confirm do %>
               <div
                 id="bulk-assign-modal"
@@ -2296,14 +2326,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               id="create-group-matrix-form"
               class="flex justify-end"
             >
-              <button
+              <.white_action_button
                 id="clone-leader-matrix"
-                type="button"
                 phx-click="create_group_matrix"
-                class="self-end rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
               >
                 Create Leader Matrix
-              </button>
+              </.white_action_button>
             </form>
           </div>
         </div>
@@ -2346,6 +2374,36 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
       {:error, _reason} ->
         socket
+    end
+  end
+
+  defp do_delete_group_matrix(socket, matrix_id) when is_binary(matrix_id) do
+    next_selected_matrix_id =
+      if socket.assigns.selected_matrix_id == matrix_id do
+        socket.assigns.matrices
+        |> Enum.reject(&(&1.id == matrix_id))
+        |> List.first()
+        |> case do
+          nil -> nil
+          matrix -> matrix.id
+        end
+      else
+        socket.assigns.selected_matrix_id
+      end
+
+    with {:ok, _group} <-
+           ChordMatrixFolders.remove_matrix_from_group(socket.assigns.group.id, matrix_id) do
+      socket
+      |> refresh_group_page_data(next_selected_matrix_id)
+      |> assign(:show_delete_matrix_modal, false)
+      |> assign(:pending_delete_matrix_id, nil)
+      |> put_flash(:info, "Matrix deleted")
+    else
+      {:error, reason} ->
+        socket
+        |> assign(:show_delete_matrix_modal, false)
+        |> assign(:pending_delete_matrix_id, nil)
+        |> put_flash(:error, "Failed to delete matrix: #{inspect(reason)}")
     end
   end
 
@@ -2465,6 +2523,15 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   end
 
   defp parse_required_string(_value), do: {:error, "name is required"}
+
+  defp generated_matrix_name do
+    timestamp =
+      DateTime.utc_now()
+      |> DateTime.truncate(:second)
+      |> Calendar.strftime("%Y-%m-%d %H:%M:%S")
+
+    "Matrix #{timestamp}"
+  end
 
   defp matrix_settings_form(group, matrix_record)
 
@@ -2647,6 +2714,20 @@ defmodule MenschWeb.ChordMatrixGroupLive do
           "border-rose-700/80 bg-rose-900/20 text-rose-200"
         else
           "border-emerald-600/80 bg-emerald-900/20 text-emerald-200"
+        end
+    end
+  end
+
+  defp matrix_validity_indicator_class(group, matrix_id) do
+    case group.validity.status do
+      :unknown ->
+        "bg-zinc-500"
+
+      _ ->
+        if matrix_id in group.validity.invalid_matrix_ids do
+          "bg-rose-400"
+        else
+          "bg-emerald-300"
         end
     end
   end
@@ -3198,7 +3279,23 @@ defmodule MenschWeb.ChordMatrixGroupLive do
           []
         end
 
-      missing_rows ++ missing_columns
+      extra_rows =
+        if selected.chord_matrix.number_rows > leader.chord_matrix.number_rows do
+          leader.chord_matrix.number_rows..(selected.chord_matrix.number_rows - 1)
+          |> Enum.map(fn row -> "Row #{row + 1} is extra" end)
+        else
+          []
+        end
+
+      extra_columns =
+        if selected.chord_matrix.number_columns > leader.chord_matrix.number_columns do
+          leader.chord_matrix.number_columns..(selected.chord_matrix.number_columns - 1)
+          |> Enum.map(fn col -> "Column #{col + 1} is extra" end)
+        else
+          []
+        end
+
+      missing_rows ++ missing_columns ++ extra_rows ++ extra_columns
     else
       _ -> []
     end

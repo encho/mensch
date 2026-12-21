@@ -3,7 +3,7 @@
   name: "Second",
   version: 9,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
-    number_rows: 4,
+    number_rows: 5,
     number_columns: 8,
     bpm: 60,
     frame_mbeats: 50,
@@ -509,9 +509,31 @@
           min_voice_count: 5,
           foreign_bass: nil
         }
+      },
+      {3, 0} => %Mensch.Harmony.ChordMatrix.Pad{
+        chord_spec: %Mensch.Harmony.ChordSpec{
+          harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
+            root: :d,
+            quality: :maj11,
+            foreign_bass: nil
+          },
+          octave: 2,
+          inversion: 0,
+          voicing: %Mensch.Harmony.ChordSpec.Voicing{
+            type: :close,
+            center_note: 48,
+            range_min: nil,
+            range_max: nil,
+            voice_count: nil,
+            doubling: :auto,
+            inversion_resolution_mode: :per_step_centered
+          },
+          min_voice_count: 6,
+          foreign_bass: nil
+        }
       }
     }
   },
   inserted_at: "2026-12-06T20:02:44Z",
-  updated_at: "2026-12-21T13:04:56Z"
+  updated_at: "2026-12-21T13:18:04Z"
 }

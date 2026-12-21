@@ -119,6 +119,39 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert renamed_record.name == "A"
   end
 
+  test "deletes active matrix through confirmation modal", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Delete")
+
+    assert {:ok, %{matrix: leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{follower_record.id}")
+    |> render_click()
+
+    view
+    |> element("#open-delete-matrix-modal")
+    |> render_click()
+
+    assert has_element?(view, "#delete-matrix-modal")
+
+    view
+    |> element("#delete-matrix-confirm")
+    |> render_click()
+
+    refute has_element?(view, "#delete-matrix-modal")
+    assert render(view) =~ "Matrix deleted"
+    refute has_element?(view, "#group-matrix-tab-#{follower_record.id}")
+
+    assert {:ok, persisted_group} = ChordMatrixFolders.fetch_group(group.id)
+    assert persisted_group.matrix_ids == [leader_record.id]
+  end
+
   test "does not render chord progressions section on group page", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set B")
 
@@ -140,7 +173,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
     view
-    |> element("#group-matrix-state-#{follower_record.id}")
+    |> element("#group-matrix-tab-#{follower_record.id}")
     |> render_click()
 
     refute render(view) =~ "Chord Progressions"
@@ -169,7 +202,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     refute has_element?(view, "#group-all-nonconforming-pads-panel")
 
     view
-    |> element("#group-matrix-state-#{follower_record.id}")
+    |> element("#group-matrix-tab-#{follower_record.id}")
     |> render_click()
 
     assert has_element?(view, "#group-pad-nonconforming-hint-0-0", "Cmaj7")
@@ -190,11 +223,36 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
     view
-    |> element("#group-matrix-state-#{follower_record.id}")
+    |> element("#group-matrix-tab-#{follower_record.id}")
     |> render_click()
 
     assert has_element?(view, "#group-nonconforming-pads-alert")
     assert render(view) =~ "Row 2 is missing"
+  end
+
+  test "lists extra rows and columns in active invalid panel", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Extra Dimensions")
+
+    assert {:ok, %{matrix: _leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _follower_after_row} = ChordMatrices.insert_row_after(follower_record.id, 1)
+
+    assert {:ok, _follower_after_column} =
+             ChordMatrices.insert_column_right(follower_record.id, 1)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{follower_record.id}")
+    |> render_click()
+
+    assert has_element?(view, "#group-nonconforming-pads-alert")
+    assert render(view) =~ "Row 3 is extra"
+    assert render(view) =~ "Column 3 is extra"
   end
 
   test "manages group presets and matrix x preset sample cells", %{conn: conn} do
