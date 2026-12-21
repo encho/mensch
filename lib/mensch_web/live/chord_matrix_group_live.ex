@@ -692,6 +692,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   @impl true
   def handle_event("save_matrix_settings_modal", %{"matrix_settings" => params}, socket) do
     name = Map.get(params, "name", "")
+    description = Map.get(params, "description", "")
     bpm_value = Map.get(params, "bpm", "")
     frame_mbeats_value = Map.get(params, "frame_mbeats", "")
     preset_default_sound_value = Map.get(params, "preset_default_pad_sound_mbeats", "")
@@ -700,6 +701,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     ts_den_value = Map.get(params, "time_signature_denominator", "")
 
     with {:ok, normalized_name} <- parse_required_string(name),
+         {:ok, normalized_description} <- parse_optional_string(description),
          {:ok, parsed_bpm} <- parse_modal_positive_integer(bpm_value, :bpm),
          {:ok, parsed_frame_mbeats} <-
            parse_modal_positive_integer(frame_mbeats_value, :frame_mbeats),
@@ -720,6 +722,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
            ),
          {:ok, _group} <-
            ChordMatrixFolders.update_group_name(socket.assigns.group.id, normalized_name),
+         {:ok, _group} <-
+           ChordMatrixFolders.update_group_description(
+             socket.assigns.group.id,
+             normalized_description
+           ),
          {:ok, _group} <-
            ChordMatrixFolders.update_group_preset_defaults(
              socket.assigns.group.id,
@@ -1913,7 +1920,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               {if @group, do: @group.name, else: "Chord Matrix Group"}
             </h1>
             <p class="font-mono text-xs text-zinc-400">
-              {if @group, do: "Group ID #{@group.id}", else: ""}
+              {if @group, do: group_description_text(@group), else: ""}
             </p>
           </div>
 
@@ -3037,7 +3044,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     <div>
                       <h4 class="font-mono text-sm text-zinc-100">Edit Matrix Settings</h4>
                       <p class="mt-1 font-mono text-xs text-zinc-400">
-                        Update group name, tempo, frame, time signature, and preset defaults.
+                        Update group name, description, tempo, frame, time signature, and preset defaults.
                       </p>
                     </div>
 
@@ -3062,6 +3069,13 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                       type="text"
                       label="Name"
                       required
+                    />
+
+                    <.input
+                      field={@matrix_settings_form[:description]}
+                      type="textarea"
+                      label="Description"
+                      rows="3"
                     />
 
                     <.input
@@ -3844,6 +3858,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp parse_required_string(_value), do: {:error, "name is required"}
 
+  defp parse_optional_string(value) when is_binary(value), do: {:ok, String.trim(value)}
+  defp parse_optional_string(_value), do: {:error, "description is invalid"}
+
   defp generated_matrix_name do
     timestamp =
       DateTime.utc_now()
@@ -3858,6 +3875,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   defp matrix_settings_form(%{} = group, %{chord_matrix: %ChordMatrix{} = chord_matrix}) do
     matrix_settings_form(%{
       "name" => to_string(group.name),
+      "description" => to_string(Map.get(group, :description, "")),
       "bpm" => to_string(chord_matrix.bpm),
       "frame_mbeats" => to_string(chord_matrix.frame_mbeats),
       "preset_default_pad_sound_mbeats" =>
@@ -3872,6 +3890,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   defp matrix_settings_form(%{} = group, nil) do
     matrix_settings_form(%{
       "name" => to_string(group.name),
+      "description" => to_string(Map.get(group, :description, "")),
       "bpm" => "120",
       "frame_mbeats" => "50",
       "preset_default_pad_sound_mbeats" =>
@@ -3887,6 +3906,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     to_form(
       %{
         "name" => to_string(Map.get(values, "name", "")),
+        "description" => to_string(Map.get(values, "description", "")),
         "bpm" => to_string(Map.get(values, "bpm", "")),
         "frame_mbeats" => to_string(Map.get(values, "frame_mbeats", "")),
         "preset_default_pad_sound_mbeats" =>
@@ -3900,6 +3920,15 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       as: :matrix_settings
     )
   end
+
+  defp group_description_text(%{description: description}) when is_binary(description) do
+    case String.trim(description) do
+      "" -> "No description"
+      trimmed -> trimmed
+    end
+  end
+
+  defp group_description_text(_group), do: "No description"
 
   defp validate_group_matrix_settings(
          group,

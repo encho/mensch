@@ -731,6 +731,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> form("#matrix-settings-form", %{
       "matrix_settings" => %{
         "name" => "Set C",
+        "description" => "Group presets for set C",
         "bpm" => "120",
         "frame_mbeats" => "50",
         "preset_default_pad_sound_mbeats" => "2600",
@@ -742,6 +743,10 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> render_submit()
 
     assert render(view) =~ "Group matrix settings updated"
+    assert render(view) =~ "Group presets for set C"
+
+    assert {:ok, group_after_settings} = ChordMatrixFolders.fetch_group(group.id)
+    assert group_after_settings.description == "Group presets for set C"
 
     view
     |> element("#group-tab-presets")

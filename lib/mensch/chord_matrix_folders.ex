@@ -15,6 +15,7 @@ defmodule Mensch.ChordMatrixFolders do
           version: pos_integer(),
           id: String.t(),
           name: String.t(),
+          description: String.t(),
           matrix_ids: [String.t()],
           leader_matrix_id: String.t() | nil,
           manual_acceptances: %{optional(String.t()) => %{optional(String.t()) => map()}},
@@ -100,6 +101,7 @@ defmodule Mensch.ChordMatrixFolders do
         version: @current_version,
         id: id,
         name: normalized_name,
+        description: "",
         matrix_ids: [],
         leader_matrix_id: nil,
         manual_acceptances: %{},
@@ -262,6 +264,20 @@ defmodule Mensch.ChordMatrixFolders do
   end
 
   def update_group_name(_group_id, _name), do: {:error, :invalid_params}
+
+  @spec update_group_description(String.t(), String.t()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def update_group_description(group_id, description) when is_binary(group_id) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, normalized_description} <- parse_optional_string(description) do
+      updated = %{group | description: normalized_description, updated_at: now_iso8601()}
+      persist_folder(updated)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def update_group_description(_group_id, _description), do: {:error, :invalid_params}
 
   @spec update_group_preset_defaults(String.t(), pos_integer(), pos_integer()) ::
           {:ok, folder_record()} | {:error, term()}
@@ -1020,6 +1036,7 @@ defmodule Mensch.ChordMatrixFolders do
          true <- is_binary(stored_id) and stored_id == id,
          {:ok, name} <- fetch_required_field(record, :name),
          true <- is_binary(name) and String.trim(name) != "",
+         {:ok, description} <- fetch_optional_description(record),
          {:ok, matrix_ids} <- fetch_required_field(record, :matrix_ids),
          true <- is_list(matrix_ids),
          true <- Enum.all?(matrix_ids, &is_binary/1),
@@ -1037,6 +1054,7 @@ defmodule Mensch.ChordMatrixFolders do
          version: version,
          id: stored_id,
          name: String.trim(name),
+         description: description,
          matrix_ids: matrix_ids,
          leader_matrix_id: normalize_leader_matrix_id(matrix_ids, leader_matrix_id),
          manual_acceptances: prune_manual_acceptances(manual_acceptances, matrix_ids),
@@ -1076,6 +1094,15 @@ defmodule Mensch.ChordMatrixFolders do
           binary when is_binary(binary) -> {:ok, binary}
           _ -> {:error, :invalid_folder_format}
         end
+    end
+  end
+
+  defp fetch_optional_description(record) when is_map(record) do
+    description = Map.get(record, :description, "")
+
+    case description do
+      value when is_binary(value) -> {:ok, String.trim(value)}
+      _ -> {:error, :invalid_folder_format}
     end
   end
 
@@ -1213,6 +1240,9 @@ defmodule Mensch.ChordMatrixFolders do
 
   defp parse_required_string(_value), do: {:error, :name_required}
 
+  defp parse_optional_string(value) when is_binary(value), do: {:ok, String.trim(value)}
+  defp parse_optional_string(_value), do: {:error, :invalid_description}
+
   defp default_validity do
     %{status: :unknown, checked_at: nil, invalid_matrix_ids: [], accepted_matrix_ids: []}
   end
@@ -1289,7 +1319,8 @@ defmodule Mensch.ChordMatrixFolders do
   end
 
   defp needs_preset_migration?(record) when is_map(record) do
-    not (Map.has_key?(record, :presets) and Map.has_key?(record, :active_preset_id))
+    not (Map.has_key?(record, :presets) and Map.has_key?(record, :active_preset_id) and
+           Map.has_key?(record, :description))
   end
 
   defp preset_locked_by_samples?(group, preset_id)
