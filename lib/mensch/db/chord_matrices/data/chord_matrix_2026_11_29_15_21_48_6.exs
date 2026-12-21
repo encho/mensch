@@ -1,6 +1,6 @@
 %{
   id: "chord_matrix_2026_11_29_15_21_48_6",
-  name: "Chord Matrix chord_matrix_2026_11_29_15_21_48_6",
+  name: "First",
   version: 9,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 4,
@@ -11,23 +11,23 @@
     pad_sound_mbeats: 2000,
     time_signature: {4, 4},
     machine: %{
+      blueprint_id: "progression__steady_strum__strum1",
       additional_params: %{
         "pressure_attack_mbeats" => 120.0,
         "pressure_curve" => "sine",
         "velocity" => 100
-      },
-      blueprint_id: "progression__steady_strum__strum1"
+      }
     },
     presets: [
       %{
         id: "preset_default",
         machine: %{
+          blueprint_id: "progression__alternating_wander__dv1",
           additional_params: %{
             "direction_mode" => "alternate",
             "number_of_inversions" => 4,
             "pressure_attack_mbeats" => 50.0
-          },
-          blueprint_id: "progression__alternating_wander__dv1"
+          }
         },
         name: "Default",
         pad_sound_mbeats: 3000
@@ -35,12 +35,12 @@
       %{
         id: "test_1_102",
         machine: %{
+          blueprint_id: "progression__steady_strum__strum1",
           additional_params: %{
             "pressure_attack_mbeats" => 120.0,
             "pressure_curve" => "sine",
             "velocity" => 100
-          },
-          blueprint_id: "progression__steady_strum__strum1"
+          }
         },
         name: "test 1",
         pad_sound_mbeats: 2000
@@ -512,6 +512,6 @@
       }
     }
   },
-  updated_at: "2026-12-06T20:01:33Z",
-  inserted_at: "2026-11-29T15:21:48Z"
+  inserted_at: "2026-11-29T15:21:48Z",
+  updated_at: "2026-12-21T13:04:53Z"
 }

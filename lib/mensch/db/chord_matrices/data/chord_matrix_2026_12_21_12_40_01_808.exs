@@ -1,6 +1,6 @@
 %{
   id: "chord_matrix_2026_12_21_12_40_01_808",
-  name: "Copy of Chord Matrix chord_matrix_2026_11_29_15_21_48_6",
+  name: "Third",
   version: 9,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 4,
@@ -513,5 +513,5 @@
     }
   },
   inserted_at: "2026-12-21T12:40:01Z",
-  updated_at: "2026-12-21T12:40:01Z"
+  updated_at: "2026-12-21T13:04:59Z"
 }

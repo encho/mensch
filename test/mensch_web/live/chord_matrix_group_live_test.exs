@@ -100,6 +100,25 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert persisted_group.leader_matrix_id == hd(persisted_group.matrix_ids)
   end
 
+  test "renames a matrix inline from group matrices table", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Rename")
+
+    assert {:ok, %{matrix: matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> form("#group-matrix-name-form-#{matrix_record.id}", %{
+      "matrix_id" => matrix_record.id,
+      "name" => "A"
+    })
+    |> render_change()
+
+    assert {:ok, renamed_record} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert renamed_record.name == "A"
+  end
+
   test "does not render chord progressions section on group page", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set B")
 

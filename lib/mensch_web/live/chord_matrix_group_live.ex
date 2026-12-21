@@ -207,6 +207,38 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   end
 
   @impl true
+  def handle_event("rename_group_matrix", %{"matrix_id" => matrix_id, "name" => name}, socket) do
+    current_name =
+      socket.assigns.matrices
+      |> Enum.find(&(&1.id == matrix_id))
+      |> case do
+        nil -> nil
+        matrix -> matrix.name
+      end
+
+    with true <- String.trim(matrix_id) != "",
+         {:ok, normalized_name} <- parse_required_string(name),
+         false <- normalized_name == current_name,
+         {:ok, _updated_matrix} <- ChordMatrices.update_name(matrix_id, normalized_name) do
+      {:noreply, refresh_group_page_data(socket, socket.assigns.selected_matrix_id)}
+    else
+      false ->
+        {:noreply, socket}
+
+      {:error, "name is required"} ->
+        {:noreply, put_flash(socket, :error, "Name is required")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to update matrix name: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("rename_group_matrix", _params, socket) do
+    {:noreply, put_flash(socket, :error, "Invalid matrix rename request")}
+  end
+
+  @impl true
   def handle_event("select_pad", %{"row" => row, "col" => col}, socket) do
     with {:ok, parsed_row} <- parse_non_negative_integer(row),
          {:ok, parsed_col} <- parse_non_negative_integer(col),
@@ -1354,7 +1386,22 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                             {if @selected_matrix_id == matrix.id, do: "Active", else: "Inactive"}
                           </button>
                         </td>
-                        <td class="px-2 py-1.5">{matrix.name}</td>
+                        <td class="px-2 py-1.5">
+                          <form
+                            id={"group-matrix-name-form-#{matrix.id}"}
+                            phx-change="rename_group_matrix"
+                          >
+                            <input
+                              id={"group-matrix-name-input-#{matrix.id}"}
+                              type="text"
+                              name="name"
+                              value={matrix.name}
+                              phx-debounce="500"
+                              class="w-full min-w-36 rounded-sm border border-zinc-700 bg-zinc-900/70 px-2 py-1 font-mono text-[11px] text-zinc-100 transition-colors duration-150 focus:border-zinc-500 focus:outline-none"
+                            />
+                            <input type="hidden" name="matrix_id" value={matrix.id} />
+                          </form>
+                        </td>
                         <td class="px-2 py-1.5">
                           {matrix.chord_matrix.number_rows} x {matrix.chord_matrix.number_columns}
                         </td>
