@@ -777,19 +777,25 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> element("#group-tab-presets")
     |> render_click()
 
+    view
+    |> element("#group-open-add-preset-modal")
+    |> render_click()
+
+    assert has_element?(view, "#group-preset-edit-modal")
+
     assert has_element?(
              view,
-             "#group-new-preset-form input[name='preset[pad_sound_mbeats]'][value='2600']"
+             "#group-edit-preset-form input[name='preset_edit[pad_sound_mbeats]'][value='2600']"
            )
 
     assert has_element?(
              view,
-             "#group-new-preset-form input[name='preset[pad_total_duration_mbeats]'][value='5200']"
+             "#group-edit-preset-form input[name='preset_edit[pad_total_duration_mbeats]'][value='5200']"
            )
 
     view
-    |> form("#group-new-preset-form", %{
-      "preset" => %{
+    |> form("#group-edit-preset-form", %{
+      "preset_edit" => %{
         "name" => "Alt",
         "pad_sound_mbeats" => "3000",
         "pad_total_duration_mbeats" => "5000",

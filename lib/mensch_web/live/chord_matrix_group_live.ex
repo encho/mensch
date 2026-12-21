@@ -1711,6 +1711,28 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   end
 
   @impl true
+  def handle_event("open_add_group_preset_modal", _params, socket) do
+    machine_settings = normalize_machine_settings(SampleBlueprint.default_blueprint_id(), %{})
+    suggested_name = generated_preset_name()
+
+    {:noreply,
+     socket
+     |> assign(:show_edit_preset_modal, true)
+     |> assign(:editing_preset_id, nil)
+     |> assign(
+       :edit_preset_form,
+       edit_preset_form(
+         suggested_name,
+         selected_group_preset_pad_sound_mbeats(socket),
+         selected_group_preset_pad_total_mbeats(socket),
+         SampleBlueprint.default_blueprint_id()
+       )
+     )
+     |> assign(:edit_preset_machine_settings, machine_settings)
+     |> assign(:edit_preset_machine_schema, machine_settings_schema(machine_settings))}
+  end
+
+  @impl true
   def handle_event("open_edit_group_preset_modal", %{"preset_id" => preset_id}, socket) do
     case Enum.find(socket.assigns.group.presets, &(&1.id == preset_id)) do
       nil ->
@@ -1765,7 +1787,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   @impl true
   def handle_event("set_edit_group_preset_machine_settings", %{"preset_edit" => params}, socket) do
-    blueprint_id = socket.assigns.edit_preset_machine_settings["blueprint_id"]
+    blueprint_id =
+      if is_binary(socket.assigns.editing_preset_id) do
+        socket.assigns.edit_preset_machine_settings["blueprint_id"]
+      else
+        params["blueprint_id"] || socket.assigns.edit_preset_machine_settings["blueprint_id"]
+      end
 
     machine_settings =
       normalize_machine_settings(blueprint_id, Map.get(params, "additional", %{}))
@@ -1793,85 +1820,134 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   @impl true
   def handle_event("save_edit_group_preset_modal", %{"preset_edit" => params}, socket) do
-    locked_blueprint_id = socket.assigns.edit_preset_machine_settings["blueprint_id"]
+    case socket.assigns.editing_preset_id do
+      preset_id when is_binary(preset_id) ->
+        locked_blueprint_id = socket.assigns.edit_preset_machine_settings["blueprint_id"]
 
-    with preset_id when is_binary(preset_id) <- socket.assigns.editing_preset_id,
-         {:ok, attrs} <- preset_update_attrs_from_params(params, locked_blueprint_id),
-         {:ok, _group} <-
-           ChordMatrixFolders.update_group_preset(socket.assigns.group.id, preset_id, attrs) do
-      reset_machine_settings =
-        normalize_machine_settings(SampleBlueprint.default_blueprint_id(), %{})
+        with {:ok, attrs} <- preset_update_attrs_from_params(params, locked_blueprint_id),
+             {:ok, _group} <-
+               ChordMatrixFolders.update_group_preset(socket.assigns.group.id, preset_id, attrs) do
+          reset_machine_settings =
+            normalize_machine_settings(SampleBlueprint.default_blueprint_id(), %{})
 
-      {:noreply,
-       socket
-       |> refresh_group_page_data(socket.assigns.selected_matrix_id)
-       |> assign(:show_edit_preset_modal, false)
-       |> assign(:editing_preset_id, nil)
-       |> assign(
-         :edit_preset_form,
-         edit_preset_form(
-           "",
-           selected_group_preset_pad_sound_mbeats(socket),
-           selected_group_preset_pad_total_mbeats(socket),
-           SampleBlueprint.default_blueprint_id()
-         )
-       )
-       |> assign(:edit_preset_machine_settings, reset_machine_settings)
-       |> assign(:edit_preset_machine_schema, machine_settings_schema(reset_machine_settings))
-       |> put_flash(:info, "Preset updated")}
-    else
-      nil ->
-        {:noreply, put_flash(socket, :error, "No preset selected for editing")}
-
-      {:error, :preset_locked_by_sample} ->
-        machine_settings =
-          normalize_machine_settings(locked_blueprint_id, Map.get(params, "additional", %{}))
-
-        {:noreply,
-         socket
-         |> assign(
-           :edit_preset_form,
-           edit_preset_form(
-             params["name"] || "",
-             parse_int_or_default(
-               params["pad_sound_mbeats"],
-               selected_group_preset_pad_sound_mbeats(socket)
-             ),
-             parse_int_or_default(
-               params["pad_total_duration_mbeats"],
-               selected_group_preset_pad_total_mbeats(socket)
-             ),
-             machine_settings["blueprint_id"]
+          {:noreply,
+           socket
+           |> refresh_group_page_data(socket.assigns.selected_matrix_id)
+           |> assign(:show_edit_preset_modal, false)
+           |> assign(:editing_preset_id, nil)
+           |> assign(
+             :edit_preset_form,
+             edit_preset_form(
+               "",
+               selected_group_preset_pad_sound_mbeats(socket),
+               selected_group_preset_pad_total_mbeats(socket),
+               SampleBlueprint.default_blueprint_id()
+             )
            )
-         )
-         |> assign(:edit_preset_machine_settings, machine_settings)
-         |> assign(:edit_preset_machine_schema, machine_settings_schema(machine_settings))
-         |> put_flash(:error, "Preset is locked because at least one sample exists")}
+           |> assign(:edit_preset_machine_settings, reset_machine_settings)
+           |> assign(:edit_preset_machine_schema, machine_settings_schema(reset_machine_settings))
+           |> put_flash(:info, "Preset updated")}
+        else
+          {:error, :preset_locked_by_sample} ->
+            machine_settings =
+              normalize_machine_settings(locked_blueprint_id, Map.get(params, "additional", %{}))
 
-      {:error, reason} ->
-        machine_settings =
-          normalize_machine_settings(locked_blueprint_id, Map.get(params, "additional", %{}))
+            {:noreply,
+             socket
+             |> assign(
+               :edit_preset_form,
+               edit_preset_form(
+                 params["name"] || "",
+                 parse_int_or_default(
+                   params["pad_sound_mbeats"],
+                   selected_group_preset_pad_sound_mbeats(socket)
+                 ),
+                 parse_int_or_default(
+                   params["pad_total_duration_mbeats"],
+                   selected_group_preset_pad_total_mbeats(socket)
+                 ),
+                 machine_settings["blueprint_id"]
+               )
+             )
+             |> assign(:edit_preset_machine_settings, machine_settings)
+             |> assign(:edit_preset_machine_schema, machine_settings_schema(machine_settings))
+             |> put_flash(:error, "Preset is locked because at least one sample exists")}
 
-        {:noreply,
-         socket
-         |> assign(
-           :edit_preset_form,
-           edit_preset_form(
-             params["name"] || "",
-             parse_int_or_default(
-               params["pad_sound_mbeats"],
-               selected_group_preset_pad_sound_mbeats(socket)
-             ),
-             parse_int_or_default(
-               params["pad_total_duration_mbeats"],
-               selected_group_preset_pad_total_mbeats(socket)
-             ),
-             machine_settings["blueprint_id"]
+          {:error, reason} ->
+            machine_settings =
+              normalize_machine_settings(locked_blueprint_id, Map.get(params, "additional", %{}))
+
+            {:noreply,
+             socket
+             |> assign(
+               :edit_preset_form,
+               edit_preset_form(
+                 params["name"] || "",
+                 parse_int_or_default(
+                   params["pad_sound_mbeats"],
+                   selected_group_preset_pad_sound_mbeats(socket)
+                 ),
+                 parse_int_or_default(
+                   params["pad_total_duration_mbeats"],
+                   selected_group_preset_pad_total_mbeats(socket)
+                 ),
+                 machine_settings["blueprint_id"]
+               )
+             )
+             |> assign(:edit_preset_machine_settings, machine_settings)
+             |> assign(:edit_preset_machine_schema, machine_settings_schema(machine_settings))
+             |> put_flash(:error, "Failed to update preset: #{inspect(reason)}")}
+        end
+
+      _ ->
+        default_total_mbeats = selected_group_preset_pad_total_mbeats(socket)
+        default_sound_mbeats = selected_group_preset_pad_sound_mbeats(socket)
+
+        with {:ok, attrs} <- preset_attrs_from_params(params),
+             {:ok, _group} <- ChordMatrixFolders.add_group_preset(socket.assigns.group.id, attrs) do
+          reset_machine_settings =
+            normalize_machine_settings(SampleBlueprint.default_blueprint_id(), %{})
+
+          {:noreply,
+           socket
+           |> refresh_group_page_data(socket.assigns.selected_matrix_id)
+           |> assign(:show_edit_preset_modal, false)
+           |> assign(:editing_preset_id, nil)
+           |> assign(
+             :edit_preset_form,
+             edit_preset_form(
+               "",
+               selected_group_preset_pad_sound_mbeats(socket),
+               selected_group_preset_pad_total_mbeats(socket),
+               SampleBlueprint.default_blueprint_id()
+             )
            )
-         )
-         |> assign(:edit_preset_machine_settings, machine_settings)
-         |> assign(:edit_preset_machine_schema, machine_settings_schema(machine_settings))
-         |> put_flash(:error, "Failed to update preset: #{inspect(reason)}")}
+           |> assign(:edit_preset_machine_settings, reset_machine_settings)
+           |> assign(:edit_preset_machine_schema, machine_settings_schema(reset_machine_settings))
+           |> put_flash(:info, "Preset added")}
+        else
+          {:error, reason} ->
+            machine_settings =
+              normalize_machine_settings(
+                params["blueprint_id"] || SampleBlueprint.default_blueprint_id(),
+                Map.get(params, "additional", %{})
+              )
+
+            {:noreply,
+             socket
+             |> assign(
+               :edit_preset_form,
+               edit_preset_form(
+                 params["name"] || "",
+                 parse_int_or_default(params["pad_sound_mbeats"], default_sound_mbeats),
+                 parse_int_or_default(params["pad_total_duration_mbeats"], default_total_mbeats),
+                 machine_settings["blueprint_id"]
+               )
+             )
+             |> assign(:edit_preset_machine_settings, machine_settings)
+             |> assign(:edit_preset_machine_schema, machine_settings_schema(machine_settings))
+             |> put_flash(:error, "Failed to add preset: #{inspect(reason)}")}
+        end
     end
   end
 
@@ -2156,92 +2232,14 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   </table>
                 </div>
 
-                <.form
-                  for={@new_preset_form}
-                  id="group-new-preset-form"
-                  phx-change="set_new_group_preset_machine_settings"
-                  phx-submit="add_group_preset"
-                  class="grid gap-2 md:grid-cols-5"
-                >
-                  <.input field={@new_preset_form[:name]} type="text" label="Preset Name" required />
-                  <.input
-                    field={@new_preset_form[:pad_sound_mbeats]}
-                    type="number"
-                    min="1"
-                    label="Pad Sound mbeats"
-                    required
-                  />
-                  <.input
-                    field={@new_preset_form[:pad_total_duration_mbeats]}
-                    type="number"
-                    min="1"
-                    label="Pad Total mbeats"
-                    required
-                  />
-                  <.input
-                    field={@new_preset_form[:blueprint_id]}
-                    type="select"
-                    label="Machine Blueprint"
-                    options={blueprint_options()}
-                  />
-                  <button
-                    id="group-new-preset-submit"
-                    type="submit"
-                    class="self-end rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                <div class="flex justify-end">
+                  <.white_action_button
+                    id="group-open-add-preset-modal"
+                    phx-click="open_add_group_preset_modal"
                   >
                     Add Preset
-                  </button>
-
-                  <div class="md:col-span-5 space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3">
-                    <h5 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                      Machine Configuration
-                    </h5>
-
-                    <div
-                      :if={@new_preset_machine_schema == []}
-                      class="font-mono text-xs text-zinc-400"
-                    >
-                      No parameters required for this machine.
-                    </div>
-
-                    <div :if={@new_preset_machine_schema != []} class="grid gap-2 md:grid-cols-3">
-                      <div :for={field <- @new_preset_machine_schema} class="space-y-1">
-                        <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                          {field.label}
-                        </label>
-
-                        <select
-                          :if={field.type == :enum}
-                          name={"preset[additional][#{field.name}]"}
-                          value={machine_additional_value(@new_preset_machine_settings, field)}
-                          class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
-                        >
-                          <option
-                            :for={option <- Map.get(field, :options, [])}
-                            value={option.value}
-                            selected={
-                              machine_additional_value(@new_preset_machine_settings, field) ==
-                                to_string(option.value)
-                            }
-                          >
-                            {option.label}
-                          </option>
-                        </select>
-
-                        <input
-                          :if={field.type in [:int, :float]}
-                          name={"preset[additional][#{field.name}]"}
-                          type="number"
-                          min={Map.get(field, :min)}
-                          max={Map.get(field, :max)}
-                          step={machine_field_input_step(field)}
-                          value={machine_additional_value(@new_preset_machine_settings, field)}
-                          class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </.form>
+                  </.white_action_button>
+                </div>
               </div>
 
               <div :if={@group_detail_tab == :samples} class="space-y-3">
@@ -3178,9 +3176,15 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                 <div class="w-full max-w-xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
                   <div class="flex items-start justify-between gap-3">
                     <div>
-                      <h4 class="font-mono text-sm text-zinc-100">Edit Group Preset</h4>
+                      <h4 class="font-mono text-sm text-zinc-100">
+                        {if is_binary(@editing_preset_id),
+                          do: "Edit Group Preset",
+                          else: "Add Group Preset"}
+                      </h4>
                       <p class="mt-1 font-mono text-xs text-zinc-400">
-                        Update preset name, sound duration, and machine blueprint.
+                        {if is_binary(@editing_preset_id),
+                          do: "Update preset name, sound duration, and machine blueprint.",
+                          else: "Create a preset by setting name, durations, and machine blueprint."}
                       </p>
                     </div>
 
@@ -3216,19 +3220,29 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                       label="Pad Total mbeats"
                       required
                     />
-                    <.input
-                      field={@edit_preset_form[:blueprint_id]}
-                      type="hidden"
-                    />
+                    <%= if is_binary(@editing_preset_id) do %>
+                      <.input
+                        field={@edit_preset_form[:blueprint_id]}
+                        type="hidden"
+                      />
 
-                    <label class="md:col-span-4 space-y-1">
-                      <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                        Machine Blueprint
-                      </span>
-                      <span class="block rounded-sm border border-zinc-700/70 bg-zinc-900/60 px-2 py-1 font-mono text-xs text-zinc-100">
-                        {machine_blueprint_label(@edit_preset_machine_settings["blueprint_id"])}
-                      </span>
-                    </label>
+                      <label class="md:col-span-4 space-y-1">
+                        <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                          Machine Blueprint
+                        </span>
+                        <span class="block rounded-sm border border-zinc-700/70 bg-zinc-900/60 px-2 py-1 font-mono text-xs text-zinc-100">
+                          {machine_blueprint_label(@edit_preset_machine_settings["blueprint_id"])}
+                        </span>
+                      </label>
+                    <% else %>
+                      <.input
+                        field={@edit_preset_form[:blueprint_id]}
+                        type="select"
+                        label="Machine Blueprint"
+                        options={blueprint_options()}
+                        class="md:col-span-4"
+                      />
+                    <% end %>
 
                     <div class="md:col-span-4 space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3">
                       <h5 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
@@ -3294,7 +3308,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                         type="submit"
                         class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
                       >
-                        Save Preset
+                        {if is_binary(@editing_preset_id), do: "Save Preset", else: "Add Preset"}
                       </button>
                     </div>
                   </.form>
@@ -3901,6 +3915,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       |> Calendar.strftime("%Y-%m-%d %H:%M:%S")
 
     "Matrix #{timestamp}"
+  end
+
+  defp generated_preset_name do
+    suffix = :crypto.strong_rand_bytes(2) |> Base.encode16(case: :upper)
+    "Preset #{suffix}"
   end
 
   defp matrix_settings_form(group, matrix_record)
