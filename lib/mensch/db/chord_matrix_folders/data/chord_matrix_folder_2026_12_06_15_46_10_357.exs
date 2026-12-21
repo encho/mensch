@@ -2,18 +2,23 @@
   id: "chord_matrix_folder_2026_12_06_15_46_10_357",
   name: "C Major Diatonic SImple",
   version: 1,
-  updated_at: "2026-12-06T20:01:33Z",
-  active_preset_id: "aaaaaaa_921",
+  matrix_ids: ["chord_matrix_2026_11_29_15_21_48_6", "chord_matrix_2026_12_06_16_06_15_408",
+   "chord_matrix_2026_12_06_20_02_44_4"],
+  validity: %{
+    status: :invalid,
+    invalid_matrix_ids: ["chord_matrix_2026_12_06_16_06_15_408"],
+    checked_at: "2026-12-06T20:03:11Z"
+  },
   presets: [
     %{
       id: "preset_default",
       machine: %{
+        blueprint_id: "progression__alternating_wander__dv1",
         additional_params: %{
           "direction_mode" => "alternate",
           "number_of_inversions" => 4,
           "pressure_attack_mbeats" => 50.0
-        },
-        blueprint_id: "progression__alternating_wander__dv1"
+        }
       },
       name: "Default",
       pad_sound_mbeats: 3000
@@ -21,12 +26,12 @@
     %{
       id: "test_1_102",
       machine: %{
+        blueprint_id: "progression__steady_strum__strum1",
         additional_params: %{
           "pressure_attack_mbeats" => 120.0,
           "pressure_curve" => "sine",
           "velocity" => 100
-        },
-        blueprint_id: "progression__steady_strum__strum1"
+        }
       },
       name: "test 1",
       pad_sound_mbeats: 2000
@@ -34,25 +39,19 @@
     %{
       id: "aaaaaaa_921",
       machine: %{
+        blueprint_id: "progression__alternating_wander__dv1",
         additional_params: %{
           "direction_mode" => "alternate",
           "number_of_inversions" => 8,
           "pressure_attack_mbeats" => 50.0
-        },
-        blueprint_id: "progression__alternating_wander__dv1"
+        }
       },
       name: "aaaaaaa",
       pad_sound_mbeats: 4000
     }
   ],
-  inserted_at: "2026-12-06T15:46:10Z",
   leader_matrix_id: "chord_matrix_2026_11_29_15_21_48_6",
-  matrix_ids: ["chord_matrix_2026_11_29_15_21_48_6", "chord_matrix_2026_12_06_16_06_15_408",
-   "chord_matrix_2026_12_06_16_06_25_411"],
-  validity: %{
-    status: :invalid,
-    checked_at: "2026-12-06T20:01:33Z",
-    invalid_matrix_ids: ["chord_matrix_2026_12_06_16_06_15_408",
-     "chord_matrix_2026_12_06_16_06_25_411"]
-  }
+  active_preset_id: "aaaaaaa_921",
+  inserted_at: "2026-12-06T15:46:10Z",
+  updated_at: "2026-12-21T12:39:10Z"
 }
