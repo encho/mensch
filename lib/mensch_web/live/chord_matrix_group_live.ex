@@ -18,6 +18,15 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   @default_columns 8
   @mpe_chart_colors ["#FF7A1A", "#2FD5C8", "#75B8FF", "#B188FF", "#9BF25A", "#FF5D8F"]
   @mpe_chart_height 84
+  @preset_pad_palette [
+    %{key: "none", label: "Default", hex: nil},
+    %{key: "sunset", label: "Sunset", hex: "#FF7A1A"},
+    %{key: "teal", label: "Teal", hex: "#2FD5C8"},
+    %{key: "sky", label: "Sky", hex: "#75B8FF"},
+    %{key: "violet", label: "Violet", hex: "#B188FF"},
+    %{key: "lime", label: "Lime", hex: "#9BF25A"},
+    %{key: "rose", label: "Rose", hex: "#FF5D8F"}
+  ]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -40,6 +49,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:board_context_menu_y, 0)
      |> assign(:show_matrix_settings_modal, false)
      |> assign(:show_sample_presets_modal, false)
+     |> assign(:show_preset_pad_context_menu, false)
+     |> assign(:preset_pad_context_menu_x, 0)
+     |> assign(:preset_pad_context_menu_y, 0)
+     |> assign(:preset_pad_context_preset_id, nil)
+     |> assign(:show_preset_pad_color_options, false)
      |> assign(:show_delete_matrix_modal, false)
      |> assign(:pending_delete_matrix_id, nil)
      |> assign(
@@ -709,6 +723,77 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   @impl true
   def handle_event("close_sample_presets_modal", _params, socket) do
     {:noreply, assign(socket, :show_sample_presets_modal, false)}
+  end
+
+  @impl true
+  def handle_event(
+        "open_group_preset_pad_context_menu",
+        %{"x" => x, "y" => y, "preset_id" => preset_id},
+        socket
+      ) do
+    with {:ok, pos_x} <- parse_non_negative_integer(x),
+         {:ok, pos_y} <- parse_non_negative_integer(y),
+         true <- Enum.any?(socket.assigns.group.presets, &(&1.id == preset_id)) do
+      {:noreply,
+       socket
+       |> assign(:show_preset_pad_context_menu, true)
+       |> assign(:preset_pad_context_menu_x, pos_x)
+       |> assign(:preset_pad_context_menu_y, pos_y)
+       |> assign(:preset_pad_context_preset_id, preset_id)
+       |> assign(:show_preset_pad_color_options, false)}
+    else
+      _ -> {:noreply, assign(socket, :show_preset_pad_context_menu, false)}
+    end
+  end
+
+  @impl true
+  def handle_event("close_group_preset_pad_context_menu", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_preset_pad_context_menu, false)
+     |> assign(:preset_pad_context_preset_id, nil)
+     |> assign(:show_preset_pad_color_options, false)}
+  end
+
+  @impl true
+  def handle_event("toggle_group_preset_pad_color_options", _params, socket) do
+    {:noreply,
+     assign(
+       socket,
+       :show_preset_pad_color_options,
+       not socket.assigns.show_preset_pad_color_options
+     )}
+  end
+
+  @impl true
+  def handle_event("set_group_preset_pad_color", %{"color" => color_key}, socket) do
+    with preset_id when is_binary(preset_id) <- socket.assigns.preset_pad_context_preset_id,
+         true <- Enum.any?(preset_pad_palette(), &(&1.key == color_key)),
+         normalized_color <- if(color_key == "none", do: nil, else: color_key),
+         {:ok, _group} <-
+           ChordMatrixFolders.update_group_preset_color(
+             socket.assigns.group.id,
+             preset_id,
+             normalized_color
+           ) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(socket.assigns.selected_matrix_id)
+       |> assign(:show_preset_pad_context_menu, false)
+       |> assign(:preset_pad_context_preset_id, nil)
+       |> assign(:show_preset_pad_color_options, false)
+       |> put_flash(:info, "Preset pad color updated")}
+    else
+      false ->
+        {:noreply, put_flash(socket, :error, "Invalid preset pad color")}
+
+      {:error, reason} ->
+        {:noreply,
+         put_flash(socket, :error, "Failed to update preset pad color: #{inspect(reason)}")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Select a preset pad first")}
+    end
   end
 
   @impl true
@@ -1834,8 +1919,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     case socket.assigns.editing_preset_id do
       preset_id when is_binary(preset_id) ->
         locked_blueprint_id = socket.assigns.edit_preset_machine_settings["blueprint_id"]
+        existing_preset = Enum.find(socket.assigns.group.presets, &(&1.id == preset_id))
+        preset_color = if(existing_preset, do: Map.get(existing_preset, :color), else: nil)
 
-        with {:ok, attrs} <- preset_update_attrs_from_params(params, locked_blueprint_id),
+        with {:ok, attrs} <-
+               preset_update_attrs_from_params(params, locked_blueprint_id, preset_color),
              {:ok, _group} <-
                ChordMatrixFolders.update_group_preset(socket.assigns.group.id, preset_id, attrs) do
           reset_machine_settings =
@@ -2226,6 +2314,43 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     Add Preset
                   </.white_action_button>
                 </div>
+
+                <div class="space-y-2">
+                  <p class="font-mono text-[10px] uppercase tracking-[0.12em] text-zinc-400">
+                    Preset Pads
+                  </p>
+                  <div
+                    id="group-preset-pad-context-layer"
+                    phx-hook="PresetPadContextMenu"
+                    class="flex flex-wrap gap-2"
+                  >
+                    <button
+                      :for={preset <- @group.presets}
+                      id={"group-preset-pad-#{preset.id}"}
+                      type="button"
+                      phx-click="activate_group_preset"
+                      phx-value-preset_id={preset.id}
+                      data-preset-pad-id={preset.id}
+                      class={[
+                        "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
+                        preset_pad_color_classes(preset),
+                        if(@group.active_preset_id == preset.id,
+                          do: "ring-2 ring-emerald-300/80",
+                          else: "hover:-translate-y-0.5"
+                        )
+                      ]}
+                      style={preset_pad_color_style(preset)}
+                    >
+                      <span class="absolute right-1 top-1 rounded-sm border border-black/30 bg-black/20 px-1 py-0.5 font-mono text-[9px] uppercase tracking-wide text-white/85">
+                        {if @group.active_preset_id == preset.id, do: "Active", else: "Preset"}
+                      </span>
+
+                      <span class="mt-5 block w-full truncate font-mono text-sm font-semibold">
+                        {preset.name}
+                      </span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -2234,39 +2359,41 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                 Chord Matrix Selection
               </p>
 
-              <div class="overflow-x-auto border-b border-cyan-300/30">
-                <div role="tablist" class="-mb-px flex min-w-max flex-wrap items-end gap-1.5">
+              <div class="flex flex-wrap gap-2">
+                <div class="contents">
                   <button
                     :for={matrix <- @matrices}
                     id={"group-matrix-tab-#{matrix.id}"}
                     type="button"
-                    role="tab"
-                    aria-selected={to_string(@selected_matrix_id == matrix.id)}
                     phx-click="select_matrix_quick"
                     phx-value-matrix_id={matrix.id}
                     class={[
-                      "inline-flex items-center gap-1.5 rounded-t-sm border-x border-t px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wide transition-colors duration-150",
+                      "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
                       if(@selected_matrix_id == matrix.id,
-                        do: "border-cyan-200 bg-cyan-950/55 text-cyan-100",
+                        do: "border-cyan-200 bg-cyan-950/55 text-cyan-100 ring-2 ring-cyan-300/70",
                         else:
-                          "border-zinc-700/80 bg-zinc-900/65 text-zinc-400 hover:border-cyan-500/70 hover:text-cyan-200"
+                          "border-zinc-700/80 bg-zinc-900/65 text-zinc-300 hover:-translate-y-0.5 hover:border-cyan-500/70 hover:text-cyan-200"
                       )
                     ]}
                   >
-                    <span class={[
-                      "inline-block h-1.5 w-1.5 rounded-full",
-                      matrix_validity_indicator_class(@group, matrix.id)
-                    ]}></span>
-                    <span class="max-w-[9rem] truncate normal-case tracking-normal">{matrix.name}</span>
+                    <span
+                      class={[
+                        "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
+                        matrix_validity_indicator_class(@group, matrix.id)
+                      ]}
+                    ></span>
+                    <span class="mt-5 block w-full truncate font-mono text-sm font-semibold normal-case tracking-normal">
+                      {matrix.name}
+                    </span>
                   </button>
 
                   <button
                     id="group-matrix-tab-new"
                     type="button"
                     phx-click="create_group_matrix"
-                    class="inline-flex items-center gap-1.5 rounded-t-sm border-x border-t border-dashed border-cyan-500/60 bg-zinc-900/65 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wide text-cyan-100 transition-colors duration-150 hover:border-cyan-300 hover:text-cyan-50"
+                    class="h-24 w-24 rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[11px] uppercase tracking-wide text-cyan-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-50"
                   >
-                    + New
+                    <span class="flex h-full w-full items-center justify-center">+ New</span>
                   </button>
                 </div>
               </div>
@@ -3172,6 +3299,71 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                       </tbody>
                     </table>
                   </div>
+                </div>
+              </div>
+            <% end %>
+
+            <%= if @show_preset_pad_context_menu do %>
+              <div
+                id="preset-pad-context-menu-overlay"
+                class="fixed inset-0 z-40"
+                phx-click="close_group_preset_pad_context_menu"
+              >
+              </div>
+
+              <div
+                id="preset-pad-context-menu"
+                class="fixed z-50 min-w-[15rem] rounded-sm border border-zinc-600 bg-zinc-900/95 p-1.5 shadow-2xl"
+                style={"left: #{@preset_pad_context_menu_x}px; top: #{@preset_pad_context_menu_y}px;"}
+              >
+                <p class="px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                  Preset Pad
+                </p>
+
+                <button
+                  id="preset-pad-context-activate"
+                  type="button"
+                  phx-click="activate_group_preset"
+                  phx-value-preset_id={@preset_pad_context_preset_id}
+                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500"
+                >
+                  <span>Activate Preset</span>
+                  <.icon name="hero-play" class="size-3" />
+                </button>
+
+                <button
+                  id="preset-pad-context-toggle-color-options"
+                  type="button"
+                  phx-click="toggle_group_preset_pad_color_options"
+                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                >
+                  <span>Set Background Color</span>
+                  <.icon
+                    name={
+                      if(@show_preset_pad_color_options,
+                        do: "hero-chevron-down",
+                        else: "hero-chevron-right"
+                      )
+                    }
+                    class="size-3"
+                  />
+                </button>
+
+                <div :if={@show_preset_pad_color_options} class="mt-1 grid grid-cols-2 gap-1">
+                  <button
+                    :for={entry <- preset_pad_palette()}
+                    id={"preset-pad-color-option-#{entry.key}"}
+                    type="button"
+                    phx-click="set_group_preset_pad_color"
+                    phx-value-color={entry.key}
+                    class="flex items-center gap-1.5 rounded-sm border border-zinc-700/80 bg-zinc-900/80 px-2 py-1 text-left font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-500"
+                  >
+                    <span
+                      class="inline-block h-3 w-3 rounded-sm border border-zinc-500/60"
+                      style={preset_palette_swatch_style(entry)}
+                    ></span>
+                    <span class="truncate">{entry.label}</span>
+                  </button>
                 </div>
               </div>
             <% end %>
@@ -4442,6 +4634,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
        %{
          id: preset_id,
          name: String.trim(name),
+         color: nil,
          pad_sound_mbeats: pad_sound_mbeats,
          pad_total_duration_mbeats: pad_total_mbeats,
          machine: machine
@@ -4491,7 +4684,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     )
   end
 
-  defp preset_update_attrs_from_params(params, locked_blueprint_id) do
+  defp preset_update_attrs_from_params(params, locked_blueprint_id, color) do
     name = params["name"]
     pad_total_duration_mbeats = params["pad_total_duration_mbeats"]
     additional = Map.get(params, "additional", %{})
@@ -4506,6 +4699,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       {:ok,
        %{
          name: String.trim(name),
+         color: color,
          pad_sound_mbeats: pad_sound_mbeats,
          pad_total_duration_mbeats: pad_total_mbeats,
          machine: machine
@@ -4627,6 +4821,40 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   end
 
   defp parse_int_or_default(_value, default), do: default
+
+  defp preset_pad_palette, do: @preset_pad_palette
+
+  defp preset_palette_entry_for_key(key) when is_binary(key) do
+    Enum.find(preset_pad_palette(), &(&1.key == key))
+  end
+
+  defp preset_palette_entry_for_key(_key), do: nil
+
+  defp preset_pad_color_style(preset) when is_map(preset) do
+    case preset_palette_entry_for_key(Map.get(preset, :color)) do
+      %{hex: hex} when is_binary(hex) -> "background-color: #{hex};"
+      _ -> nil
+    end
+  end
+
+  defp preset_pad_color_style(_preset), do: nil
+
+  defp preset_pad_color_classes(preset) when is_map(preset) do
+    case preset_palette_entry_for_key(Map.get(preset, :color)) do
+      %{hex: hex} when is_binary(hex) ->
+        "border-black/30 text-zinc-950"
+
+      _ ->
+        "border-zinc-600/90 bg-zinc-900/70 text-zinc-100"
+    end
+  end
+
+  defp preset_pad_color_classes(_preset), do: "border-zinc-600/90 bg-zinc-900/70 text-zinc-100"
+
+  defp preset_palette_swatch_style(%{hex: hex}) when is_binary(hex),
+    do: "background-color: #{hex};"
+
+  defp preset_palette_swatch_style(_entry), do: "background-color: #3f3f46;"
 
   defp selected_group_preset_pad_total_mbeats(socket) do
     group_preset_default_pad_total_mbeats(socket.assigns.group)

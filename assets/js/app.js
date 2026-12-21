@@ -75,6 +75,34 @@ const hooks = {
       }
     },
   },
+
+  PresetPadContextMenu: {
+    mounted() {
+      this.handleContextMenu = (event) => {
+        const presetPadElement = event.target.closest("[data-preset-pad-id]");
+
+        if (!presetPadElement) {
+          return;
+        }
+
+        event.preventDefault();
+
+        this.pushEvent("open_group_preset_pad_context_menu", {
+          x: Math.max(0, Math.round(event.clientX)),
+          y: Math.max(0, Math.round(event.clientY)),
+          preset_id: presetPadElement.dataset.presetPadId,
+        });
+      };
+
+      this.el.addEventListener("contextmenu", this.handleContextMenu);
+    },
+
+    destroyed() {
+      if (this.handleContextMenu) {
+        this.el.removeEventListener("contextmenu", this.handleContextMenu);
+      }
+    },
+  },
 };
 
 const liveSocket = new LiveSocket("/live", Socket, {

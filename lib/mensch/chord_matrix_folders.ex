@@ -779,6 +779,31 @@ defmodule Mensch.ChordMatrixFolders do
 
   def update_group_preset(_group_id, _preset_id, _attrs), do: {:error, :invalid_params}
 
+  @spec update_group_preset_color(String.t(), String.t(), String.t() | nil) ::
+          {:ok, folder_record()} | {:error, term()}
+  def update_group_preset_color(group_id, preset_id, color)
+      when is_binary(group_id) and is_binary(preset_id) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, normalized_preset_id} <- parse_required_string(preset_id),
+         {:ok, normalized_color} <- normalize_optional_preset_color(color),
+         true <- Enum.any?(group.presets, &(&1.id == normalized_preset_id)) do
+      updated_presets =
+        Enum.map(group.presets, fn preset ->
+          if preset.id == normalized_preset_id,
+            do: Map.put(preset, :color, normalized_color),
+            else: preset
+        end)
+
+      updated = %{group | presets: updated_presets, updated_at: now_iso8601()}
+      persist_folder(updated)
+    else
+      false -> {:error, :preset_not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def update_group_preset_color(_group_id, _preset_id, _color), do: {:error, :invalid_params}
+
   @spec delete_group_preset(String.t(), String.t()) :: {:ok, folder_record()} | {:error, term()}
   def delete_group_preset(group_id, preset_id)
       when is_binary(group_id) and is_binary(preset_id) do
@@ -1231,6 +1256,7 @@ defmodule Mensch.ChordMatrixFolders do
               id: preset.id,
               name: preset.name,
               machine: preset.machine,
+              color: Map.get(preset, :color),
               pad_sound_mbeats: preset.pad_sound_mbeats,
               pad_total_duration_mbeats: leader_record.chord_matrix.pad_total_duration_mbeats
             }
@@ -1282,6 +1308,7 @@ defmodule Mensch.ChordMatrixFolders do
       id: "preset_default",
       name: "Default",
       machine: %{blueprint_id: blueprint_id, additional_params: additional_params},
+      color: nil,
       pad_sound_mbeats: 4000,
       pad_total_duration_mbeats: 4000
     }
@@ -1313,8 +1340,11 @@ defmodule Mensch.ChordMatrixFolders do
     pad_total_duration_mbeats =
       attrs[:pad_total_duration_mbeats] || attrs["pad_total_duration_mbeats"] || pad_sound_mbeats
 
+    color = attrs[:color] || attrs["color"]
+
     with {:ok, normalized_id} <- parse_required_string(to_string(id || "")),
          {:ok, normalized_name} <- parse_required_string(to_string(name || "")),
+         {:ok, normalized_color} <- normalize_optional_preset_color(color),
          true <- is_map(machine),
          true <- is_integer(pad_sound_mbeats) and pad_sound_mbeats > 0,
          true <- is_integer(pad_total_duration_mbeats) and pad_total_duration_mbeats > 0,
@@ -1324,6 +1354,7 @@ defmodule Mensch.ChordMatrixFolders do
          id: normalized_id,
          name: normalized_name,
          machine: machine,
+         color: normalized_color,
          pad_sound_mbeats: pad_sound_mbeats,
          pad_total_duration_mbeats: pad_total_duration_mbeats
        }}
@@ -1344,6 +1375,15 @@ defmodule Mensch.ChordMatrixFolders do
     not (Map.has_key?(record, :presets) and Map.has_key?(record, :active_preset_id) and
            Map.has_key?(record, :description) and Map.has_key?(record, :group_play_mode))
   end
+
+  defp normalize_optional_preset_color(nil), do: {:ok, nil}
+
+  defp normalize_optional_preset_color(value) when is_binary(value) do
+    trimmed = String.trim(value)
+    if trimmed == "", do: {:ok, nil}, else: {:ok, trimmed}
+  end
+
+  defp normalize_optional_preset_color(_value), do: {:error, :invalid_preset}
 
   defp preset_locked_by_samples?(group, preset_id)
        when is_map(group) and is_binary(preset_id) do

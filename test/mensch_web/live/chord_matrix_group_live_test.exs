@@ -811,6 +811,37 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert is_map(added_preset)
     assert added_preset.pad_total_duration_mbeats == 5000
 
+    assert has_element?(view, "#group-preset-pad-#{added_preset.id}", "Alt")
+
+    view
+    |> element("#group-preset-pad-#{added_preset.id}")
+    |> render_click()
+
+    assert {:ok, activated_group} = ChordMatrixFolders.fetch_group(group.id)
+    assert activated_group.active_preset_id == added_preset.id
+
+    render_hook(view, "open_group_preset_pad_context_menu", %{
+      "x" => "180",
+      "y" => "220",
+      "preset_id" => added_preset.id
+    })
+
+    assert has_element?(view, "#preset-pad-context-menu")
+
+    view
+    |> element("#preset-pad-context-toggle-color-options")
+    |> render_click()
+
+    view
+    |> element("#preset-pad-color-option-teal")
+    |> render_click()
+
+    assert render(view) =~ "Preset pad color updated"
+
+    assert {:ok, recolored_group} = ChordMatrixFolders.fetch_group(group.id)
+    recolored_preset = Enum.find(recolored_group.presets, &(&1.id == added_preset.id))
+    assert recolored_preset.color == "teal"
+
     view
     |> element("#group-preset-edit-#{added_preset.id}")
     |> render_click()

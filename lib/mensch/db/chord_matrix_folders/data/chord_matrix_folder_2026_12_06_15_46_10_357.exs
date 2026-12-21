@@ -6,11 +6,11 @@
   matrix_ids: ["chord_matrix_2026_11_29_15_21_48_6", "chord_matrix_2026_12_06_20_02_44_4",
    "chord_matrix_2026_12_21_12_40_01_808", "chord_matrix_2026_12_21_17_07_05_1518"],
   validity: %{
-    status: :accepted,
-    invalid_matrix_ids: [],
-    checked_at: "2026-12-21T17:23:49Z",
-    accepted_matrix_ids: ["chord_matrix_2026_12_06_20_02_44_4",
-     "chord_matrix_2026_12_21_12_40_01_808"]
+    status: :invalid,
+    invalid_matrix_ids: ["chord_matrix_2026_12_06_20_02_44_4",
+     "chord_matrix_2026_12_21_12_40_01_808", "chord_matrix_2026_12_21_17_07_05_1518"],
+    checked_at: "2026-12-21T20:26:35Z",
+    accepted_matrix_ids: []
   },
   presets: [
     %{
@@ -24,6 +24,7 @@
         }
       },
       name: "Default",
+      color: nil,
       pad_sound_mbeats: 3000,
       pad_total_duration_mbeats: 4000
     },
@@ -38,6 +39,7 @@
         }
       },
       name: "test 1",
+      color: nil,
       pad_sound_mbeats: 2000,
       pad_total_duration_mbeats: 2000
     },
@@ -52,6 +54,7 @@
         }
       },
       name: "aaaaaaa",
+      color: nil,
       pad_sound_mbeats: 4000,
       pad_total_duration_mbeats: 4000
     },
@@ -66,6 +69,7 @@
         }
       },
       name: "hehe",
+      color: nil,
       pad_sound_mbeats: 2000,
       pad_total_duration_mbeats: 4000
     },
@@ -80,6 +84,7 @@
         }
       },
       name: "Preset E0D2",
+      color: nil,
       pad_sound_mbeats: 2000,
       pad_total_duration_mbeats: 4000
     }
@@ -87,7 +92,7 @@
   leader_matrix_id: "chord_matrix_2026_11_29_15_21_48_6",
   active_preset_id: "preset_default",
   inserted_at: "2026-12-06T15:46:10Z",
-  updated_at: "2026-12-21T17:23:49Z",
+  updated_at: "2026-12-21T20:42:22Z",
   manual_acceptances: %{
     "chord_matrix_2026_12_06_20_02_44_4" => %{
       "0:0" => %{
@@ -95,7 +100,6 @@
         leader_essence: {:c, :maj, nil},
         accepted_at: "2026-12-21T14:08:25Z"
       },
-      "1:2" => %{leader_essence: {:e, :min, nil}, accepted_at: "2026-12-21T13:44:48Z"},
       "3:0" => %{
         source: %{scope: :pad, column: 0, row: 3},
         leader_essence: {:e, :min11, nil},
