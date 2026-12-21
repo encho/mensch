@@ -218,6 +218,20 @@ defmodule Mensch.ChordMatrixFolders do
   @spec list_groups() :: [folder_record()]
   def list_groups, do: list_folders()
 
+  @spec delete_group(String.t()) :: {:ok, folder_record()} | {:error, term()}
+  def delete_group(group_id) when is_binary(group_id) do
+    with {:ok, group} <- fetch_folder(group_id),
+         :ok <- delete_group_matrices(group.matrix_ids),
+         :ok <- File.rm(folder_path(group_id)) do
+      {:ok, group}
+    else
+      {:error, :enoent} -> {:error, :not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def delete_group(_group_id), do: {:error, :invalid_params}
+
   @spec fetch_group(String.t()) :: {:ok, folder_record()} | {:error, term()}
   def fetch_group(group_id) when is_binary(group_id), do: fetch_folder(group_id)
   def fetch_group(_group_id), do: {:error, :invalid_params}
@@ -518,6 +532,16 @@ defmodule Mensch.ChordMatrixFolders do
   defp matrix_in_any_folder?(matrix_id) when is_binary(matrix_id) do
     grouped_matrix_ids()
     |> MapSet.member?(matrix_id)
+  end
+
+  defp delete_group_matrices(matrix_ids) when is_list(matrix_ids) do
+    Enum.reduce_while(matrix_ids, :ok, fn matrix_id, :ok ->
+      case ChordMatrices.delete_chord_matrix(matrix_id) do
+        :ok -> {:cont, :ok}
+        {:error, :not_found} -> {:cont, :ok}
+        {:error, reason} -> {:halt, {:error, {:matrix_delete_failed, matrix_id, reason}}}
+      end
+    end)
   end
 
   defp folder_name_taken?(name) when is_binary(name) do

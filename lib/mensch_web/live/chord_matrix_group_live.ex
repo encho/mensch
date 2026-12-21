@@ -1163,10 +1163,41 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     ~H"""
     <Layouts.app flash={@flash} midi_status={@midi_status} nav_active={:chord_matrix}>
       <section class="mx-auto w-full max-w-7xl space-y-4">
-        <.page_heading
-          title={if @group, do: @group.name, else: "Chord Matrix Group"}
-          subtitle={if @group, do: "Group ID #{@group.id}", else: ""}
-        />
+        <div :if={@group} class="flex">
+          <.link
+            navigate={~p"/chord-matrix"}
+            class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+          >
+            Back
+          </.link>
+        </div>
+
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="space-y-1">
+            <h1 class="font-mono text-2xl text-zinc-100">
+              {if @group, do: @group.name, else: "Chord Matrix Group"}
+            </h1>
+            <p class="font-mono text-xs text-zinc-400">
+              {if @group, do: "Group ID #{@group.id}", else: ""}
+            </p>
+          </div>
+
+          <div :if={@group} class="flex flex-wrap items-center gap-2">
+            <span
+              id="group-validity-badge"
+              class={[
+                "rounded-sm border px-2 py-1 font-mono text-[10px]",
+                group_validity_badge_class(@group)
+              ]}
+            >
+              {group_validity_label(@group)}
+            </span>
+
+            <span class="rounded-sm border border-zinc-700/80 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-300">
+              {length(@matrices)} matrices
+            </span>
+          </div>
+        </div>
 
         <div :if={@group} class="space-y-4">
           <div
@@ -1174,11 +1205,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
             class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3"
           >
             <div class="flex flex-wrap items-center gap-2">
-              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                Size
-              </span>
               <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_rows} rows x {selected_matrix(
+                Size {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_rows} rows x {selected_matrix(
                   @matrices,
                   @selected_matrix_id
                 ).chord_matrix.number_columns} columns
@@ -1203,19 +1231,13 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               </span>
             </div>
 
-            <div class="mt-3 flex items-center justify-between gap-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2.5">
-              <p class="font-mono text-xs text-zinc-300">
-                Group matrix settings are global and apply to all matrices in this group.
-              </p>
-
-              <button
+            <div class="mt-3 flex justify-end">
+              <.white_action_button
                 id="open-matrix-settings-modal"
-                type="button"
                 phx-click="open_matrix_settings_modal"
-                class="shrink-0 rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
               >
                 Edit Settings
-              </button>
+              </.white_action_button>
             </div>
           </div>
 
@@ -1235,38 +1257,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                 {line}
               </li>
             </ul>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2 rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3">
-            <.link
-              navigate={~p"/chord-matrix"}
-              class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-            >
-              Back
-            </.link>
-
-            <button
-              id="clone-leader-matrix"
-              type="button"
-              phx-click="create_group_matrix"
-              class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-            >
-              {if @matrices == [], do: "Create Leader Matrix", else: "Clone Leader Matrix"}
-            </button>
-
-            <span
-              id="group-validity-badge"
-              class={[
-                "rounded-sm border px-2 py-1 font-mono text-[10px]",
-                group_validity_badge_class(@group)
-              ]}
-            >
-              {group_validity_label(@group)}
-            </span>
-
-            <span class="rounded-sm border border-zinc-700/80 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-300">
-              {length(@matrices)} matrices
-            </span>
           </div>
 
           <div
@@ -1333,7 +1323,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                       <tr class="border-b border-zinc-700/70 text-zinc-400">
                         <th class="px-2 py-1.5 font-normal">State</th>
                         <th class="px-2 py-1.5 font-normal">Name</th>
-                        <th class="px-2 py-1.5 font-normal">ID</th>
                         <th class="px-2 py-1.5 font-normal">Size</th>
                         <th class="px-2 py-1.5 font-normal">Badges</th>
                         <th class="px-2 py-1.5 font-normal">Actions</th>
@@ -1346,18 +1335,26 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                         class="border-b border-zinc-700/40 last:border-b-0"
                       >
                         <td class="px-2 py-1.5">
-                          <span class={[
-                            "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
-                            if(@selected_matrix_id == matrix.id,
-                              do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200",
-                              else: "border-zinc-700/80 bg-zinc-900/70 text-zinc-300"
-                            )
-                          ]}>
+                          <button
+                            id={"group-matrix-state-#{matrix.id}"}
+                            type="button"
+                            phx-click="select_matrix_quick"
+                            phx-value-matrix_id={matrix.id}
+                            disabled={@selected_matrix_id == matrix.id}
+                            class={[
+                              "inline-flex w-20 justify-center rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide transition-colors duration-150",
+                              if(@selected_matrix_id == matrix.id,
+                                do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200",
+                                else:
+                                  "border-zinc-700/80 bg-zinc-900/70 text-zinc-300 hover:border-zinc-500"
+                              ),
+                              @selected_matrix_id == matrix.id && "cursor-default"
+                            ]}
+                          >
                             {if @selected_matrix_id == matrix.id, do: "Active", else: "Inactive"}
-                          </span>
+                          </button>
                         </td>
                         <td class="px-2 py-1.5">{matrix.name}</td>
-                        <td class="px-2 py-1.5 text-zinc-400">{matrix.id}</td>
                         <td class="px-2 py-1.5">
                           {matrix.chord_matrix.number_rows} x {matrix.chord_matrix.number_columns}
                         </td>
@@ -1365,30 +1362,23 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                           <div class="flex flex-wrap gap-1.5">
                             <span
                               :if={@group.leader_matrix_id == matrix.id}
-                              class="rounded-sm border border-amber-500/80 bg-amber-900/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-amber-100"
+                              class="rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-cyan-100"
                             >
                               Leader
                             </span>
-                            <span class={[
-                              "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
-                              matrix_validity_badge_class(@group, matrix.id)
-                            ]}>
+                            <span
+                              :if={show_matrix_validity_badge?(@group, matrix.id)}
+                              class={[
+                                "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
+                                matrix_validity_badge_class(@group, matrix.id)
+                              ]}
+                            >
                               {matrix_validity_label(@group, matrix.id)}
                             </span>
                           </div>
                         </td>
                         <td class="px-2 py-1.5">
                           <div class="flex flex-wrap gap-1.5">
-                            <button
-                              id={"group-matrix-activate-#{matrix.id}"}
-                              type="button"
-                              phx-click="select_matrix_quick"
-                              phx-value-matrix_id={matrix.id}
-                              disabled={@selected_matrix_id == matrix.id}
-                              class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:opacity-40"
-                            >
-                              Activate
-                            </button>
                             <button
                               id={"group-matrix-delete-#{matrix.id}"}
                               type="button"
@@ -1404,6 +1394,18 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     </tbody>
                   </table>
                 </div>
+
+                <form
+                  id="create-group-matrix-form"
+                  class="flex justify-end"
+                >
+                  <.white_action_button
+                    id="clone-leader-matrix"
+                    phx-click="create_group_matrix"
+                  >
+                    Clone Leader Matrix
+                  </.white_action_button>
+                </form>
               </div>
 
               <div :if={@group_detail_tab == :presets} class="space-y-3">
@@ -1417,7 +1419,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                       <tr class="border-b border-zinc-700/70 text-zinc-400">
                         <th class="px-2 py-1.5 font-normal">State</th>
                         <th class="px-2 py-1.5 font-normal">Name</th>
-                        <th class="px-2 py-1.5 font-normal">ID</th>
                         <th class="px-2 py-1.5 font-normal">Sound mbeats</th>
                         <th class="px-2 py-1.5 font-normal">Machine</th>
                         <th class="px-2 py-1.5 font-normal">Actions</th>
@@ -1430,32 +1431,30 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                         class="border-b border-zinc-700/40 last:border-b-0"
                       >
                         <td class="px-2 py-1.5">
-                          <span class={[
-                            "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
-                            if(@group.active_preset_id == preset.id,
-                              do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200",
-                              else: "border-zinc-700/80 bg-zinc-900/70 text-zinc-300"
-                            )
-                          ]}>
+                          <button
+                            id={"group-preset-state-#{preset.id}"}
+                            type="button"
+                            phx-click="activate_group_preset"
+                            phx-value-preset_id={preset.id}
+                            disabled={@group.active_preset_id == preset.id}
+                            class={[
+                              "inline-flex w-20 justify-center rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide transition-colors duration-150",
+                              if(@group.active_preset_id == preset.id,
+                                do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200",
+                                else:
+                                  "border-zinc-700/80 bg-zinc-900/70 text-zinc-300 hover:border-zinc-500"
+                              ),
+                              @group.active_preset_id == preset.id && "cursor-default"
+                            ]}
+                          >
                             {if @group.active_preset_id == preset.id, do: "Active", else: "Inactive"}
-                          </span>
+                          </button>
                         </td>
                         <td class="px-2 py-1.5">{preset.name}</td>
-                        <td class="px-2 py-1.5 text-zinc-400">{preset.id}</td>
                         <td class="px-2 py-1.5">{preset.pad_sound_mbeats}</td>
                         <td class="px-2 py-1.5">{preset.machine.blueprint_id}</td>
                         <td class="px-2 py-1.5">
                           <div class="flex flex-wrap gap-1.5">
-                            <button
-                              id={"group-preset-activate-#{preset.id}"}
-                              type="button"
-                              phx-click="activate_group_preset"
-                              phx-value-preset_id={preset.id}
-                              disabled={@group.active_preset_id == preset.id}
-                              class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:opacity-40"
-                            >
-                              Activate
-                            </button>
                             <button
                               id={"group-preset-delete-#{preset.id}"}
                               type="button"
@@ -2241,6 +2240,25 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               </div>
             <% end %>
           </div>
+
+          <div
+            :if={@matrices == []}
+            class="rounded-sm border border-zinc-700/70 bg-zinc-950/40 p-3"
+          >
+            <form
+              id="create-group-matrix-form"
+              class="flex justify-end"
+            >
+              <button
+                id="clone-leader-matrix"
+                type="button"
+                phx-click="create_group_matrix"
+                class="self-end rounded-sm border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+              >
+                Create Leader Matrix
+              </button>
+            </form>
+          </div>
         </div>
       </section>
     </Layouts.app>
@@ -2584,6 +2602,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
           "border-emerald-600/80 bg-emerald-900/20 text-emerald-200"
         end
     end
+  end
+
+  defp show_matrix_validity_badge?(group, matrix_id) do
+    not (group.leader_matrix_id == matrix_id and
+           matrix_validity_label(group, matrix_id) == "Valid")
   end
 
   defp preset_attrs_from_params(params) do
@@ -3588,6 +3611,28 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     |> :erlang.float_to_binary(decimals: 4)
     |> String.replace(~r/0+$/, "")
     |> String.replace(~r/\.$/, "")
+  end
+
+  attr :id, :string, default: nil
+  attr :type, :string, default: "button"
+  attr :class, :string, default: nil
+  attr :rest, :global
+  slot :inner_block, required: true
+
+  defp white_action_button(assigns) do
+    ~H"""
+    <button
+      id={@id}
+      type={@type}
+      class={[
+        "rounded-sm border border-zinc-200 bg-white px-3 py-1.5 font-mono text-xs text-zinc-950 shadow-sm transition-all duration-150 hover:-translate-y-px hover:border-zinc-300 hover:bg-zinc-100 active:translate-y-0 active:bg-zinc-200",
+        @class
+      ]}
+      {@rest}
+    >
+      {render_slot(@inner_block)}
+    </button>
+    """
   end
 
   attr :note_matrix, :list, required: true

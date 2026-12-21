@@ -85,7 +85,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set A")
 
     {:ok, index_view, _html} = live(conn, ~p"/chord-matrix")
-    assert has_element?(index_view, "#open-group-link-#{group.id}", "Open Group")
+    assert has_element?(index_view, "#open-group-link-#{group.id}")
 
     {:ok, group_view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
@@ -121,7 +121,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
     view
-    |> element("#group-matrix-activate-#{follower_record.id}")
+    |> element("#group-matrix-state-#{follower_record.id}")
     |> render_click()
 
     refute render(view) =~ "Chord Progressions"
@@ -150,7 +150,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     refute has_element?(view, "#group-all-nonconforming-pads-panel")
 
     view
-    |> element("#group-matrix-activate-#{follower_record.id}")
+    |> element("#group-matrix-state-#{follower_record.id}")
     |> render_click()
 
     assert has_element?(view, "#group-pad-nonconforming-hint-0-0", "Cmaj7")
@@ -171,7 +171,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
     view
-    |> element("#group-matrix-activate-#{follower_record.id}")
+    |> element("#group-matrix-state-#{follower_record.id}")
     |> render_click()
 
     assert has_element?(view, "#group-nonconforming-pads-alert")

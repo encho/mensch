@@ -62,79 +62,52 @@ defmodule MenschWeb.ChordMatrixLiveTest do
     [folder] = ChordMatrixFolders.list_folders()
     assert folder.name == "Set A"
     assert folder.matrix_ids == []
-    assert has_element?(view, "#open-group-link-#{folder.id}", "Open Group")
-  end
-
-  test "creates leader matrix in an empty group", %{conn: conn} do
-    assert {:ok, folder} = ChordMatrixFolders.create_folder("Set B")
-
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix")
-
-    view
-    |> form("#create-group-matrix-form-#{folder.id}", %{"group_id" => folder.id})
-    |> render_submit()
-
-    assert render(view) =~ "Leader chord matrix created"
+    assert has_element?(view, "#open-group-link-#{folder.id}")
     assert has_element?(view, "#chord-matrix-group-#{folder.id}")
-    assert has_element?(view, "#create-group-matrix-submit-#{folder.id}", "Clone Leader Matrix")
-    refute render(view) =~ "No ungrouped chord matrices."
-
-    assert {:ok, persisted_folder} = ChordMatrixFolders.fetch_folder(folder.id)
-    assert length(persisted_folder.matrix_ids) == 1
-
-    [leader_id] = persisted_folder.matrix_ids
-    assert persisted_folder.leader_matrix_id == leader_id
-    assert has_element?(view, "#group-leader-badge-#{folder.id}-#{leader_id}")
   end
 
-  test "clones leader matrix when group already has leader", %{conn: conn} do
-    assert {:ok, folder} = ChordMatrixFolders.create_folder("Set C")
-
-    assert {:ok, %{mode: :leader, matrix: leader_record}} =
-             ChordMatrixFolders.create_matrix_for_group(folder.id, 2, 8)
-
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix")
-
-    view
-    |> form("#create-group-matrix-form-#{folder.id}", %{"group_id" => folder.id})
-    |> render_submit()
-
-    assert render(view) =~ "Chord matrix cloned from leader"
-
-    assert {:ok, persisted_folder} = ChordMatrixFolders.fetch_folder(folder.id)
-    assert length(persisted_folder.matrix_ids) == 2
-    assert persisted_folder.leader_matrix_id == leader_record.id
-
-    [_, cloned_id] = persisted_folder.matrix_ids
-    assert {:ok, cloned_record} = ChordMatrices.fetch_chord_matrix(cloned_id)
-    assert cloned_record.chord_matrix == leader_record.chord_matrix
-    assert has_element?(view, "#group-leader-badge-#{folder.id}-#{leader_record.id}")
-  end
-
-  test "removing matrix from group deletes it instead of leaving it ungrouped", %{conn: conn} do
-    assert {:ok, folder} = ChordMatrixFolders.create_group("Set D")
+  test "shows group summary rows without listing matrix ids or clone controls", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set B")
 
     assert {:ok, %{matrix: leader_record}} =
-             ChordMatrixFolders.create_matrix_for_group(folder.id, 2, 8)
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 8)
 
-    assert {:ok, %{matrix: cloned_record}} =
-             ChordMatrixFolders.create_matrix_for_group(folder.id, 2, 8)
+    assert {:ok, %{matrix: clone_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 8)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix")
+
+    assert has_element?(view, "#chord-matrix-group-#{group.id}")
+    assert render(view) =~ "Set B"
+    assert render(view) =~ "2"
+    assert has_element?(view, "#group-validity-badge-#{group.id}")
+
+    refute render(view) =~ "Clone Leader Matrix"
+    refute render(view) =~ leader_record.id
+    refute render(view) =~ clone_record.id
+    refute has_element?(view, "#remove-from-group-#{group.id}-#{clone_record.id}")
+  end
+
+  test "removes a group from chord matrix index", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set C")
+
+    assert {:ok, %{matrix: leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 8)
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix")
 
     view
-    |> element("#remove-from-group-#{folder.id}-#{cloned_record.id}")
+    |> element("#remove-group-#{group.id}")
     |> render_click()
 
-    assert render(view) =~ "Matrix deleted from group"
-
-    assert {:ok, persisted_group} = ChordMatrixFolders.fetch_folder(folder.id)
-    assert persisted_group.matrix_ids == [leader_record.id]
-    assert {:error, :not_found} = ChordMatrices.fetch_chord_matrix(cloned_record.id)
+    assert render(view) =~ "Group removed"
+    refute has_element?(view, "#chord-matrix-group-#{group.id}")
+    assert {:error, :not_found} = ChordMatrixFolders.fetch_group(group.id)
+    assert {:error, :not_found} = ChordMatrices.fetch_chord_matrix(leader_record.id)
   end
 
-  test "group validity updates automatically when matrix pads change", %{conn: conn} do
-    assert {:ok, folder} = ChordMatrixFolders.create_group("Set E")
+  test "group validity badge updates automatically when matrix pads change", %{conn: conn} do
+    assert {:ok, folder} = ChordMatrixFolders.create_group("Set D")
 
     assert {:ok, %{matrix: leader_record}} =
              ChordMatrixFolders.create_matrix_for_group(folder.id, 2, 8)
@@ -164,12 +137,6 @@ defmodule MenschWeb.ChordMatrixLiveTest do
 
     assert has_element?(view, "#group-validity-badge-#{folder.id}", "Valid")
 
-    assert has_element?(
-             view,
-             "#group-matrix-validity-badge-#{folder.id}-#{cloned_record.id}",
-             "Valid"
-           )
-
     assert {:ok, _cloned_record} =
              ChordMatrices.assign_chord_to_pad(
                cloned_record.id,
@@ -182,12 +149,6 @@ defmodule MenschWeb.ChordMatrixLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix")
 
     assert has_element?(view, "#group-validity-badge-#{folder.id}", "Invalid")
-
-    assert has_element?(
-             view,
-             "#group-matrix-validity-badge-#{folder.id}-#{cloned_record.id}",
-             "Invalid"
-           )
   end
 
   defp chord(root, quality, opts) do

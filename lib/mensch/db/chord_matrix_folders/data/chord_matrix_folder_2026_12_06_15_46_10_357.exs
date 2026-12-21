@@ -2,13 +2,13 @@
   id: "chord_matrix_folder_2026_12_06_15_46_10_357",
   name: "C Major Diatonic SImple",
   version: 1,
-  matrix_ids: ["chord_matrix_2026_11_29_15_21_48_6", "chord_matrix_2026_12_06_16_06_15_408",
-   "chord_matrix_2026_12_06_20_02_44_4"],
-  validity: %{
-    status: :invalid,
-    invalid_matrix_ids: ["chord_matrix_2026_12_06_16_06_15_408"],
-    checked_at: "2026-12-06T20:03:11Z"
-  },
+  matrix_ids: [
+    "chord_matrix_2026_11_29_15_21_48_6",
+    "chord_matrix_2026_12_06_20_02_44_4",
+    "chord_matrix_2026_12_21_12_40_01_808",
+    "chord_matrix_2026_12_21_12_40_18_809"
+  ],
+  validity: %{status: :valid, invalid_matrix_ids: [], checked_at: "2026-12-21T12:49:36Z"},
   presets: [
     %{
       id: "preset_default",
@@ -51,7 +51,7 @@
     }
   ],
   leader_matrix_id: "chord_matrix_2026_11_29_15_21_48_6",
-  active_preset_id: "aaaaaaa_921",
+  active_preset_id: "test_1_102",
   inserted_at: "2026-12-06T15:46:10Z",
-  updated_at: "2026-12-21T12:39:10Z"
+  updated_at: "2026-12-21T12:53:21Z"
 }
