@@ -34,15 +34,25 @@ const hooks = {
   BoardContextMenu: {
     mounted() {
       this.handleContextMenu = (event) => {
-        if (this.el.dataset.hasSelection !== "true") {
+        const padElement = event.target.closest("[data-pad-row][data-pad-col]");
+
+        if (this.el.dataset.hasSelection !== "true" && !padElement) {
           return;
         }
 
         event.preventDefault();
-        this.pushEvent("open_board_context_menu", {
+
+        const payload = {
           x: Math.max(0, Math.round(event.clientX)),
           y: Math.max(0, Math.round(event.clientY)),
-        });
+        };
+
+        if (padElement) {
+          payload.row = padElement.dataset.padRow;
+          payload.col = padElement.dataset.padCol;
+        }
+
+        this.pushEvent("open_board_context_menu", payload);
       };
 
       this.el.addEventListener("contextmenu", this.handleContextMenu);

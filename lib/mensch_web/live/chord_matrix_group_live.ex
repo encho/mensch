@@ -73,9 +73,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:bend_axis, bend_axis({-1.0, 1.0}))
      |> assign(:chart_grid, %{subbeat_xs: [], beat_xs: [], bar_xs: []})
      |> assign(:nonconforming_pad_expectations, %{})
+     |> assign(:accepted_override_pad_expectations, %{})
      |> assign(:nonconforming_expectations_by_matrix_id, %{})
+     |> assign(:accepted_overrides_by_matrix_id, %{})
      |> assign(:nonconforming_summary_lines, [])
-     |> assign(:group_detail_tab, :presets)
+     |> assign(:group_detail_tab, :matrices)
      |> assign(
        :new_preset_form,
        new_preset_form("", 4000, SampleBlueprint.default_blueprint_id())
@@ -84,14 +86,19 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   end
 
   @impl true
-  def handle_params(%{"group_id" => group_id}, _uri, socket) do
-    case load_group_page_data(group_id, socket.assigns.selected_matrix_id) do
+  def handle_params(%{"group_id" => group_id} = params, _uri, socket) do
+    selected_matrix_id =
+      params
+      |> Map.get("matrix_id")
+      |> normalize_matrix_id_param(socket.assigns.selected_matrix_id)
+
+    case load_group_page_data(group_id, selected_matrix_id) do
       {:ok, assigns} ->
         selected_matrix = selected_matrix(assigns.matrices, assigns.selected_matrix_id)
 
         {:noreply,
          socket
-         |> assign(assigns)
+         |> apply_group_page_assigns(assigns)
          |> assign(:matrix_settings_form, matrix_settings_form(assigns.group, selected_matrix))
          |> assign(
            :new_preset_form,
@@ -149,7 +156,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         %{"matrix_select" => %{"selected_matrix_id" => matrix_id}},
         socket
       ) do
-    {:noreply, refresh_group_page_data(socket, matrix_id)}
+    normalized_matrix_id = normalize_matrix_id_param(matrix_id)
+
+    {:noreply,
+     socket
+     |> refresh_group_page_data(normalized_matrix_id)
+     |> maybe_patch_selected_matrix_param(normalized_matrix_id)}
   end
 
   @impl true
@@ -159,7 +171,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   @impl true
   def handle_event("select_matrix_quick", %{"matrix_id" => matrix_id}, socket) do
-    {:noreply, refresh_group_page_data(socket, matrix_id)}
+    normalized_matrix_id = normalize_matrix_id_param(matrix_id)
+
+    {:noreply,
+     socket
+     |> refresh_group_page_data(normalized_matrix_id)
+     |> maybe_patch_selected_matrix_param(normalized_matrix_id)}
   end
 
   @impl true
@@ -258,6 +275,270 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   @impl true
   def handle_event("rename_group_matrix", _params, socket) do
     {:noreply, put_flash(socket, :error, "Invalid matrix rename request")}
+  end
+
+  @impl true
+  def handle_event("accept_selected_pad_override", _params, socket) do
+    with {row, column} when is_integer(row) and is_integer(column) <- socket.assigns.selected_pad,
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, _group} <-
+           ChordMatrixFolders.accept_group_matrix_pad_override(
+             socket.assigns.group.id,
+             selected_matrix.id,
+             row,
+             column
+           ) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(selected_matrix.id)
+       |> put_flash(:info, "Pad marked as accepted")}
+    else
+      nil ->
+        {:noreply, put_flash(socket, :error, "Select a pad first")}
+
+      {:error, :pad_not_nonconforming} ->
+        {:noreply, put_flash(socket, :error, "Selected pad already matches leader")}
+
+      {:error, :invalid_pad} ->
+        {:noreply, put_flash(socket, :error, "Selected pad cannot be accepted")}
+
+      {:error, :leader_missing} ->
+        {:noreply, put_flash(socket, :error, "Leader matrix is missing")}
+
+      {:error, reason} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Failed to accept override for selected pad: #{inspect(reason)}"
+         )}
+    end
+  end
+
+  @impl true
+  def handle_event("remove_selected_pad_override", _params, socket) do
+    with {row, column} when is_integer(row) and is_integer(column) <- socket.assigns.selected_pad,
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, _group} <-
+           ChordMatrixFolders.remove_group_matrix_pad_override(
+             socket.assigns.group.id,
+             selected_matrix.id,
+             row,
+             column
+           ) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(selected_matrix.id)
+       |> put_flash(:info, "Manual acceptance removed")}
+    else
+      nil ->
+        {:noreply, put_flash(socket, :error, "Select a pad first")}
+
+      {:error, :pad_not_accepted} ->
+        {:noreply, put_flash(socket, :error, "Selected pad is not manually accepted")}
+
+      {:error, :invalid_pad} ->
+        {:noreply, put_flash(socket, :error, "Selected pad cannot remove acceptance")}
+
+      {:error, reason} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Failed to remove manual acceptance: #{inspect(reason)}"
+         )}
+    end
+  end
+
+  @impl true
+  def handle_event("accept_selected_scope_override", _params, socket) do
+    case current_selection_scope(socket.assigns) do
+      {:row, row} ->
+        with {:ok, selected_matrix} <- selected_matrix_record(socket),
+             {:ok, _group} <-
+               ChordMatrixFolders.accept_group_matrix_row_override(
+                 socket.assigns.group.id,
+                 selected_matrix.id,
+                 row
+               ) do
+          {:noreply,
+           socket
+           |> refresh_group_page_data(selected_matrix.id)
+           |> assign(:selected_row, row)
+           |> assign(:selected_column, nil)
+           |> assign(:selected_pad, nil)
+           |> put_flash(:info, "Row marked as accepted")}
+        else
+          {:error, :scope_not_nonconforming} ->
+            {:noreply, put_flash(socket, :error, "Selected row has nothing to accept")}
+
+          {:error, reason} ->
+            {:noreply, put_flash(socket, :error, "Failed to accept row: #{inspect(reason)}")}
+        end
+
+      {:column, column} ->
+        with {:ok, selected_matrix} <- selected_matrix_record(socket),
+             {:ok, _group} <-
+               ChordMatrixFolders.accept_group_matrix_column_override(
+                 socket.assigns.group.id,
+                 selected_matrix.id,
+                 column
+               ) do
+          {:noreply,
+           socket
+           |> refresh_group_page_data(selected_matrix.id)
+           |> assign(:selected_column, column)
+           |> assign(:selected_row, nil)
+           |> assign(:selected_pad, nil)
+           |> put_flash(:info, "Column marked as accepted")}
+        else
+          {:error, :scope_not_nonconforming} ->
+            {:noreply, put_flash(socket, :error, "Selected column has nothing to accept")}
+
+          {:error, reason} ->
+            {:noreply, put_flash(socket, :error, "Failed to accept column: #{inspect(reason)}")}
+        end
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Select a row or column first")}
+    end
+  end
+
+  @impl true
+  def handle_event("remove_selected_scope_override", _params, socket) do
+    case current_selection_scope(socket.assigns) do
+      {:row, row} ->
+        with {:ok, selected_matrix} <- selected_matrix_record(socket),
+             {:ok, _group} <-
+               ChordMatrixFolders.remove_group_matrix_row_override(
+                 socket.assigns.group.id,
+                 selected_matrix.id,
+                 row
+               ) do
+          {:noreply,
+           socket
+           |> refresh_group_page_data(selected_matrix.id)
+           |> assign(:selected_row, row)
+           |> assign(:selected_column, nil)
+           |> assign(:selected_pad, nil)
+           |> put_flash(:info, "Row acceptance removed")}
+        else
+          {:error, reason} ->
+            {:noreply,
+             put_flash(socket, :error, "Failed to remove row acceptance: #{inspect(reason)}")}
+        end
+
+      {:column, column} ->
+        with {:ok, selected_matrix} <- selected_matrix_record(socket),
+             {:ok, _group} <-
+               ChordMatrixFolders.remove_group_matrix_column_override(
+                 socket.assigns.group.id,
+                 selected_matrix.id,
+                 column
+               ) do
+          {:noreply,
+           socket
+           |> refresh_group_page_data(selected_matrix.id)
+           |> assign(:selected_column, column)
+           |> assign(:selected_row, nil)
+           |> assign(:selected_pad, nil)
+           |> put_flash(:info, "Column acceptance removed")}
+        else
+          {:error, reason} ->
+            {:noreply,
+             put_flash(socket, :error, "Failed to remove column acceptance: #{inspect(reason)}")}
+        end
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Select a row or column first")}
+    end
+  end
+
+  @impl true
+  def handle_event("accept_missing_row_override", %{"row" => row}, socket) do
+    with {:ok, parsed_row} <- parse_non_negative_integer(row),
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, _group} <-
+           ChordMatrixFolders.accept_group_matrix_missing_row_override(
+             socket.assigns.group.id,
+             selected_matrix.id,
+             parsed_row
+           ) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(selected_matrix.id)
+       |> put_flash(:info, "Missing row accepted")}
+    else
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to accept missing row: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("remove_missing_row_override", %{"row" => row}, socket) do
+    with {:ok, parsed_row} <- parse_non_negative_integer(row),
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, _group} <-
+           ChordMatrixFolders.remove_group_matrix_missing_row_override(
+             socket.assigns.group.id,
+             selected_matrix.id,
+             parsed_row
+           ) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(selected_matrix.id)
+       |> put_flash(:info, "Missing row acceptance removed")}
+    else
+      {:error, reason} ->
+        {:noreply,
+         put_flash(socket, :error, "Failed to remove missing row acceptance: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("accept_missing_column_override", %{"column" => column}, socket) do
+    with {:ok, parsed_column} <- parse_non_negative_integer(column),
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, _group} <-
+           ChordMatrixFolders.accept_group_matrix_missing_column_override(
+             socket.assigns.group.id,
+             selected_matrix.id,
+             parsed_column
+           ) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(selected_matrix.id)
+       |> put_flash(:info, "Missing column accepted")}
+    else
+      {:error, reason} ->
+        {:noreply,
+         put_flash(socket, :error, "Failed to accept missing column: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("remove_missing_column_override", %{"column" => column}, socket) do
+    with {:ok, parsed_column} <- parse_non_negative_integer(column),
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, _group} <-
+           ChordMatrixFolders.remove_group_matrix_missing_column_override(
+             socket.assigns.group.id,
+             selected_matrix.id,
+             parsed_column
+           ) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(selected_matrix.id)
+       |> put_flash(:info, "Missing column acceptance removed")}
+    else
+      {:error, reason} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Failed to remove missing column acceptance: #{inspect(reason)}"
+         )}
+    end
   end
 
   @impl true
@@ -560,7 +841,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          true <- selected_matrix.chord_matrix.number_rows > 1,
          deleted_count <- count_assignments_in_row(selected_matrix, row),
          {:ok, record} <- ChordMatrices.remove_row(selected_matrix.id, row),
-         {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+         {:ok, _group} <-
+           ChordMatrixFolders.remap_group_matrix_overrides_after_row_removed(
+             socket.assigns.group.id,
+             selected_matrix.id,
+             row
+           ) do
       message =
         if deleted_count > 0,
           do: "Removed selected row (#{deleted_count} assigned pad(s) deleted)",
@@ -683,7 +969,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          true <- selected_matrix.chord_matrix.number_columns > 1,
          deleted_count <- count_assignments_in_column(selected_matrix, column),
          {:ok, record} <- ChordMatrices.remove_column(selected_matrix.id, column),
-         {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+         {:ok, _group} <-
+           ChordMatrixFolders.remap_group_matrix_overrides_after_column_removed(
+             socket.assigns.group.id,
+             selected_matrix.id,
+             column
+           ) do
       message =
         if deleted_count > 0,
           do: "Removed selected column (#{deleted_count} assigned pad(s) deleted)",
@@ -708,6 +999,86 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   end
 
   @impl true
+  def handle_event("add_missing_row", %{"row" => row}, socket) do
+    with {:ok, parsed_row} <- parse_non_negative_integer(row),
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, leader_rows, _leader_columns} <-
+           leader_dimensions_for_selected_matrix(
+             socket.assigns.group,
+             socket.assigns.matrices,
+             selected_matrix.id
+           ),
+         true <- parsed_row >= selected_matrix.chord_matrix.number_rows,
+         true <- parsed_row < leader_rows,
+         {:ok, record} <- append_rows_until_index(selected_matrix, parsed_row),
+         {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(record.id)
+       |> assign(:selected_row, parsed_row)
+       |> assign(:selected_column, nil)
+       |> assign(:selected_pad, nil)
+       |> assign(:show_board_context_menu, false)
+       |> assign(:keyboard_active_notes, [])
+       |> assign(:keyboard_source, "Row selected")
+       |> clear_detail_mpe_data()
+       |> put_flash(:info, "Missing row added")}
+    else
+      {:error, :leader_missing} ->
+        {:noreply, put_flash(socket, :error, "Leader matrix is missing")}
+
+      {:error, :leader_is_selected} ->
+        {:noreply, put_flash(socket, :error, "Leader matrix has no missing rows")}
+
+      false ->
+        {:noreply, put_flash(socket, :error, "Row is not missing")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to add missing row: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("add_missing_column", %{"column" => column}, socket) do
+    with {:ok, parsed_column} <- parse_non_negative_integer(column),
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, _leader_rows, leader_columns} <-
+           leader_dimensions_for_selected_matrix(
+             socket.assigns.group,
+             socket.assigns.matrices,
+             selected_matrix.id
+           ),
+         true <- parsed_column >= selected_matrix.chord_matrix.number_columns,
+         true <- parsed_column < leader_columns,
+         {:ok, record} <- append_columns_until_index(selected_matrix, parsed_column),
+         {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(record.id)
+       |> assign(:selected_column, parsed_column)
+       |> assign(:selected_row, nil)
+       |> assign(:selected_pad, nil)
+       |> assign(:show_board_context_menu, false)
+       |> assign(:keyboard_active_notes, [])
+       |> assign(:keyboard_source, "Column selected")
+       |> clear_detail_mpe_data()
+       |> put_flash(:info, "Missing column added")}
+    else
+      {:error, :leader_missing} ->
+        {:noreply, put_flash(socket, :error, "Leader matrix is missing")}
+
+      {:error, :leader_is_selected} ->
+        {:noreply, put_flash(socket, :error, "Leader matrix has no missing columns")}
+
+      false ->
+        {:noreply, put_flash(socket, :error, "Column is not missing")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to add missing column: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
   def handle_event("toggle_display_detail_mpe_data", _params, socket) do
     show_detail_mpe_data = !socket.assigns.show_detail_mpe_data
 
@@ -718,9 +1089,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   end
 
   @impl true
-  def handle_event("open_board_context_menu", %{"x" => x, "y" => y}, socket) do
+  def handle_event("open_board_context_menu", %{"x" => x, "y" => y} = params, socket) do
     with {:ok, pos_x} <- parse_non_negative_integer(x),
          {:ok, pos_y} <- parse_non_negative_integer(y) do
+      socket = maybe_select_pad_from_context_menu(socket, params)
+
       {:noreply,
        socket
        |> assign(:show_board_context_menu, selection_present?(socket))
@@ -872,7 +1245,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         with {:ok, selected_matrix} <- selected_matrix_record(socket),
              {:ok, _record} <- ChordMatrices.clear_pad_assignment(selected_matrix.id, row, column),
              {:ok, _group} <-
-               ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+               ChordMatrixFolders.drop_group_matrix_pad_override(
+                 socket.assigns.group.id,
+                 selected_matrix.id,
+                 row,
+                 column
+               ) do
           {:noreply,
            socket
            |> refresh_group_page_data(selected_matrix.id)
@@ -889,7 +1267,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         with {:ok, selected_matrix} <- selected_matrix_record(socket),
              {:ok, _record} <- ChordMatrices.clear_row_assignments(selected_matrix.id, row_index),
              {:ok, _group} <-
-               ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+               ChordMatrixFolders.drop_group_matrix_row_overrides(
+                 socket.assigns.group.id,
+                 selected_matrix.id,
+                 row_index
+               ) do
           {:noreply,
            socket
            |> refresh_group_page_data(selected_matrix.id)
@@ -905,7 +1287,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
              {:ok, _record} <-
                ChordMatrices.clear_column_assignments(selected_matrix.id, column_index),
              {:ok, _group} <-
-               ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+               ChordMatrixFolders.drop_group_matrix_column_overrides(
+                 socket.assigns.group.id,
+                 selected_matrix.id,
+                 column_index
+               ) do
           {:noreply,
            socket
            |> refresh_group_page_data(selected_matrix.id)
@@ -1060,7 +1446,13 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     with {:ok, selected_matrix} <- selected_matrix_record(socket),
          {row, col} <- socket.assigns.selected_pad,
          {:ok, _record} <- ChordMatrices.clear_pad_assignment(selected_matrix.id, row, col),
-         {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+         {:ok, _group} <-
+           ChordMatrixFolders.drop_group_matrix_pad_override(
+             socket.assigns.group.id,
+             selected_matrix.id,
+             row,
+             col
+           ) do
       {:noreply,
        socket
        |> refresh_group_page_data(selected_matrix.id)
@@ -1258,40 +1650,44 @@ defmodule MenschWeb.ChordMatrixGroupLive do
             :if={@matrices != []}
             class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3"
           >
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                Size {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_rows} rows x {selected_matrix(
-                  @matrices,
-                  @selected_matrix_id
-                ).chord_matrix.number_columns} columns
-              </span>
-              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.bpm} BPM
-              </span>
-              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                Frame {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.frame_mbeats} mbeats
-              </span>
-              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                Pad Total {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.pad_total_duration_mbeats} mbeats
-              </span>
-              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                TS {elem(
-                  selected_matrix(@matrices, @selected_matrix_id).chord_matrix.time_signature,
-                  0
-                )}/{elem(
-                  selected_matrix(@matrices, @selected_matrix_id).chord_matrix.time_signature,
-                  1
-                )}
-              </span>
-            </div>
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0 flex-1 overflow-x-auto">
+                <div class="flex min-w-max items-center gap-2 whitespace-nowrap">
+                  <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
+                    Size {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_rows} rows x {selected_matrix(
+                      @matrices,
+                      @selected_matrix_id
+                    ).chord_matrix.number_columns} columns
+                  </span>
+                  <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
+                    {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.bpm} BPM
+                  </span>
+                  <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
+                    Frame {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.frame_mbeats} mbeats
+                  </span>
+                  <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
+                    Pad Total {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.pad_total_duration_mbeats} mbeats
+                  </span>
+                  <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
+                    TS {elem(
+                      selected_matrix(@matrices, @selected_matrix_id).chord_matrix.time_signature,
+                      0
+                    )}/{elem(
+                      selected_matrix(@matrices, @selected_matrix_id).chord_matrix.time_signature,
+                      1
+                    )}
+                  </span>
+                </div>
+              </div>
 
-            <div class="mt-3 flex justify-end">
-              <.white_action_button
-                id="open-matrix-settings-modal"
-                phx-click="open_matrix_settings_modal"
-              >
-                Edit Settings
-              </.white_action_button>
+              <div class="shrink-0">
+                <.white_action_button
+                  id="open-matrix-settings-modal"
+                  phx-click="open_matrix_settings_modal"
+                >
+                  Edit Settings
+                </.white_action_button>
+              </div>
             </div>
           </div>
 
@@ -1780,101 +2176,322 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               class="space-y-3"
             >
               <div class="overflow-x-auto">
+                <% matrix_record = selected_matrix(@matrices, @selected_matrix_id) %>
+                <% board = board_dimension_model(@matrices, @selected_matrix_id, @group) %>
                 <div
                   id="group-chord-matrix-board"
                   class="inline-grid gap-1"
-                  style={"grid-template-columns: 2rem repeat(#{selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_columns}, minmax(0, 6rem));"}
+                  style={"grid-template-columns: 2rem repeat(#{board.display_columns}, minmax(0, 6rem));"}
                 >
                   <div class="h-8"></div>
 
-                  <button
-                    :for={
-                      col <-
-                        0..(selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_columns -
-                              1)
-                    }
-                    id={"group-column-header-#{col}"}
-                    type="button"
-                    phx-click="select_column"
-                    phx-value-column={col}
-                    class={column_header_classes(@selected_column == col)}
-                  >
-                    C{col + 1}
-                  </button>
-
-                  <div
-                    :for={
-                      row <-
-                        0..(selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_rows -
-                              1)
-                    }
-                    class="contents"
-                  >
-                    <button
-                      id={"group-row-header-#{row}"}
-                      type="button"
-                      phx-click="select_row"
-                      phx-value-row={row}
-                      class={row_header_classes(@selected_row == row)}
-                    >
-                      R{row + 1}
-                    </button>
-
-                    <button
-                      :for={
-                        col <-
-                          0..(selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_columns -
-                                1)
-                      }
-                      id={"group-pad-#{row}-#{col}"}
-                      type="button"
-                      phx-click="select_pad"
-                      phx-value-row={row}
-                      phx-value-col={col}
-                      class={
-                        pad_cell_classes(
-                          @selected_pad == {row, col},
-                          pad_assignment(selected_matrix(@matrices, @selected_matrix_id), row, col) !=
-                            nil
-                        )
-                      }
-                    >
-                      <%= if @selected_pad != {row, col} do %>
-                        <span
-                          :if={@selected_row == row and @selected_column == col}
-                          class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-intersection-cue)] cm-pad-intersection-pulse"
-                        ></span>
-                        <span
-                          :if={@selected_row == row and @selected_column != col}
-                          class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-row-cue)]"
-                        ></span>
-                        <span
-                          :if={@selected_column == col and @selected_row != row}
-                          class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-column-cue)]"
-                        ></span>
-                      <% end %>
-
-                      <%= case pad_assignment(selected_matrix(@matrices, @selected_matrix_id), row, col) do %>
-                        <% nil -> %>
-                          <span class="relative z-10 flex h-full w-full items-center justify-center font-mono text-[10px] text-zinc-500">
-                            {row},{col}
-                          </span>
-                        <% assignment -> %>
-                          <span class="relative z-10 flex h-full w-full items-center justify-center">
-                            <span class="w-full truncate text-center font-mono text-base font-semibold leading-none tracking-tight text-inherit">
-                              {ChordSpec.symbol_label(assignment.chord_spec)}
-                            </span>
-                          </span>
-                      <% end %>
-                      <span
-                        :if={pad_nonconforming?(@nonconforming_pad_expectations, row, col)}
-                        id={"group-pad-nonconforming-hint-#{row}-#{col}"}
-                        class="pointer-events-none absolute bottom-0.5 left-1 right-1 z-20 truncate rounded-sm border border-red-500/80 bg-red-950/45 px-1 py-0.5 text-center font-mono text-[9px] tracking-wide text-red-200"
+                  <%= for col <- board.column_indices do %>
+                    <%= if col < board.actual_columns do %>
+                      <% column_scope_accepted =
+                        scope_override_active?(@group, @selected_matrix_id, :column, col) %>
+                      <% column_scope_extra =
+                        scope_is_extra_dimension?(
+                          :column,
+                          col,
+                          @matrices,
+                          @selected_matrix_id,
+                          @group
+                        ) %>
+                      <button
+                        id={"group-column-header-#{col}"}
+                        type="button"
+                        phx-click="select_column"
+                        phx-value-column={col}
+                        class={
+                          column_header_classes(
+                            @selected_column == col,
+                            column_scope_accepted
+                          )
+                        }
                       >
-                        {pad_nonconforming_hint(@nonconforming_pad_expectations, row, col)}
-                      </span>
-                    </button>
-                  </div>
+                        <span>C{col + 1}</span>
+                        <span
+                          :if={column_scope_extra and not column_scope_accepted}
+                          id={"group-column-extra-badge-#{col}"}
+                          class="pointer-events-none absolute bottom-0.5 left-0.5 rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
+                        >
+                          EXTRA
+                        </span>
+                        <span
+                          :if={column_scope_accepted}
+                          id={"group-column-accepted-badge-#{col}"}
+                          class="pointer-events-none absolute right-0.5 top-0.5 rounded-[3px] border border-amber-500/80 bg-amber-900/35 px-1 text-[8px] font-semibold leading-none text-amber-200"
+                        >
+                          OK
+                        </span>
+                      </button>
+                    <% else %>
+                      <div
+                        id={"group-column-header-ghost-#{col}"}
+                        class={[
+                          "flex h-8 items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
+                          if(
+                            missing_scope_override_active?(
+                              @group,
+                              @selected_matrix_id,
+                              :column,
+                              col
+                            ),
+                            do: "border-amber-500/80 bg-amber-900/30 text-amber-100",
+                            else: "border-rose-700/80 bg-rose-950/25 text-rose-200"
+                          )
+                        ]}
+                      >
+                        <span class="opacity-80">C{col + 1}</span>
+                        <span
+                          id={"group-column-missing-badge-#{col}"}
+                          class="pointer-events-none rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
+                        >
+                          MISSING
+                        </span>
+                        <button
+                          id={"group-add-missing-column-#{col}"}
+                          type="button"
+                          phx-click="add_missing_column"
+                          phx-value-column={col}
+                          class="rounded-sm border border-emerald-500/80 bg-emerald-900/35 p-0.5 text-emerald-200 transition-colors duration-150 hover:border-emerald-300"
+                          title="Add missing column"
+                        >
+                          <.icon name="hero-check" class="size-3" />
+                        </button>
+                        <button
+                          :if={
+                            not missing_scope_override_active?(
+                              @group,
+                              @selected_matrix_id,
+                              :column,
+                              col
+                            )
+                          }
+                          id={"group-accept-missing-column-#{col}"}
+                          type="button"
+                          phx-click="accept_missing_column_override"
+                          phx-value-column={col}
+                          class="rounded-sm border border-amber-500/80 bg-amber-900/35 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
+                          title="Accept missing column"
+                        >
+                          <.icon name="hero-shield-check" class="size-3" />
+                        </button>
+                        <button
+                          :if={
+                            missing_scope_override_active?(
+                              @group,
+                              @selected_matrix_id,
+                              :column,
+                              col
+                            )
+                          }
+                          id={"group-remove-missing-column-acceptance-#{col}"}
+                          type="button"
+                          phx-click="remove_missing_column_override"
+                          phx-value-column={col}
+                          class="rounded-sm border border-amber-500/80 bg-amber-950/25 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
+                          title="Remove missing column acceptance"
+                        >
+                          <.icon name="hero-x-mark" class="size-3" />
+                        </button>
+                      </div>
+                    <% end %>
+                  <% end %>
+
+                  <%= for row <- board.row_indices do %>
+                    <div class="contents">
+                      <%= if row < board.actual_rows do %>
+                        <% row_scope_accepted =
+                          scope_override_active?(@group, @selected_matrix_id, :row, row) %>
+                        <% row_scope_extra =
+                          scope_is_extra_dimension?(:row, row, @matrices, @selected_matrix_id, @group) %>
+                        <button
+                          id={"group-row-header-#{row}"}
+                          type="button"
+                          phx-click="select_row"
+                          phx-value-row={row}
+                          class={
+                            row_header_classes(
+                              @selected_row == row,
+                              row_scope_accepted
+                            )
+                          }
+                        >
+                          <span>R{row + 1}</span>
+                          <span
+                            :if={row_scope_extra and not row_scope_accepted}
+                            id={"group-row-extra-badge-#{row}"}
+                            class="pointer-events-none absolute bottom-0.5 left-0.5 rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
+                          >
+                            EXTRA
+                          </span>
+                          <span
+                            :if={row_scope_accepted}
+                            id={"group-row-accepted-badge-#{row}"}
+                            class="pointer-events-none absolute right-0.5 top-0.5 rounded-[3px] border border-amber-500/80 bg-amber-900/35 px-1 text-[8px] font-semibold leading-none text-amber-200"
+                          >
+                            OK
+                          </span>
+                        </button>
+                      <% else %>
+                        <div
+                          id={"group-row-header-ghost-#{row}"}
+                          class={[
+                            "flex items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
+                            if(
+                              missing_scope_override_active?(
+                                @group,
+                                @selected_matrix_id,
+                                :row,
+                                row
+                              ),
+                              do: "border-amber-500/80 bg-amber-900/30 text-amber-100",
+                              else: "border-rose-700/80 bg-rose-950/25 text-rose-200"
+                            )
+                          ]}
+                        >
+                          <span class="opacity-80">R{row + 1}</span>
+                          <span
+                            id={"group-row-missing-badge-#{row}"}
+                            class="pointer-events-none rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
+                          >
+                            MISSING
+                          </span>
+                          <button
+                            id={"group-add-missing-row-#{row}"}
+                            type="button"
+                            phx-click="add_missing_row"
+                            phx-value-row={row}
+                            class="rounded-sm border border-emerald-500/80 bg-emerald-900/35 p-0.5 text-emerald-200 transition-colors duration-150 hover:border-emerald-300"
+                            title="Add missing row"
+                          >
+                            <.icon name="hero-check" class="size-3" />
+                          </button>
+                          <button
+                            :if={
+                              not missing_scope_override_active?(
+                                @group,
+                                @selected_matrix_id,
+                                :row,
+                                row
+                              )
+                            }
+                            id={"group-accept-missing-row-#{row}"}
+                            type="button"
+                            phx-click="accept_missing_row_override"
+                            phx-value-row={row}
+                            class="rounded-sm border border-amber-500/80 bg-amber-900/35 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
+                            title="Accept missing row"
+                          >
+                            <.icon name="hero-shield-check" class="size-3" />
+                          </button>
+                          <button
+                            :if={
+                              missing_scope_override_active?(
+                                @group,
+                                @selected_matrix_id,
+                                :row,
+                                row
+                              )
+                            }
+                            id={"group-remove-missing-row-acceptance-#{row}"}
+                            type="button"
+                            phx-click="remove_missing_row_override"
+                            phx-value-row={row}
+                            class="rounded-sm border border-amber-500/80 bg-amber-950/25 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
+                            title="Remove missing row acceptance"
+                          >
+                            <.icon name="hero-x-mark" class="size-3" />
+                          </button>
+                        </div>
+                      <% end %>
+
+                      <%= for col <- board.column_indices do %>
+                        <%= if row < board.actual_rows and col < board.actual_columns do %>
+                          <button
+                            id={"group-pad-#{row}-#{col}"}
+                            type="button"
+                            phx-click="select_pad"
+                            phx-value-row={row}
+                            phx-value-col={col}
+                            data-pad-row={row}
+                            data-pad-col={col}
+                            class={
+                              pad_cell_classes(
+                                @selected_pad == {row, col},
+                                pad_assignment(matrix_record, row, col) != nil
+                              )
+                            }
+                          >
+                            <%= if @selected_pad != {row, col} do %>
+                              <span
+                                :if={@selected_row == row and @selected_column == col}
+                                class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-intersection-cue)] cm-pad-intersection-pulse"
+                              ></span>
+                              <span
+                                :if={@selected_row == row and @selected_column != col}
+                                class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-row-cue)]"
+                              ></span>
+                              <span
+                                :if={@selected_column == col and @selected_row != row}
+                                class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-column-cue)]"
+                              ></span>
+                            <% end %>
+
+                            <%= case pad_assignment(matrix_record, row, col) do %>
+                              <% nil -> %>
+                                <span class="relative z-10 flex h-full w-full items-center justify-center font-mono text-[10px] text-zinc-500">
+                                  {row},{col}
+                                </span>
+                              <% assignment -> %>
+                                <span class="relative z-10 flex h-full w-full items-center justify-center">
+                                  <span class="w-full truncate text-center font-mono text-base font-semibold leading-none tracking-tight text-inherit">
+                                    {ChordSpec.symbol_label(assignment.chord_spec)}
+                                  </span>
+                                </span>
+                            <% end %>
+                            <span
+                              :if={pad_nonconforming?(@nonconforming_pad_expectations, row, col)}
+                              id={"group-pad-nonconforming-hint-#{row}-#{col}"}
+                              class="pointer-events-none absolute bottom-0.5 left-1 right-1 z-20 truncate rounded-sm border border-red-500/80 bg-red-950/45 px-1 py-0.5 text-center font-mono text-[9px] tracking-wide text-red-200"
+                            >
+                              {pad_nonconforming_hint(@nonconforming_pad_expectations, row, col)}
+                            </span>
+                            <span
+                              :if={
+                                pad_accepted_override?(@accepted_override_pad_expectations, row, col)
+                              }
+                              id={"group-pad-accepted-hint-#{row}-#{col}"}
+                              class="pointer-events-none absolute bottom-0.5 left-1 right-1 z-20 truncate rounded-sm border border-amber-500/80 bg-amber-900/35 px-1 py-0.5 text-center font-mono text-[9px] tracking-wide text-amber-200"
+                            >
+                              <span class="mr-1">{pad_accepted_override_source_label(
+                                @accepted_override_pad_expectations,
+                                row,
+                                col
+                              )}</span>
+                              <span class="decoration-amber-300/90 line-through">
+                                {pad_accepted_override_expected(
+                                  @accepted_override_pad_expectations,
+                                  row,
+                                  col
+                                )}
+                              </span>
+                            </span>
+                          </button>
+                        <% else %>
+                          <div
+                            id={"group-pad-ghost-#{row}-#{col}"}
+                            class="pointer-events-none relative aspect-square w-full overflow-hidden rounded-sm border border-rose-800/80 bg-rose-950/25 px-1.5 py-1"
+                          >
+                            <span class="flex h-full w-full items-center justify-center font-mono text-[10px] text-rose-300/80 line-through">
+                              missing
+                            </span>
+                          </div>
+                        <% end %>
+                      <% end %>
+                    </div>
+                  <% end %>
                 </div>
               </div>
 
@@ -1914,12 +2531,68 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     <span class="text-[10px] text-rose-300">Del</span>
                   </button>
                   <button
-                    id="context-play-selection"
+                    :if={
+                      can_accept_selected_pad_override?(
+                        @selected_pad,
+                        @nonconforming_pad_expectations
+                      )
+                    }
+                    id="context-accept-selected-override"
                     type="button"
-                    phx-click="play_current_selection"
-                    class="mt-1 block w-full rounded-sm border border-zinc-700/80 bg-zinc-900/70 px-2 py-1.5 text-left font-mono text-[11px] text-zinc-100 transition-colors duration-150 hover:border-zinc-500"
+                    phx-click="accept_selected_pad_override"
+                    class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-900/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
                   >
-                    Play Selection
+                    <span>Mark As Accepted</span>
+                    <span class="text-[10px] text-amber-300">Manual</span>
+                  </button>
+                  <button
+                    :if={
+                      can_accept_selected_scope_override?(
+                        current_selection_scope(assigns),
+                        @nonconforming_pad_expectations,
+                        @matrices,
+                        @selected_matrix_id,
+                        @group
+                      )
+                    }
+                    id="context-accept-selected-scope-override"
+                    type="button"
+                    phx-click="accept_selected_scope_override"
+                    class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-900/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                  >
+                    <span>Mark Row/Column Accepted</span>
+                    <span class="text-[10px] text-amber-300">Manual</span>
+                  </button>
+                  <button
+                    :if={
+                      can_remove_selected_pad_override?(
+                        @selected_pad,
+                        @accepted_override_pad_expectations
+                      )
+                    }
+                    id="context-remove-selected-override"
+                    type="button"
+                    phx-click="remove_selected_pad_override"
+                    class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-950/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                  >
+                    <span>Remove Acceptance</span>
+                    <span class="text-[10px] text-amber-300">Manual</span>
+                  </button>
+                  <button
+                    :if={
+                      can_remove_selected_scope_override?(
+                        current_selection_scope(assigns),
+                        @group,
+                        @selected_matrix_id
+                      )
+                    }
+                    id="context-remove-selected-scope-override"
+                    type="button"
+                    phx-click="remove_selected_scope_override"
+                    class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-950/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                  >
+                    <span>Remove Row/Column Acceptance</span>
+                    <span class="text-[10px] text-amber-300">Manual</span>
                   </button>
                 </div>
               <% end %>
@@ -2345,35 +3018,62 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       {:ok, assigns} ->
         matrix = selected_matrix(assigns.matrices, assigns.selected_matrix_id)
 
-        case matrix do
-          %{chord_matrix: _chord_matrix} = matrix_record ->
-            socket
-            |> assign(Map.drop(assigns, [:selected_pad, :selected_row, :selected_column]))
-            |> assign(
-              :selected_row,
-              clamp_index(socket.assigns.selected_row, matrix_record.chord_matrix.number_rows)
-            )
-            |> assign(
-              :selected_column,
-              clamp_index(
-                socket.assigns.selected_column,
-                matrix_record.chord_matrix.number_columns
-              )
-            )
-            |> assign(
-              :selected_pad,
-              clamp_pad(socket.assigns.selected_pad, matrix_record) || {0, 0}
-            )
-            |> assign(:matrix_settings_form, matrix_settings_form(assigns.group, matrix_record))
-
-          _ ->
-            socket
-            |> assign(assigns)
-            |> assign(:matrix_settings_form, matrix_settings_form(assigns.group, nil))
-        end
+        socket
+        |> apply_group_page_assigns(assigns)
+        |> assign(:matrix_settings_form, matrix_settings_form(assigns.group, matrix))
 
       {:error, _reason} ->
         socket
+    end
+  end
+
+  defp apply_group_page_assigns(socket, assigns) do
+    matrix = selected_matrix(assigns.matrices, assigns.selected_matrix_id)
+
+    case matrix do
+      %{chord_matrix: _chord_matrix} = matrix_record ->
+        socket
+        |> assign(Map.drop(assigns, [:selected_pad, :selected_row, :selected_column]))
+        |> assign(
+          :selected_row,
+          clamp_index(socket.assigns.selected_row, matrix_record.chord_matrix.number_rows)
+        )
+        |> assign(
+          :selected_column,
+          clamp_index(
+            socket.assigns.selected_column,
+            matrix_record.chord_matrix.number_columns
+          )
+        )
+        |> assign(
+          :selected_pad,
+          clamp_pad(socket.assigns.selected_pad, matrix_record) || {0, 0}
+        )
+
+      _ ->
+        socket
+        |> assign(assigns)
+    end
+  end
+
+  defp maybe_patch_selected_matrix_param(socket, nil), do: socket
+
+  defp maybe_patch_selected_matrix_param(socket, matrix_id) when is_binary(matrix_id) do
+    params = %{"matrix_id" => matrix_id}
+    push_patch(socket, to: ~p"/chord-matrix-groups/#{socket.assigns.group.id}?#{params}")
+  end
+
+  defp normalize_matrix_id_param(nil), do: nil
+
+  defp normalize_matrix_id_param(matrix_id) when is_binary(matrix_id) do
+    trimmed = String.trim(matrix_id)
+    if trimmed == "", do: nil, else: trimmed
+  end
+
+  defp normalize_matrix_id_param(matrix_id, fallback) do
+    case normalize_matrix_id_param(matrix_id) do
+      nil -> fallback
+      normalized -> normalized
     end
   end
 
@@ -2432,9 +3132,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         matrix_records
         |> Enum.flat_map(fn matrix -> SampleDb.list_samples_for_chord_matrix(matrix.id) end)
 
-      nonconforming_by_matrix_id = nonconforming_expectations_by_matrix_id(matrix_records)
+      {nonconforming_by_matrix_id, accepted_overrides_by_matrix_id} =
+        nonconforming_expectation_maps_by_matrix_id(matrix_records)
 
       nonconforming = Map.get(nonconforming_by_matrix_id, selected_id, %{})
+      accepted_overrides = Map.get(accepted_overrides_by_matrix_id, selected_id, %{})
 
       summary_lines =
         nonconforming_summary_lines(
@@ -2454,7 +3156,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          selected_row: nil,
          selected_column: nil,
          nonconforming_expectations_by_matrix_id: nonconforming_by_matrix_id,
+         accepted_overrides_by_matrix_id: accepted_overrides_by_matrix_id,
          nonconforming_pad_expectations: nonconforming,
+         accepted_override_pad_expectations: accepted_overrides,
          nonconforming_summary_lines: summary_lines
        }}
     end
@@ -2468,6 +3172,117 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   defp selected_matrix(matrices, selected_id) do
     Enum.find(matrices, &(&1.id == selected_id)) || Enum.at(matrices, 0)
   end
+
+  defp board_dimension_model(matrices, selected_id, group)
+       when is_list(matrices) and is_map(group) do
+    case selected_matrix(matrices, selected_id) do
+      %{chord_matrix: chord_matrix} = selected ->
+        actual_rows = chord_matrix.number_rows
+        actual_columns = chord_matrix.number_columns
+
+        {display_rows, display_columns} =
+          case leader_dimensions_for_selected_matrix(group, matrices, selected.id) do
+            {:ok, leader_rows, leader_columns} ->
+              {max(actual_rows, leader_rows), max(actual_columns, leader_columns)}
+
+            _ ->
+              {actual_rows, actual_columns}
+          end
+
+        %{
+          actual_rows: actual_rows,
+          actual_columns: actual_columns,
+          display_rows: display_rows,
+          display_columns: display_columns,
+          row_indices: index_list(display_rows),
+          column_indices: index_list(display_columns)
+        }
+
+      _ ->
+        %{
+          actual_rows: 0,
+          actual_columns: 0,
+          display_rows: 0,
+          display_columns: 0,
+          row_indices: [],
+          column_indices: []
+        }
+    end
+  end
+
+  defp board_dimension_model(_matrices, _selected_id, _group) do
+    %{
+      actual_rows: 0,
+      actual_columns: 0,
+      display_rows: 0,
+      display_columns: 0,
+      row_indices: [],
+      column_indices: []
+    }
+  end
+
+  defp leader_dimensions_for_selected_matrix(group, matrices, selected_id)
+       when is_map(group) and is_list(matrices) and is_binary(selected_id) do
+    with leader_id when is_binary(leader_id) <- group.leader_matrix_id,
+         false <- leader_id == selected_id,
+         %{chord_matrix: leader_matrix} <- Enum.find(matrices, &(&1.id == leader_id)) do
+      {:ok, leader_matrix.number_rows, leader_matrix.number_columns}
+    else
+      nil -> {:error, :leader_missing}
+      true -> {:error, :leader_is_selected}
+      _ -> {:error, :leader_missing}
+    end
+  end
+
+  defp leader_dimensions_for_selected_matrix(_group, _matrices, _selected_id),
+    do: {:error, :leader_missing}
+
+  defp index_list(count) when is_integer(count) and count > 0,
+    do: Enum.to_list(0..(count - 1))
+
+  defp index_list(_count), do: []
+
+  defp append_rows_until_index(%{chord_matrix: chord_matrix} = record, target_row)
+       when is_integer(target_row) and target_row >= 0 do
+    case chord_matrix.number_rows do
+      rows when rows <= 0 ->
+        {:error, :invalid_row}
+
+      rows when target_row < rows ->
+        {:ok, record}
+
+      rows ->
+        Enum.reduce_while(rows..target_row, {:ok, record}, fn _row_index, {:ok, acc} ->
+          case ChordMatrices.insert_row_after(acc.id, acc.chord_matrix.number_rows - 1) do
+            {:ok, updated} -> {:cont, {:ok, updated}}
+            {:error, reason} -> {:halt, {:error, reason}}
+          end
+        end)
+    end
+  end
+
+  defp append_rows_until_index(_record, _target_row), do: {:error, :invalid_row}
+
+  defp append_columns_until_index(%{chord_matrix: chord_matrix} = record, target_column)
+       when is_integer(target_column) and target_column >= 0 do
+    case chord_matrix.number_columns do
+      columns when columns <= 0 ->
+        {:error, :invalid_column}
+
+      columns when target_column < columns ->
+        {:ok, record}
+
+      columns ->
+        Enum.reduce_while(columns..target_column, {:ok, record}, fn _column_index, {:ok, acc} ->
+          case ChordMatrices.insert_column_right(acc.id, acc.chord_matrix.number_columns - 1) do
+            {:ok, updated} -> {:cont, {:ok, updated}}
+            {:error, reason} -> {:halt, {:error, reason}}
+          end
+        end)
+    end
+  end
+
+  defp append_columns_until_index(_record, _target_column), do: {:error, :invalid_column}
 
   defp sample_for_cell(samples, matrix_id, preset_id) do
     Enum.find(
@@ -2684,6 +3499,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   defp group_validity_label(group) do
     case group.validity.status do
       :valid -> "Valid"
+      :accepted -> "Accepted Overrides"
       :invalid -> "Invalid"
       _ -> "Unchecked"
     end
@@ -2692,6 +3508,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   defp group_validity_badge_class(group) do
     case group.validity.status do
       :valid -> "border-emerald-600/80 bg-emerald-900/20 text-emerald-200"
+      :accepted -> "border-amber-500/80 bg-amber-900/30 text-amber-100"
       :invalid -> "border-rose-700/80 bg-rose-900/20 text-rose-200"
       _ -> "border-zinc-700/80 bg-zinc-900/70 text-zinc-300"
     end
@@ -2699,8 +3516,20 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp matrix_validity_label(group, matrix_id) do
     case group.validity.status do
-      :unknown -> "Unknown"
-      _ -> if(matrix_id in group.validity.invalid_matrix_ids, do: "Invalid", else: "Valid")
+      :unknown ->
+        "Unknown"
+
+      _ ->
+        cond do
+          matrix_id in Map.get(group.validity, :invalid_matrix_ids, []) ->
+            "Invalid"
+
+          matrix_id in Map.get(group.validity, :accepted_matrix_ids, []) ->
+            "Accepted"
+
+          true ->
+            "Valid"
+        end
     end
   end
 
@@ -2710,10 +3539,15 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         "border-zinc-700/80 bg-zinc-900/70 text-zinc-300"
 
       _ ->
-        if matrix_id in group.validity.invalid_matrix_ids do
-          "border-rose-700/80 bg-rose-900/20 text-rose-200"
-        else
-          "border-emerald-600/80 bg-emerald-900/20 text-emerald-200"
+        cond do
+          matrix_id in Map.get(group.validity, :invalid_matrix_ids, []) ->
+            "border-rose-700/80 bg-rose-900/20 text-rose-200"
+
+          matrix_id in Map.get(group.validity, :accepted_matrix_ids, []) ->
+            "border-amber-500/80 bg-amber-900/30 text-amber-100"
+
+          true ->
+            "border-emerald-600/80 bg-emerald-900/20 text-emerald-200"
         end
     end
   end
@@ -2724,10 +3558,15 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         "bg-zinc-500"
 
       _ ->
-        if matrix_id in group.validity.invalid_matrix_ids do
-          "bg-rose-400"
-        else
-          "bg-emerald-300"
+        cond do
+          matrix_id in Map.get(group.validity, :invalid_matrix_ids, []) ->
+            "bg-rose-400"
+
+          matrix_id in Map.get(group.validity, :accepted_matrix_ids, []) ->
+            "bg-amber-300"
+
+          true ->
+            "bg-emerald-300"
         end
     end
   end
@@ -2736,6 +3575,260 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     not (group.leader_matrix_id == matrix_id and
            matrix_validity_label(group, matrix_id) == "Valid")
   end
+
+  defp can_accept_selected_pad_override?({row, col}, expectations)
+       when is_integer(row) and is_integer(col) and is_map(expectations) do
+    Map.has_key?(expectations, {row, col})
+  end
+
+  defp can_accept_selected_pad_override?(_selected_pad, _expectations), do: false
+
+  defp can_remove_selected_pad_override?({row, col}, expectations)
+       when is_integer(row) and is_integer(col) and is_map(expectations) do
+    Map.has_key?(expectations, {row, col})
+  end
+
+  defp can_remove_selected_pad_override?(_selected_pad, _expectations), do: false
+
+  defp can_accept_selected_scope_override?(
+         {:row, row},
+         expectations,
+         matrices,
+         selected_matrix_id,
+         group
+       )
+       when is_integer(row) and is_map(expectations) do
+    not scope_override_active?(group, selected_matrix_id, :row, row) and
+      (scope_has_nonconforming_positions?(:row, row, expectations) or
+         scope_is_extra_dimension?(:row, row, matrices, selected_matrix_id, group))
+  end
+
+  defp can_accept_selected_scope_override?(
+         {:column, column},
+         expectations,
+         matrices,
+         selected_matrix_id,
+         group
+       )
+       when is_integer(column) and is_map(expectations) do
+    not scope_override_active?(group, selected_matrix_id, :column, column) and
+      (scope_has_nonconforming_positions?(:column, column, expectations) or
+         scope_is_extra_dimension?(:column, column, matrices, selected_matrix_id, group))
+  end
+
+  defp can_accept_selected_scope_override?(
+         _scope,
+         _expectations,
+         _matrices,
+         _selected_matrix_id,
+         _group
+       ),
+       do: false
+
+  defp can_remove_selected_scope_override?({:row, row}, group, selected_matrix_id)
+       when is_integer(row) and is_map(group) and is_binary(selected_matrix_id) do
+    scope_override_active?(group, selected_matrix_id, :row, row)
+  end
+
+  defp can_remove_selected_scope_override?({:column, column}, group, selected_matrix_id)
+       when is_integer(column) and is_map(group) and is_binary(selected_matrix_id) do
+    scope_override_active?(group, selected_matrix_id, :column, column)
+  end
+
+  defp can_remove_selected_scope_override?(_scope, _group, _selected_matrix_id), do: false
+
+  defp pad_nonconforming?(expectations, row, col) do
+    is_map(expectations) and Map.has_key?(expectations, {row, col})
+  end
+
+  defp pad_nonconforming_hint(expectations, row, col) do
+    case Map.fetch(expectations, {row, col}) do
+      {:ok, expected} when is_binary(expected) and expected != "" -> expected
+      _ -> "?"
+    end
+  end
+
+  defp pad_accepted_override?(expectations, row, col) do
+    is_map(expectations) and Map.has_key?(expectations, {row, col})
+  end
+
+  defp pad_accepted_override_expected(expectations, row, col) do
+    case Map.fetch(expectations, {row, col}) do
+      {:ok, %{expected: expected}} when is_binary(expected) and expected != "" -> expected
+      {:ok, expected} when is_binary(expected) and expected != "" -> expected
+      _ -> "?"
+    end
+  end
+
+  defp pad_accepted_override_source_label(expectations, row, col) do
+    case Map.fetch(expectations, {row, col}) do
+      {:ok, %{source: %{scope: :row, index: idx}}} when is_integer(idx) ->
+        "R#{idx + 1} OK"
+
+      {:ok, %{source: %{scope: :column, index: idx}}} when is_integer(idx) ->
+        "C#{idx + 1} OK"
+
+      {:ok, %{source: %{scope: :pad}}} ->
+        "OK"
+
+      {:ok, _} ->
+        "OK"
+
+      _ ->
+        "OK"
+    end
+  end
+
+  defp scope_override_active?(group, selected_matrix_id, axis, index)
+       when is_map(group) and is_binary(selected_matrix_id) and axis in [:row, :column] and
+              is_integer(index) do
+    matrix_overrides =
+      group |> Map.get(:manual_acceptances, %{}) |> Map.get(selected_matrix_id, %{})
+
+    Enum.any?(matrix_overrides, fn {_position, override} ->
+      case override do
+        %{source: %{scope: ^axis, index: ^index}} -> true
+        _ -> false
+      end
+    end)
+  end
+
+  defp scope_override_active?(_group, _selected_matrix_id, _axis, _index), do: false
+
+  defp missing_scope_override_active?(group, selected_matrix_id, axis, index)
+       when is_map(group) and is_binary(selected_matrix_id) and axis in [:row, :column] and
+              is_integer(index) do
+    key = "missing:#{axis}:#{index}"
+
+    group
+    |> Map.get(:manual_acceptances, %{})
+    |> Map.get(selected_matrix_id, %{})
+    |> Map.has_key?(key)
+  end
+
+  defp missing_scope_override_active?(_group, _selected_matrix_id, _axis, _index), do: false
+
+  defp scope_has_nonconforming_positions?(:row, index, expectations)
+       when is_integer(index) and is_map(expectations) do
+    Enum.any?(expectations, fn {{row, _column}, _label} -> row == index end)
+  end
+
+  defp scope_has_nonconforming_positions?(:column, index, expectations)
+       when is_integer(index) and is_map(expectations) do
+    Enum.any?(expectations, fn {{_row, column}, _label} -> column == index end)
+  end
+
+  defp scope_has_nonconforming_positions?(_axis, _index, _expectations), do: false
+
+  defp scope_is_extra_dimension?(axis, index, matrices, selected_matrix_id, group)
+       when axis in [:row, :column] and is_integer(index) and is_list(matrices) and is_map(group) do
+    with {:ok, leader_rows, leader_columns} <-
+           leader_dimensions_for_selected_matrix(group, matrices, selected_matrix_id),
+         %{chord_matrix: matrix} <- selected_matrix(matrices, selected_matrix_id) do
+      case axis do
+        :row -> index >= leader_rows and index < matrix.number_rows
+        :column -> index >= leader_columns and index < matrix.number_columns
+      end
+    else
+      _ -> false
+    end
+  end
+
+  defp scope_is_extra_dimension?(_axis, _index, _matrices, _selected_matrix_id, _group),
+    do: false
+
+  defp nonconforming_pad_summary_lines(expectations) when is_map(expectations) do
+    expectations
+    |> Enum.sort_by(fn {{row, col}, _label} -> {row, col} end)
+    |> Enum.map(fn {{row, col}, label} ->
+      "Row #{row + 1}, Column #{col + 1} should be #{label}"
+    end)
+  end
+
+  defp nonconforming_summary_lines(group, matrix_records, selected_id, expectations)
+       when is_map(group) and is_list(matrix_records) and is_map(expectations) do
+    pad_lines = nonconforming_pad_summary_lines(expectations)
+    dimension_lines = missing_dimension_summary_lines(group, matrix_records, selected_id)
+    pad_lines ++ dimension_lines
+  end
+
+  defp nonconforming_summary_lines(_group, _matrix_records, _selected_id, expectations)
+       when is_map(expectations) do
+    nonconforming_pad_summary_lines(expectations)
+  end
+
+  defp missing_dimension_summary_lines(group, matrix_records, selected_id) do
+    with true <- is_binary(selected_id),
+         selected when not is_nil(selected) <- Enum.find(matrix_records, &(&1.id == selected_id)),
+         leader_id when is_binary(leader_id) <- group.leader_matrix_id,
+         true <- leader_id != selected_id,
+         leader when not is_nil(leader) <- Enum.find(matrix_records, &(&1.id == leader_id)) do
+      accepted_missing_rows = accepted_missing_indices_from_group(group, selected_id, :row)
+      accepted_missing_columns = accepted_missing_indices_from_group(group, selected_id, :column)
+
+      missing_rows =
+        if selected.chord_matrix.number_rows < leader.chord_matrix.number_rows do
+          selected.chord_matrix.number_rows..(leader.chord_matrix.number_rows - 1)
+          |> Enum.reject(&MapSet.member?(accepted_missing_rows, &1))
+          |> Enum.map(fn row -> "Row #{row + 1} is missing" end)
+        else
+          []
+        end
+
+      missing_columns =
+        if selected.chord_matrix.number_columns < leader.chord_matrix.number_columns do
+          selected.chord_matrix.number_columns..(leader.chord_matrix.number_columns - 1)
+          |> Enum.reject(&MapSet.member?(accepted_missing_columns, &1))
+          |> Enum.map(fn col -> "Column #{col + 1} is missing" end)
+        else
+          []
+        end
+
+      extra_rows =
+        if selected.chord_matrix.number_rows > leader.chord_matrix.number_rows do
+          leader.chord_matrix.number_rows..(selected.chord_matrix.number_rows - 1)
+          |> Enum.reject(&scope_override_active?(group, selected_id, :row, &1))
+          |> Enum.map(fn row -> "Row #{row + 1} is extra" end)
+        else
+          []
+        end
+
+      extra_columns =
+        if selected.chord_matrix.number_columns > leader.chord_matrix.number_columns do
+          leader.chord_matrix.number_columns..(selected.chord_matrix.number_columns - 1)
+          |> Enum.reject(&scope_override_active?(group, selected_id, :column, &1))
+          |> Enum.map(fn col -> "Column #{col + 1} is extra" end)
+        else
+          []
+        end
+
+      missing_rows ++ missing_columns ++ extra_rows ++ extra_columns
+    else
+      _ -> []
+    end
+  end
+
+  defp accepted_missing_indices_from_group(group, selected_matrix_id, axis)
+       when is_map(group) and is_binary(selected_matrix_id) and axis in [:row, :column] do
+    prefix = "missing:#{axis}:"
+
+    group
+    |> Map.get(:manual_acceptances, %{})
+    |> Map.get(selected_matrix_id, %{})
+    |> Map.keys()
+    |> Enum.reduce(MapSet.new(), fn key, acc ->
+      if String.starts_with?(key, prefix) do
+        case String.replace_prefix(key, prefix, "") |> Integer.parse() do
+          {parsed, ""} when parsed >= 0 -> MapSet.put(acc, parsed)
+          _ -> acc
+        end
+      else
+        acc
+      end
+    end)
+  end
+
+  defp accepted_missing_indices_from_group(_group, _selected_matrix_id, _axis), do: MapSet.new()
 
   defp preset_attrs_from_params(params) do
     name = params["name"]
@@ -2807,6 +3900,27 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp selection_present?(selected_pad, selected_row, selected_column) do
     is_tuple(selected_pad) or is_integer(selected_row) or is_integer(selected_column)
+  end
+
+  defp maybe_select_pad_from_context_menu(socket, params) when is_map(params) do
+    case {Map.get(params, "row"), Map.get(params, "col")} do
+      {row, col} when is_binary(row) and is_binary(col) ->
+        with {:ok, parsed_row} <- parse_non_negative_integer(row),
+             {:ok, parsed_col} <- parse_non_negative_integer(col),
+             {:ok, selected_matrix} <- selected_matrix_record(socket),
+             :ok <- ensure_selected_pad_in_bounds(selected_matrix, parsed_row, parsed_col) do
+          socket
+          |> assign(:selected_pad, {parsed_row, parsed_col})
+          |> assign(:selected_row, nil)
+          |> assign(:selected_column, nil)
+          |> assign_keyboard_from_selected_pad()
+        else
+          _ -> socket
+        end
+
+      _ ->
+        socket
+    end
   end
 
   defp maybe_select_assign_chord_from_preview(socket, params, progression_id, chord_index)
@@ -3226,94 +4340,26 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     |> assign(:chart_grid, %{subbeat_xs: [], beat_xs: [], bar_xs: []})
   end
 
-  defp pad_nonconforming?(expectations, row, col) do
-    is_map(expectations) and Map.has_key?(expectations, {row, col})
-  end
-
-  defp pad_nonconforming_hint(expectations, row, col) do
-    case Map.fetch(expectations, {row, col}) do
-      {:ok, expected} when is_binary(expected) and expected != "" -> expected
-      _ -> "?"
-    end
-  end
-
-  defp nonconforming_pad_summary_lines(expectations) when is_map(expectations) do
-    expectations
-    |> Enum.sort_by(fn {{row, col}, _label} -> {row, col} end)
-    |> Enum.map(fn {{row, col}, label} ->
-      "Row #{row + 1}, Column #{col + 1} should be #{label}"
-    end)
-  end
-
-  defp nonconforming_summary_lines(group, matrix_records, selected_id, expectations)
-       when is_map(group) and is_list(matrix_records) and is_map(expectations) do
-    pad_lines = nonconforming_pad_summary_lines(expectations)
-    dimension_lines = missing_dimension_summary_lines(group, matrix_records, selected_id)
-    pad_lines ++ dimension_lines
-  end
-
-  defp nonconforming_summary_lines(_group, _matrix_records, _selected_id, expectations)
-       when is_map(expectations) do
-    nonconforming_pad_summary_lines(expectations)
-  end
-
-  defp missing_dimension_summary_lines(group, matrix_records, selected_id) do
-    with true <- is_binary(selected_id),
-         selected when not is_nil(selected) <- Enum.find(matrix_records, &(&1.id == selected_id)),
-         leader_id when is_binary(leader_id) <- group.leader_matrix_id,
-         true <- leader_id != selected_id,
-         leader when not is_nil(leader) <- Enum.find(matrix_records, &(&1.id == leader_id)) do
-      missing_rows =
-        if selected.chord_matrix.number_rows < leader.chord_matrix.number_rows do
-          selected.chord_matrix.number_rows..(leader.chord_matrix.number_rows - 1)
-          |> Enum.map(fn row -> "Row #{row + 1} is missing" end)
-        else
-          []
-        end
-
-      missing_columns =
-        if selected.chord_matrix.number_columns < leader.chord_matrix.number_columns do
-          selected.chord_matrix.number_columns..(leader.chord_matrix.number_columns - 1)
-          |> Enum.map(fn col -> "Column #{col + 1} is missing" end)
-        else
-          []
-        end
-
-      extra_rows =
-        if selected.chord_matrix.number_rows > leader.chord_matrix.number_rows do
-          leader.chord_matrix.number_rows..(selected.chord_matrix.number_rows - 1)
-          |> Enum.map(fn row -> "Row #{row + 1} is extra" end)
-        else
-          []
-        end
-
-      extra_columns =
-        if selected.chord_matrix.number_columns > leader.chord_matrix.number_columns do
-          leader.chord_matrix.number_columns..(selected.chord_matrix.number_columns - 1)
-          |> Enum.map(fn col -> "Column #{col + 1} is extra" end)
-        else
-          []
-        end
-
-      missing_rows ++ missing_columns ++ extra_rows ++ extra_columns
-    else
-      _ -> []
-    end
-  end
-
-  defp nonconforming_expectations_by_matrix_id(matrix_records) when is_list(matrix_records) do
+  defp nonconforming_expectation_maps_by_matrix_id(matrix_records) when is_list(matrix_records) do
     matrix_records
-    |> Enum.reduce(%{}, fn matrix_record, acc ->
-      expectations =
-        case ChordMatrixFolders.nonconforming_pad_expectations_against_leader(
+    |> Enum.reduce({%{}, %{}}, fn matrix_record, {pending_acc, accepted_acc} ->
+      {pending, accepted} =
+        case ChordMatrixFolders.audited_nonconforming_pad_expectations_against_leader(
                matrix_record.id,
                matrix_record.chord_matrix
              ) do
-          {:ok, result} when is_map(result) -> result
-          _ -> %{}
+          {:ok, %{pending: pending_map, accepted: accepted_map}}
+          when is_map(pending_map) and is_map(accepted_map) ->
+            {pending_map, accepted_map}
+
+          _ ->
+            {%{}, %{}}
         end
 
-      Map.put(acc, matrix_record.id, expectations)
+      {
+        Map.put(pending_acc, matrix_record.id, pending),
+        Map.put(accepted_acc, matrix_record.id, accepted)
+      }
     end)
   end
 
@@ -3363,22 +4409,30 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     ]
   end
 
-  defp row_header_classes(selected?) do
+  defp row_header_classes(selected?, accepted?) do
     [
-      "flex h-full w-full items-center justify-center rounded-sm border font-mono text-[10px] transition-colors duration-150",
+      "relative flex h-full w-full items-center justify-center rounded-sm border font-mono text-[10px] transition-colors duration-150",
       if(selected?,
         do: "border-sky-300/90 bg-sky-500/25 text-sky-100",
-        else: "border-zinc-700/80 bg-zinc-900/70 text-zinc-400 hover:border-zinc-500"
+        else:
+          if(accepted?,
+            do: "border-zinc-700/80 bg-zinc-900/70 text-zinc-300 hover:border-zinc-500",
+            else: "border-zinc-700/80 bg-zinc-900/70 text-zinc-400 hover:border-zinc-500"
+          )
       )
     ]
   end
 
-  defp column_header_classes(selected?) do
+  defp column_header_classes(selected?, accepted?) do
     [
-      "h-8 rounded-sm border font-mono text-[10px] transition-colors duration-150",
+      "relative h-8 rounded-sm border font-mono text-[10px] transition-colors duration-150",
       if(selected?,
         do: "border-sky-300/90 bg-sky-500/25 text-sky-100",
-        else: "border-zinc-700/80 bg-zinc-900/70 text-zinc-400 hover:border-zinc-500"
+        else:
+          if(accepted?,
+            do: "border-zinc-700/80 bg-zinc-900/70 text-zinc-300 hover:border-zinc-500",
+            else: "border-zinc-700/80 bg-zinc-900/70 text-zinc-400 hover:border-zinc-500"
+          )
       )
     ]
   end

@@ -6,9 +6,10 @@
    "chord_matrix_2026_12_21_12_40_01_808", "chord_matrix_2026_12_21_12_40_18_809"],
   validity: %{
     status: :invalid,
-    invalid_matrix_ids: ["chord_matrix_2026_12_06_20_02_44_4",
-     "chord_matrix_2026_12_21_12_40_01_808", "chord_matrix_2026_12_21_12_40_18_809"],
-    checked_at: "2026-12-21T13:20:20Z"
+    invalid_matrix_ids: ["chord_matrix_2026_12_21_12_40_18_809"],
+    checked_at: "2026-12-21T14:30:35Z",
+    accepted_matrix_ids: ["chord_matrix_2026_12_06_20_02_44_4",
+     "chord_matrix_2026_12_21_12_40_01_808"]
   },
   presets: [
     %{
@@ -52,7 +53,69 @@
     }
   ],
   leader_matrix_id: "chord_matrix_2026_11_29_15_21_48_6",
-  active_preset_id: "test_1_102",
+  active_preset_id: "preset_default",
   inserted_at: "2026-12-06T15:46:10Z",
-  updated_at: "2026-12-21T13:20:20Z"
+  updated_at: "2026-12-21T14:32:15Z",
+  manual_acceptances: %{
+    "chord_matrix_2026_12_06_20_02_44_4" => %{
+      "0:0" => %{
+        source: %{scope: :pad, column: 0, row: 0},
+        leader_essence: {:c, :maj, nil},
+        accepted_at: "2026-12-21T14:08:25Z"
+      },
+      "1:2" => %{leader_essence: {:e, :min, nil}, accepted_at: "2026-12-21T13:44:48Z"},
+      "3:0" => %{
+        source: %{scope: :pad, column: 0, row: 3},
+        leader_essence: {:e, :min11, nil},
+        accepted_at: "2026-12-21T14:29:38Z"
+      },
+      "scope:column:8" => %{
+        source: %{index: 8, scope: :column},
+        accepted_at: "2026-12-21T14:29:25Z"
+      },
+      "scope:row:4" => %{source: %{index: 4, scope: :row}, accepted_at: "2026-12-21T14:29:18Z"}
+    },
+    "chord_matrix_2026_12_21_12_40_01_808" => %{
+      "2:0" => %{
+        source: %{index: 2, scope: :row},
+        leader_essence: {:d, :maj11, nil},
+        accepted_at: "2026-12-21T14:30:35Z"
+      },
+      "2:1" => %{
+        source: %{index: 2, scope: :row},
+        leader_essence: {:e, :min11, nil},
+        accepted_at: "2026-12-21T14:30:35Z"
+      },
+      "2:2" => %{
+        source: %{index: 2, scope: :row},
+        leader_essence: {:f_sharp, :min7_add11, nil},
+        accepted_at: "2026-12-21T14:30:35Z"
+      },
+      "2:3" => %{
+        source: %{index: 2, scope: :row},
+        leader_essence: {:g, :maj11, nil},
+        accepted_at: "2026-12-21T14:30:35Z"
+      },
+      "2:4" => %{
+        source: %{index: 2, scope: :row},
+        leader_essence: {:a, :dom11, nil},
+        accepted_at: "2026-12-21T14:30:35Z"
+      },
+      "2:5" => %{
+        source: %{index: 2, scope: :row},
+        leader_essence: {:b, :min11, nil},
+        accepted_at: "2026-12-21T14:30:35Z"
+      },
+      "2:6" => %{
+        source: %{index: 2, scope: :row},
+        leader_essence: {:c_sharp, :min7_add11, nil},
+        accepted_at: "2026-12-21T14:30:35Z"
+      },
+      "missing:row:3" => %{
+        source: %{index: 3, scope: {:missing, :row}},
+        accepted_at: "2026-12-21T14:30:21Z"
+      },
+      "scope:row:2" => %{source: %{index: 2, scope: :row}, accepted_at: "2026-12-21T14:30:35Z"}
+    }
+  }
 }

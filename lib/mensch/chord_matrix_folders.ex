@@ -17,12 +17,14 @@ defmodule Mensch.ChordMatrixFolders do
           name: String.t(),
           matrix_ids: [String.t()],
           leader_matrix_id: String.t() | nil,
+          manual_acceptances: %{optional(String.t()) => %{optional(String.t()) => map()}},
           presets: [map()],
           active_preset_id: String.t(),
           validity: %{
-            status: :unknown | :valid | :invalid,
+            status: :unknown | :valid | :accepted | :invalid,
             checked_at: String.t() | nil,
-            invalid_matrix_ids: [String.t()]
+            invalid_matrix_ids: [String.t()],
+            accepted_matrix_ids: [String.t()]
           },
           inserted_at: String.t(),
           updated_at: String.t()
@@ -98,6 +100,7 @@ defmodule Mensch.ChordMatrixFolders do
         name: normalized_name,
         matrix_ids: [],
         leader_matrix_id: nil,
+        manual_acceptances: %{},
         presets: [default_preset()],
         active_preset_id: "preset_default",
         validity: default_validity(),
@@ -128,6 +131,8 @@ defmodule Mensch.ChordMatrixFolders do
         | matrix_ids: updated_matrix_ids,
           leader_matrix_id:
             normalize_leader_matrix_id(updated_matrix_ids, folder.leader_matrix_id),
+          manual_acceptances:
+            prune_manual_acceptances(folder.manual_acceptances, updated_matrix_ids),
           validity: calculate_group_validity(%{folder | matrix_ids: updated_matrix_ids}),
           updated_at: now_iso8601()
       }
@@ -155,6 +160,8 @@ defmodule Mensch.ChordMatrixFolders do
         | matrix_ids: updated_matrix_ids,
           leader_matrix_id:
             normalize_leader_matrix_id(updated_matrix_ids, folder.leader_matrix_id),
+          manual_acceptances:
+            prune_manual_acceptances(folder.manual_acceptances, updated_matrix_ids),
           validity: calculate_group_validity(%{folder | matrix_ids: updated_matrix_ids}),
           updated_at: now_iso8601()
       }
@@ -278,6 +285,357 @@ defmodule Mensch.ChordMatrixFolders do
   end
 
   def recalculate_group_validity_for_matrix(_matrix_id), do: {:error, :invalid_params}
+
+  @spec accept_group_matrix_pad_override(
+          String.t(),
+          String.t(),
+          non_neg_integer(),
+          non_neg_integer()
+        ) ::
+          {:ok, folder_record()} | {:error, term()}
+  def accept_group_matrix_pad_override(group_id, matrix_id, row, column)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(row) and is_integer(column) and
+             row >= 0 and column >= 0 do
+    with {:ok, group} <- fetch_folder(group_id),
+         true <- matrix_id in group.matrix_ids,
+         leader_id when is_binary(leader_id) <- group.leader_matrix_id,
+         true <- leader_id != matrix_id,
+         {:ok, leader_record} <- ChordMatrices.fetch_chord_matrix(leader_id),
+         {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id),
+         true <- row < leader_record.chord_matrix.number_rows,
+         true <- column < leader_record.chord_matrix.number_columns,
+         true <- row < matrix_record.chord_matrix.number_rows,
+         true <- column < matrix_record.chord_matrix.number_columns do
+      leader_assignment = ChordMatrix.assignment_at(leader_record.chord_matrix, row, column)
+      candidate_assignment = ChordMatrix.assignment_at(matrix_record.chord_matrix, row, column)
+
+      if assignment_essence(leader_assignment) == assignment_essence(candidate_assignment) do
+        {:error, :pad_not_nonconforming}
+      else
+        position_key = position_key(row, column)
+
+        matrix_overrides =
+          group.manual_acceptances
+          |> Map.get(matrix_id, %{})
+          |> Map.put(position_key, %{
+            leader_essence: assignment_essence(leader_assignment),
+            source: %{scope: :pad, row: row, column: column},
+            accepted_at: now_iso8601()
+          })
+
+        manual_acceptances = Map.put(group.manual_acceptances, matrix_id, matrix_overrides)
+
+        updated = %{
+          group
+          | manual_acceptances: manual_acceptances,
+            validity: calculate_group_validity(%{group | manual_acceptances: manual_acceptances}),
+            updated_at: now_iso8601()
+        }
+
+        persist_folder(updated)
+      end
+    else
+      false -> {:error, :invalid_pad}
+      nil -> {:error, :leader_missing}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def accept_group_matrix_pad_override(_group_id, _matrix_id, _row, _column),
+    do: {:error, :invalid_params}
+
+  @spec accept_group_matrix_row_override(String.t(), String.t(), non_neg_integer()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def accept_group_matrix_row_override(group_id, matrix_id, row)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(row) and row >= 0 do
+    accept_group_matrix_axis_override(group_id, matrix_id, :row, row)
+  end
+
+  def accept_group_matrix_row_override(_group_id, _matrix_id, _row),
+    do: {:error, :invalid_params}
+
+  @spec remove_group_matrix_row_override(String.t(), String.t(), non_neg_integer()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def remove_group_matrix_row_override(group_id, matrix_id, row)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(row) and row >= 0 do
+    remove_group_matrix_axis_override(group_id, matrix_id, :row, row)
+  end
+
+  def remove_group_matrix_row_override(_group_id, _matrix_id, _row),
+    do: {:error, :invalid_params}
+
+  @spec accept_group_matrix_column_override(String.t(), String.t(), non_neg_integer()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def accept_group_matrix_column_override(group_id, matrix_id, column)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(column) and column >= 0 do
+    accept_group_matrix_axis_override(group_id, matrix_id, :column, column)
+  end
+
+  def accept_group_matrix_column_override(_group_id, _matrix_id, _column),
+    do: {:error, :invalid_params}
+
+  @spec remove_group_matrix_column_override(String.t(), String.t(), non_neg_integer()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def remove_group_matrix_column_override(group_id, matrix_id, column)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(column) and column >= 0 do
+    remove_group_matrix_axis_override(group_id, matrix_id, :column, column)
+  end
+
+  def remove_group_matrix_column_override(_group_id, _matrix_id, _column),
+    do: {:error, :invalid_params}
+
+  @spec accept_group_matrix_missing_row_override(String.t(), String.t(), non_neg_integer()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def accept_group_matrix_missing_row_override(group_id, matrix_id, row)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(row) and row >= 0 do
+    accept_group_matrix_missing_dimension_override(group_id, matrix_id, :row, row)
+  end
+
+  def accept_group_matrix_missing_row_override(_group_id, _matrix_id, _row),
+    do: {:error, :invalid_params}
+
+  @spec remove_group_matrix_missing_row_override(String.t(), String.t(), non_neg_integer()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def remove_group_matrix_missing_row_override(group_id, matrix_id, row)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(row) and row >= 0 do
+    remove_group_matrix_missing_dimension_override(group_id, matrix_id, :row, row)
+  end
+
+  def remove_group_matrix_missing_row_override(_group_id, _matrix_id, _row),
+    do: {:error, :invalid_params}
+
+  @spec accept_group_matrix_missing_column_override(String.t(), String.t(), non_neg_integer()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def accept_group_matrix_missing_column_override(group_id, matrix_id, column)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(column) and column >= 0 do
+    accept_group_matrix_missing_dimension_override(group_id, matrix_id, :column, column)
+  end
+
+  def accept_group_matrix_missing_column_override(_group_id, _matrix_id, _column),
+    do: {:error, :invalid_params}
+
+  @spec remove_group_matrix_missing_column_override(String.t(), String.t(), non_neg_integer()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def remove_group_matrix_missing_column_override(group_id, matrix_id, column)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(column) and column >= 0 do
+    remove_group_matrix_missing_dimension_override(group_id, matrix_id, :column, column)
+  end
+
+  def remove_group_matrix_missing_column_override(_group_id, _matrix_id, _column),
+    do: {:error, :invalid_params}
+
+  @spec remove_group_matrix_pad_override(
+          String.t(),
+          String.t(),
+          non_neg_integer(),
+          non_neg_integer()
+        ) ::
+          {:ok, folder_record()} | {:error, term()}
+  def remove_group_matrix_pad_override(group_id, matrix_id, row, column)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(row) and is_integer(column) and
+             row >= 0 and column >= 0 do
+    with {:ok, group} <- fetch_folder(group_id),
+         true <- matrix_id in group.matrix_ids do
+      key = position_key(row, column)
+      matrix_overrides = group.manual_acceptances |> Map.get(matrix_id, %{})
+
+      if Map.has_key?(matrix_overrides, key) do
+        updated_matrix_overrides = Map.delete(matrix_overrides, key)
+
+        manual_acceptances =
+          if map_size(updated_matrix_overrides) == 0 do
+            Map.delete(group.manual_acceptances, matrix_id)
+          else
+            Map.put(group.manual_acceptances, matrix_id, updated_matrix_overrides)
+          end
+
+        updated = %{
+          group
+          | manual_acceptances: manual_acceptances,
+            validity: calculate_group_validity(%{group | manual_acceptances: manual_acceptances}),
+            updated_at: now_iso8601()
+        }
+
+        persist_folder(updated)
+      else
+        {:error, :pad_not_accepted}
+      end
+    else
+      false -> {:error, :invalid_pad}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def remove_group_matrix_pad_override(_group_id, _matrix_id, _row, _column),
+    do: {:error, :invalid_params}
+
+  @spec drop_group_matrix_pad_override(
+          String.t(),
+          String.t(),
+          non_neg_integer(),
+          non_neg_integer()
+        ) :: {:ok, folder_record()} | {:error, term()}
+  def drop_group_matrix_pad_override(group_id, matrix_id, row, column)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(row) and is_integer(column) and
+             row >= 0 and column >= 0 do
+    drop_group_matrix_overrides(group_id, matrix_id, fn per_position ->
+      Map.delete(per_position, position_key(row, column))
+    end)
+  end
+
+  def drop_group_matrix_pad_override(_group_id, _matrix_id, _row, _column),
+    do: {:error, :invalid_params}
+
+  @spec drop_group_matrix_row_overrides(String.t(), String.t(), non_neg_integer()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def drop_group_matrix_row_overrides(group_id, matrix_id, row)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(row) and row >= 0 do
+    drop_group_matrix_overrides(group_id, matrix_id, fn per_position ->
+      per_position
+      |> Enum.reject(fn {position, _override} ->
+        case parse_position_key(position) do
+          {^row, _column} -> true
+          _ -> false
+        end
+      end)
+      |> Map.new()
+    end)
+  end
+
+  def drop_group_matrix_row_overrides(_group_id, _matrix_id, _row),
+    do: {:error, :invalid_params}
+
+  @spec drop_group_matrix_column_overrides(String.t(), String.t(), non_neg_integer()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def drop_group_matrix_column_overrides(group_id, matrix_id, column)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(column) and column >= 0 do
+    drop_group_matrix_overrides(group_id, matrix_id, fn per_position ->
+      per_position
+      |> Enum.reject(fn {position, _override} ->
+        case parse_position_key(position) do
+          {_row, ^column} -> true
+          _ -> false
+        end
+      end)
+      |> Map.new()
+    end)
+  end
+
+  def drop_group_matrix_column_overrides(_group_id, _matrix_id, _column),
+    do: {:error, :invalid_params}
+
+  @spec remap_group_matrix_overrides_after_row_removed(String.t(), String.t(), non_neg_integer()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def remap_group_matrix_overrides_after_row_removed(group_id, matrix_id, removed_row)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(removed_row) and
+             removed_row >= 0 do
+    drop_group_matrix_overrides(group_id, matrix_id, fn per_position ->
+      per_position
+      |> Enum.reduce(%{}, fn {position, override}, acc ->
+        cond do
+          match?({_, _}, parse_position_key(position)) ->
+            case parse_position_key(position) do
+              {^removed_row, _column} ->
+                acc
+
+              {row, column} when row > removed_row ->
+                Map.put(acc, position_key(row - 1, column), override)
+
+              {row, column} ->
+                Map.put(acc, position_key(row, column), override)
+            end
+
+          match?({:row, _}, parse_scope_key(position)) ->
+            case parse_scope_key(position) do
+              {:row, ^removed_row} ->
+                acc
+
+              {:row, row} when row > removed_row ->
+                Map.put(acc, scope_key(:row, row - 1), override)
+
+              {:row, row} ->
+                Map.put(acc, scope_key(:row, row), override)
+            end
+
+          match?({:row, _}, parse_missing_scope_key(position)) ->
+            case parse_missing_scope_key(position) do
+              {:row, ^removed_row} ->
+                acc
+
+              {:row, row} when row > removed_row ->
+                Map.put(acc, missing_scope_key(:row, row - 1), override)
+
+              {:row, row} ->
+                Map.put(acc, missing_scope_key(:row, row), override)
+            end
+
+          true ->
+            Map.put(acc, position, override)
+        end
+      end)
+    end)
+  end
+
+  def remap_group_matrix_overrides_after_row_removed(_group_id, _matrix_id, _removed_row),
+    do: {:error, :invalid_params}
+
+  @spec remap_group_matrix_overrides_after_column_removed(
+          String.t(),
+          String.t(),
+          non_neg_integer()
+        ) :: {:ok, folder_record()} | {:error, term()}
+  def remap_group_matrix_overrides_after_column_removed(group_id, matrix_id, removed_column)
+      when is_binary(group_id) and is_binary(matrix_id) and is_integer(removed_column) and
+             removed_column >= 0 do
+    drop_group_matrix_overrides(group_id, matrix_id, fn per_position ->
+      per_position
+      |> Enum.reduce(%{}, fn {position, override}, acc ->
+        cond do
+          match?({_, _}, parse_position_key(position)) ->
+            case parse_position_key(position) do
+              {_row, ^removed_column} ->
+                acc
+
+              {row, column} when column > removed_column ->
+                Map.put(acc, position_key(row, column - 1), override)
+
+              {row, column} ->
+                Map.put(acc, position_key(row, column), override)
+            end
+
+          match?({:column, _}, parse_scope_key(position)) ->
+            case parse_scope_key(position) do
+              {:column, ^removed_column} ->
+                acc
+
+              {:column, column} when column > removed_column ->
+                Map.put(acc, scope_key(:column, column - 1), override)
+
+              {:column, column} ->
+                Map.put(acc, scope_key(:column, column), override)
+            end
+
+          match?({:column, _}, parse_missing_scope_key(position)) ->
+            case parse_missing_scope_key(position) do
+              {:column, ^removed_column} ->
+                acc
+
+              {:column, column} when column > removed_column ->
+                Map.put(acc, missing_scope_key(:column, column - 1), override)
+
+              {:column, column} ->
+                Map.put(acc, missing_scope_key(:column, column), override)
+            end
+
+          true ->
+            Map.put(acc, position, override)
+        end
+      end)
+    end)
+  end
+
+  def remap_group_matrix_overrides_after_column_removed(_group_id, _matrix_id, _removed_column),
+    do: {:error, :invalid_params}
 
   @spec group_for_matrix(String.t()) :: {:ok, folder_record()} | {:error, term()}
   def group_for_matrix(matrix_id) when is_binary(matrix_id),
@@ -501,6 +859,85 @@ defmodule Mensch.ChordMatrixFolders do
   def nonconforming_pad_expectations_against_leader(_matrix_id, _chord_matrix),
     do: {:error, :invalid_params}
 
+  @spec audited_nonconforming_pad_expectations_against_leader(String.t(), ChordMatrix.t()) ::
+          {:ok,
+           %{
+             pending: %{optional({non_neg_integer(), non_neg_integer()}) => String.t()},
+             accepted: %{
+               optional({non_neg_integer(), non_neg_integer()}) => %{
+                 expected: String.t(),
+                 source: map()
+               }
+             }
+           }}
+          | {:error, term()}
+  def audited_nonconforming_pad_expectations_against_leader(
+        matrix_id,
+        %ChordMatrix{} = chord_matrix
+      )
+      when is_binary(matrix_id) do
+    case find_group_by_matrix_id(matrix_id) do
+      {:ok, group} ->
+        leader_id = List.first(group.matrix_ids)
+
+        cond do
+          is_nil(leader_id) ->
+            {:ok, %{pending: %{}, accepted: %{}}}
+
+          leader_id == matrix_id ->
+            {:ok, %{pending: %{}, accepted: %{}}}
+
+          true ->
+            with {:ok, leader_record} <- ChordMatrices.fetch_chord_matrix(leader_id),
+                 expectations <-
+                   nonconforming_expectations(leader_record.chord_matrix, chord_matrix) do
+              accepted_positions =
+                accepted_positions_for_matrix(
+                  Map.get(group, :manual_acceptances, %{}),
+                  matrix_id,
+                  leader_record.chord_matrix,
+                  chord_matrix,
+                  expectations
+                )
+
+              accepted_map =
+                expectations
+                |> Enum.reduce(%{}, fn {{row, column} = position, label}, acc ->
+                  if MapSet.member?(accepted_positions, position) do
+                    Map.put(acc, position, %{
+                      expected: label,
+                      source:
+                        accepted_override_source_for_position(
+                          Map.get(group, :manual_acceptances, %{}),
+                          matrix_id,
+                          row,
+                          column
+                        )
+                    })
+                  else
+                    acc
+                  end
+                end)
+
+              pending_map =
+                expectations
+                |> Enum.reject(fn {position, _label} ->
+                  MapSet.member?(accepted_positions, position)
+                end)
+                |> Map.new()
+
+              {:ok, %{pending: pending_map, accepted: accepted_map}}
+            end
+        end
+
+      {:error, :not_found} ->
+        {:ok, %{pending: %{}, accepted: %{}}}
+    end
+  end
+
+  def audited_nonconforming_pad_expectations_against_leader(_matrix_id, _chord_matrix),
+    do: {:error, :invalid_params}
+
   @spec purge_ungrouped_matrices() :: {:ok, [String.t()]} | {:error, term()}
   def purge_ungrouped_matrices do
     grouped_ids = grouped_matrix_ids()
@@ -559,6 +996,7 @@ defmodule Mensch.ChordMatrixFolders do
          true <- is_list(matrix_ids),
          true <- Enum.all?(matrix_ids, &is_binary/1),
          {:ok, leader_matrix_id} <- fetch_optional_leader(record),
+         {:ok, manual_acceptances} <- fetch_optional_manual_acceptances(record),
          {:ok, presets, active_preset_id} <- fetch_optional_presets(record, matrix_ids),
          {:ok, validity} <- fetch_optional_validity(record),
          {:ok, inserted_at} <- fetch_required_field(record, :inserted_at),
@@ -572,6 +1010,7 @@ defmodule Mensch.ChordMatrixFolders do
          name: String.trim(name),
          matrix_ids: matrix_ids,
          leader_matrix_id: normalize_leader_matrix_id(matrix_ids, leader_matrix_id),
+         manual_acceptances: prune_manual_acceptances(manual_acceptances, matrix_ids),
          presets: presets,
          active_preset_id: active_preset_id,
          validity: validity,
@@ -613,14 +1052,62 @@ defmodule Mensch.ChordMatrixFolders do
     validity = Map.get(record, :validity, default_validity())
 
     case validity do
-      %{status: status, checked_at: checked_at, invalid_matrix_ids: invalid_matrix_ids}
-      when status in [:unknown, :valid, :invalid] and
+      %{
+        status: status,
+        checked_at: checked_at,
+        invalid_matrix_ids: invalid_matrix_ids,
+        accepted_matrix_ids: accepted_matrix_ids
+      }
+      when status in [:unknown, :valid, :accepted, :invalid] and
              (is_nil(checked_at) or is_binary(checked_at)) and is_list(invalid_matrix_ids) ->
-        if Enum.all?(invalid_matrix_ids, &is_binary/1) do
-          {:ok, validity}
+        if Enum.all?(invalid_matrix_ids, &is_binary/1) and
+             is_list(accepted_matrix_ids) and
+             Enum.all?(accepted_matrix_ids, &is_binary/1) do
+          {:ok,
+           %{
+             status: status,
+             checked_at: checked_at,
+             invalid_matrix_ids: invalid_matrix_ids,
+             accepted_matrix_ids: accepted_matrix_ids
+           }}
         else
           {:error, :invalid_folder_format}
         end
+
+      %{status: status, checked_at: checked_at, invalid_matrix_ids: invalid_matrix_ids}
+      when status in [:unknown, :valid, :accepted, :invalid] and
+             (is_nil(checked_at) or is_binary(checked_at)) and is_list(invalid_matrix_ids) ->
+        if Enum.all?(invalid_matrix_ids, &is_binary/1) do
+          {:ok,
+           %{
+             status: status,
+             checked_at: checked_at,
+             invalid_matrix_ids: invalid_matrix_ids,
+             accepted_matrix_ids: []
+           }}
+        else
+          {:error, :invalid_folder_format}
+        end
+
+      _ ->
+        {:error, :invalid_folder_format}
+    end
+  end
+
+  defp fetch_optional_manual_acceptances(record) when is_map(record) do
+    manual_acceptances = Map.get(record, :manual_acceptances, %{})
+
+    case manual_acceptances do
+      map when is_map(map) ->
+        valid? =
+          Enum.all?(map, fn {matrix_id, per_position} ->
+            is_binary(matrix_id) and is_map(per_position) and
+              Enum.all?(per_position, fn {position_key, override} ->
+                is_binary(position_key) and is_map(override)
+              end)
+          end)
+
+        if valid?, do: {:ok, map}, else: {:error, :invalid_folder_format}
 
       _ ->
         {:error, :invalid_folder_format}
@@ -684,7 +1171,7 @@ defmodule Mensch.ChordMatrixFolders do
   defp parse_required_string(_value), do: {:error, :name_required}
 
   defp default_validity do
-    %{status: :unknown, checked_at: nil, invalid_matrix_ids: []}
+    %{status: :unknown, checked_at: nil, invalid_matrix_ids: [], accepted_matrix_ids: []}
   end
 
   defp default_preset do
@@ -770,53 +1257,130 @@ defmodule Mensch.ChordMatrixFolders do
     default_validity()
   end
 
-  defp calculate_group_validity(%{matrix_ids: [leader_id | other_ids]}) do
+  defp calculate_group_validity(%{
+         matrix_ids: [leader_id | other_ids],
+         manual_acceptances: manual_acceptances
+       })
+       when is_map(manual_acceptances) do
     now = now_iso8601()
 
     case ChordMatrices.fetch_chord_matrix(leader_id) do
       {:ok, leader_record} ->
-        invalid_matrix_ids =
-          Enum.filter(other_ids, fn matrix_id ->
+        {invalid_matrix_ids, accepted_matrix_ids} =
+          Enum.reduce(other_ids, {[], []}, fn matrix_id, {invalid_acc, accepted_acc} ->
             case ChordMatrices.fetch_chord_matrix(matrix_id) do
               {:ok, matrix_record} ->
-                not matrix_consistent_with_leader?(
-                  leader_record.chord_matrix,
-                  matrix_record.chord_matrix
-                )
+                candidate = matrix_record.chord_matrix
+                leader = leader_record.chord_matrix
+
+                expectations = nonconforming_expectations(leader, candidate)
+
+                accepted_positions =
+                  accepted_positions_for_matrix(
+                    manual_acceptances,
+                    matrix_id,
+                    leader,
+                    candidate,
+                    expectations
+                  )
+
+                unresolved_pad_count =
+                  expectations
+                  |> Map.keys()
+                  |> Enum.reject(&MapSet.member?(accepted_positions, &1))
+                  |> length()
+
+                matrix_overrides = Map.get(manual_acceptances, matrix_id, %{})
+
+                missing_rows = missing_row_indices(leader, candidate)
+                missing_columns = missing_column_indices(leader, candidate)
+                extra_rows = extra_row_indices(leader, candidate)
+                extra_columns = extra_column_indices(leader, candidate)
+
+                accepted_missing_rows = accepted_missing_indices(matrix_overrides, :row)
+                accepted_missing_columns = accepted_missing_indices(matrix_overrides, :column)
+                accepted_scope_rows = accepted_scope_indices(matrix_overrides, :row)
+                accepted_scope_columns = accepted_scope_indices(matrix_overrides, :column)
+
+                unresolved_missing_rows =
+                  Enum.reject(missing_rows, &MapSet.member?(accepted_missing_rows, &1))
+
+                unresolved_missing_columns =
+                  Enum.reject(missing_columns, &MapSet.member?(accepted_missing_columns, &1))
+
+                unresolved_extra_rows =
+                  Enum.reject(extra_rows, &MapSet.member?(accepted_scope_rows, &1))
+
+                unresolved_extra_columns =
+                  Enum.reject(extra_columns, &MapSet.member?(accepted_scope_columns, &1))
+
+                accepted_any? =
+                  MapSet.size(accepted_positions) > 0 or
+                    accepted_missing_rows != MapSet.new() or
+                    accepted_missing_columns != MapSet.new() or
+                    accepted_scope_rows != MapSet.new() or
+                    accepted_scope_columns != MapSet.new()
+
+                cond do
+                  unresolved_pad_count == 0 and
+                    unresolved_missing_rows == [] and
+                    unresolved_missing_columns == [] and
+                    unresolved_extra_rows == [] and
+                    unresolved_extra_columns == [] and not accepted_any? ->
+                    {invalid_acc, accepted_acc}
+
+                  unresolved_pad_count == 0 and
+                    unresolved_missing_rows == [] and
+                    unresolved_missing_columns == [] and
+                    unresolved_extra_rows == [] and
+                      unresolved_extra_columns == [] ->
+                    {invalid_acc, [matrix_id | accepted_acc]}
+
+                  true ->
+                    {[matrix_id | invalid_acc], accepted_acc}
+                end
 
               {:error, _reason} ->
-                true
+                {[matrix_id | invalid_acc], accepted_acc}
             end
           end)
 
-        if invalid_matrix_ids == [] do
-          %{status: :valid, checked_at: now, invalid_matrix_ids: []}
+        invalid_matrix_ids = Enum.reverse(invalid_matrix_ids)
+        accepted_matrix_ids = Enum.reverse(accepted_matrix_ids)
+
+        if invalid_matrix_ids != [] do
+          %{
+            status: :invalid,
+            checked_at: now,
+            invalid_matrix_ids: invalid_matrix_ids,
+            accepted_matrix_ids: accepted_matrix_ids
+          }
         else
-          %{status: :invalid, checked_at: now, invalid_matrix_ids: invalid_matrix_ids}
+          status = if accepted_matrix_ids == [], do: :valid, else: :accepted
+
+          %{
+            status: status,
+            checked_at: now,
+            invalid_matrix_ids: [],
+            accepted_matrix_ids: accepted_matrix_ids
+          }
         end
 
       {:error, _reason} ->
-        %{status: :invalid, checked_at: now, invalid_matrix_ids: other_ids}
+        %{
+          status: :invalid,
+          checked_at: now,
+          invalid_matrix_ids: other_ids,
+          accepted_matrix_ids: []
+        }
     end
   end
 
-  defp matrix_consistent_with_leader?(%ChordMatrix{} = leader, %ChordMatrix{} = candidate) do
-    if leader.number_rows != candidate.number_rows or
-         leader.number_columns != candidate.number_columns do
-      false
-    else
-      all_positions =
-        for row <- 0..(leader.number_rows - 1),
-            col <- 0..(leader.number_columns - 1),
-            do: {row, col}
-
-      Enum.all?(all_positions, fn {row, col} ->
-        leader_assignment = ChordMatrix.assignment_at(leader, row, col)
-        candidate_assignment = ChordMatrix.assignment_at(candidate, row, col)
-
-        assignment_essence(leader_assignment) == assignment_essence(candidate_assignment)
-      end)
-    end
+  defp calculate_group_validity(%{matrix_ids: [leader_id | other_ids]}) do
+    calculate_group_validity(%{
+      matrix_ids: [leader_id | other_ids],
+      manual_acceptances: %{}
+    })
   end
 
   defp assignment_essence(nil), do: nil
@@ -894,6 +1458,384 @@ defmodule Mensch.ChordMatrixFolders do
     |> case do
       nil -> {:error, :not_found}
       group -> {:ok, group}
+    end
+  end
+
+  defp accepted_positions_for_matrix(
+         manual_acceptances,
+         matrix_id,
+         leader,
+         candidate,
+         expectations
+       )
+       when is_map(manual_acceptances) and is_binary(matrix_id) and is_map(expectations) do
+    matrix_overrides = Map.get(manual_acceptances, matrix_id, %{})
+
+    expectations
+    |> Map.keys()
+    |> Enum.reduce(MapSet.new(), fn {row, column} = position, acc ->
+      position_key = position_key(row, column)
+
+      override = Map.get(matrix_overrides, position_key)
+
+      leader_assignment = ChordMatrix.assignment_at(leader, row, column)
+      candidate_assignment = ChordMatrix.assignment_at(candidate, row, column)
+
+      if is_map(override) and
+           Map.get(override, :leader_essence) == assignment_essence(leader_assignment) and
+           assignment_essence(leader_assignment) != assignment_essence(candidate_assignment) do
+        MapSet.put(acc, position)
+      else
+        acc
+      end
+    end)
+  end
+
+  defp accepted_override_source_for_position(manual_acceptances, matrix_id, row, column)
+       when is_map(manual_acceptances) and is_binary(matrix_id) and is_integer(row) and
+              is_integer(column) do
+    matrix_overrides = Map.get(manual_acceptances, matrix_id, %{})
+
+    case Map.get(matrix_overrides, position_key(row, column)) do
+      %{source: source} when is_map(source) -> source
+      _ -> %{scope: :pad, row: row, column: column}
+    end
+  end
+
+  defp accepted_override_source_for_position(_manual_acceptances, _matrix_id, row, column),
+    do: %{scope: :pad, row: row, column: column}
+
+  defp prune_manual_acceptances(manual_acceptances, matrix_ids)
+       when is_map(manual_acceptances) and is_list(matrix_ids) do
+    allowed = MapSet.new(matrix_ids)
+
+    manual_acceptances
+    |> Enum.filter(fn {matrix_id, _per_position} -> MapSet.member?(allowed, matrix_id) end)
+    |> Map.new()
+  end
+
+  defp position_key(row, column) when is_integer(row) and is_integer(column),
+    do: "#{row}:#{column}"
+
+  defp scope_key(:row, index) when is_integer(index), do: "scope:row:#{index}"
+  defp scope_key(:column, index) when is_integer(index), do: "scope:column:#{index}"
+  defp scope_key(_scope, _index), do: nil
+
+  defp missing_scope_key(:row, index) when is_integer(index), do: "missing:row:#{index}"
+  defp missing_scope_key(:column, index) when is_integer(index), do: "missing:column:#{index}"
+  defp missing_scope_key(_scope, _index), do: nil
+
+  defp accept_group_matrix_axis_override(group_id, matrix_id, axis, index)
+       when axis in [:row, :column] and is_integer(index) and index >= 0 do
+    with {:ok, group} <- fetch_folder(group_id),
+         true <- matrix_id in group.matrix_ids,
+         leader_id when is_binary(leader_id) <- group.leader_matrix_id,
+         true <- leader_id != matrix_id,
+         {:ok, leader_record} <- ChordMatrices.fetch_chord_matrix(leader_id),
+         {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id) do
+      leader = leader_record.chord_matrix
+      candidate = matrix_record.chord_matrix
+      expectations = nonconforming_expectations(leader, candidate)
+
+      row_col_positions =
+        expectations
+        |> Enum.filter(fn {{row, column}, _label} ->
+          case axis do
+            :row -> row == index
+            :column -> column == index
+          end
+        end)
+
+      extra_scope? =
+        case axis do
+          :row -> index >= leader.number_rows and index < candidate.number_rows
+          :column -> index >= leader.number_columns and index < candidate.number_columns
+        end
+
+      if row_col_positions == [] and not extra_scope? do
+        {:error, :scope_not_nonconforming}
+      else
+        matrix_overrides = Map.get(group.manual_acceptances, matrix_id, %{})
+
+        merged_overrides_with_pads =
+          Enum.reduce(row_col_positions, matrix_overrides, fn {{row, column}, _label}, acc ->
+            leader_assignment =
+              if row < leader.number_rows and column < leader.number_columns do
+                ChordMatrix.assignment_at(leader, row, column)
+              else
+                nil
+              end
+
+            Map.put(acc, position_key(row, column), %{
+              leader_essence: assignment_essence(leader_assignment),
+              source: %{scope: axis, index: index},
+              accepted_at: now_iso8601()
+            })
+          end)
+
+        merged_overrides =
+          case scope_key(axis, index) do
+            key when is_binary(key) ->
+              Map.put(merged_overrides_with_pads, key, %{
+                source: %{scope: axis, index: index},
+                accepted_at: now_iso8601()
+              })
+
+            _ ->
+              merged_overrides_with_pads
+          end
+
+        manual_acceptances = Map.put(group.manual_acceptances, matrix_id, merged_overrides)
+
+        updated = %{
+          group
+          | manual_acceptances: manual_acceptances,
+            validity: calculate_group_validity(%{group | manual_acceptances: manual_acceptances}),
+            updated_at: now_iso8601()
+        }
+
+        persist_folder(updated)
+      end
+    else
+      false -> {:error, :invalid_pad}
+      nil -> {:error, :leader_missing}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp remove_group_matrix_axis_override(group_id, matrix_id, axis, index)
+       when axis in [:row, :column] and is_integer(index) and index >= 0 do
+    drop_group_matrix_overrides(group_id, matrix_id, fn per_position ->
+      per_position
+      |> Enum.reject(fn {_position, override} ->
+        override_scope_matches?(override, axis, index)
+      end)
+      |> Map.new()
+    end)
+  end
+
+  defp accept_group_matrix_missing_dimension_override(group_id, matrix_id, axis, index)
+       when axis in [:row, :column] and is_integer(index) and index >= 0 do
+    with {:ok, group} <- fetch_folder(group_id),
+         true <- matrix_id in group.matrix_ids,
+         leader_id when is_binary(leader_id) <- group.leader_matrix_id,
+         true <- leader_id != matrix_id,
+         {:ok, leader_record} <- ChordMatrices.fetch_chord_matrix(leader_id),
+         {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id),
+         true <-
+           missing_dimension_index?(
+             leader_record.chord_matrix,
+             matrix_record.chord_matrix,
+             axis,
+             index
+           ),
+         key when is_binary(key) <- missing_scope_key(axis, index) do
+      matrix_overrides = Map.get(group.manual_acceptances, matrix_id, %{})
+
+      merged_overrides =
+        Map.put(matrix_overrides, key, %{
+          source: %{scope: {:missing, axis}, index: index},
+          accepted_at: now_iso8601()
+        })
+
+      manual_acceptances = Map.put(group.manual_acceptances, matrix_id, merged_overrides)
+
+      updated = %{
+        group
+        | manual_acceptances: manual_acceptances,
+          validity: calculate_group_validity(%{group | manual_acceptances: manual_acceptances}),
+          updated_at: now_iso8601()
+      }
+
+      persist_folder(updated)
+    else
+      false -> {:error, :invalid_pad}
+      nil -> {:error, :leader_missing}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp remove_group_matrix_missing_dimension_override(group_id, matrix_id, axis, index)
+       when axis in [:row, :column] and is_integer(index) and index >= 0 do
+    key = missing_scope_key(axis, index)
+
+    drop_group_matrix_overrides(group_id, matrix_id, fn per_position ->
+      if is_binary(key), do: Map.delete(per_position, key), else: per_position
+    end)
+  end
+
+  defp override_scope_matches?(override, axis, index) when is_map(override) do
+    case Map.get(override, :source) do
+      %{scope: ^axis, index: ^index} -> true
+      _ -> false
+    end
+  end
+
+  defp override_scope_matches?(_override, _axis, _index), do: false
+
+  defp accepted_missing_indices(matrix_overrides, axis)
+       when is_map(matrix_overrides) and axis in [:row, :column] do
+    prefix = "missing:#{axis}:"
+
+    matrix_overrides
+    |> Map.keys()
+    |> Enum.reduce(MapSet.new(), fn key, acc ->
+      if String.starts_with?(key, prefix) do
+        case String.replace_prefix(key, prefix, "") |> Integer.parse() do
+          {parsed, ""} when parsed >= 0 -> MapSet.put(acc, parsed)
+          _ -> acc
+        end
+      else
+        acc
+      end
+    end)
+  end
+
+  defp accepted_missing_indices(_matrix_overrides, _axis), do: MapSet.new()
+
+  defp accepted_scope_indices(matrix_overrides, axis)
+       when is_map(matrix_overrides) and axis in [:row, :column] do
+    prefix = "scope:#{axis}:"
+
+    matrix_overrides
+    |> Map.keys()
+    |> Enum.reduce(MapSet.new(), fn key, acc ->
+      if String.starts_with?(key, prefix) do
+        case String.replace_prefix(key, prefix, "") |> Integer.parse() do
+          {parsed, ""} when parsed >= 0 -> MapSet.put(acc, parsed)
+          _ -> acc
+        end
+      else
+        acc
+      end
+    end)
+  end
+
+  defp accepted_scope_indices(_matrix_overrides, _axis), do: MapSet.new()
+
+  defp missing_row_indices(leader, candidate) do
+    if candidate.number_rows < leader.number_rows do
+      Enum.to_list(candidate.number_rows..(leader.number_rows - 1))
+    else
+      []
+    end
+  end
+
+  defp missing_column_indices(leader, candidate) do
+    if candidate.number_columns < leader.number_columns do
+      Enum.to_list(candidate.number_columns..(leader.number_columns - 1))
+    else
+      []
+    end
+  end
+
+  defp extra_row_indices(leader, candidate) do
+    if candidate.number_rows > leader.number_rows do
+      Enum.to_list(leader.number_rows..(candidate.number_rows - 1))
+    else
+      []
+    end
+  end
+
+  defp extra_column_indices(leader, candidate) do
+    if candidate.number_columns > leader.number_columns do
+      Enum.to_list(leader.number_columns..(candidate.number_columns - 1))
+    else
+      []
+    end
+  end
+
+  defp missing_dimension_index?(leader, candidate, :row, index) do
+    candidate.number_rows < leader.number_rows and index >= candidate.number_rows and
+      index < leader.number_rows
+  end
+
+  defp missing_dimension_index?(leader, candidate, :column, index) do
+    candidate.number_columns < leader.number_columns and index >= candidate.number_columns and
+      index < leader.number_columns
+  end
+
+  defp parse_position_key(position) when is_binary(position) do
+    case String.split(position, ":", parts: 2) do
+      [row_str, column_str] ->
+        with {row, ""} <- Integer.parse(row_str),
+             {column, ""} <- Integer.parse(column_str),
+             true <- row >= 0 and column >= 0 do
+          {row, column}
+        else
+          _ -> :error
+        end
+
+      _ ->
+        :error
+    end
+  end
+
+  defp parse_position_key(_position), do: :error
+
+  defp parse_scope_key(position) when is_binary(position) do
+    case String.split(position, ":", parts: 3) do
+      ["scope", axis, index_str] ->
+        with axis when axis in ["row", "column"] <- axis,
+             {index, ""} <- Integer.parse(index_str),
+             true <- index >= 0 do
+          parsed_axis = if(axis == "row", do: :row, else: :column)
+          {parsed_axis, index}
+        else
+          _ -> :error
+        end
+
+      _ ->
+        :error
+    end
+  end
+
+  defp parse_scope_key(_position), do: :error
+
+  defp parse_missing_scope_key(position) when is_binary(position) do
+    case String.split(position, ":", parts: 3) do
+      ["missing", axis, index_str] ->
+        with axis when axis in ["row", "column"] <- axis,
+             {index, ""} <- Integer.parse(index_str),
+             true <- index >= 0 do
+          parsed_axis = if(axis == "row", do: :row, else: :column)
+          {parsed_axis, index}
+        else
+          _ -> :error
+        end
+
+      _ ->
+        :error
+    end
+  end
+
+  defp parse_missing_scope_key(_position), do: :error
+
+  defp drop_group_matrix_overrides(group_id, matrix_id, transform)
+       when is_binary(group_id) and is_binary(matrix_id) and is_function(transform, 1) do
+    with {:ok, group} <- fetch_folder(group_id),
+         true <- matrix_id in group.matrix_ids do
+      per_position = group.manual_acceptances |> Map.get(matrix_id, %{})
+      transformed = transform.(per_position)
+
+      manual_acceptances =
+        if transformed == %{} do
+          Map.delete(group.manual_acceptances, matrix_id)
+        else
+          Map.put(group.manual_acceptances, matrix_id, transformed)
+        end
+
+      updated = %{
+        group
+        | manual_acceptances: manual_acceptances,
+          validity: calculate_group_validity(%{group | manual_acceptances: manual_acceptances}),
+          updated_at: now_iso8601()
+      }
+
+      persist_folder(updated)
+    else
+      false -> {:error, :invalid_pad}
+      {:error, reason} -> {:error, reason}
     end
   end
 

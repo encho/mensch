@@ -209,6 +209,39 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert has_element?(view, "#group-nonconforming-pads-alert")
   end
 
+  test "keeps active matrix in query params and restores it on reload", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Matrix Query")
+
+    assert {:ok, %{matrix: leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _leader_after} =
+             ChordMatrices.assign_chord_to_pad(
+               leader_record.id,
+               0,
+               0,
+               chord(:c, :maj7),
+               %{}
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{follower_record.id}")
+    |> render_click()
+
+    assert_patch(view, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
+
+    {:ok, reloaded_view, _html} =
+      live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
+
+    assert has_element?(reloaded_view, "#group-pad-nonconforming-hint-0-0", "Cmaj7")
+    assert has_element?(reloaded_view, "#group-nonconforming-pads-alert")
+  end
+
   test "lists missing rows in active invalid panel", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set Missing Row")
 
@@ -228,6 +261,48 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
 
     assert has_element?(view, "#group-nonconforming-pads-alert")
     assert render(view) =~ "Row 2 is missing"
+  end
+
+  test "renders missing dimensions as ghost rows and columns with quick add", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Missing Ghost")
+
+    assert {:ok, %{matrix: _leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _follower_after_remove_row} = ChordMatrices.remove_row(follower_record.id, 1)
+
+    assert {:ok, _follower_after_remove_column} =
+             ChordMatrices.remove_column(follower_record.id, 1)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{follower_record.id}")
+    |> render_click()
+
+    assert has_element?(view, "#group-row-header-ghost-1")
+    assert has_element?(view, "#group-column-header-ghost-1")
+    assert has_element?(view, "#group-row-missing-badge-1", "MISSING")
+    assert has_element?(view, "#group-column-missing-badge-1", "MISSING")
+    assert has_element?(view, "#group-pad-ghost-1-1")
+
+    view
+    |> element("#group-add-missing-row-1")
+    |> render_click()
+
+    refute has_element?(view, "#group-row-header-ghost-1")
+    assert render(view) =~ "Column 2 is missing"
+
+    view
+    |> element("#group-add-missing-column-1")
+    |> render_click()
+
+    refute has_element?(view, "#group-column-header-ghost-1")
+    refute render(view) =~ "Row 2 is missing"
+    refute render(view) =~ "Column 2 is missing"
   end
 
   test "lists extra rows and columns in active invalid panel", %{conn: conn} do
@@ -251,8 +326,379 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> render_click()
 
     assert has_element?(view, "#group-nonconforming-pads-alert")
+    assert has_element?(view, "#group-row-extra-badge-2", "EXTRA")
+    assert has_element?(view, "#group-column-extra-badge-2", "EXTRA")
     assert render(view) =~ "Row 3 is extra"
     assert render(view) =~ "Column 3 is extra"
+  end
+
+  test "removes a manually accepted pad override from context menu", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Accepted Remove")
+
+    assert {:ok, %{matrix: leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 1)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 1)
+
+    assert {:ok, _leader_after} =
+             ChordMatrices.assign_chord_to_pad(
+               leader_record.id,
+               0,
+               0,
+               chord(:c, :maj7),
+               %{}
+             )
+
+    assert {:ok, _follower_after} =
+             ChordMatrices.assign_chord_to_pad(
+               follower_record.id,
+               0,
+               0,
+               chord(:d, :min7),
+               %{}
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{follower_record.id}")
+    |> render_click()
+
+    view
+    |> element("#group-pad-0-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "120", "y" => "120"})
+
+    assert has_element?(view, "#context-accept-selected-override")
+
+    view
+    |> element("#context-accept-selected-override")
+    |> render_click()
+
+    assert has_element?(view, "#group-pad-accepted-hint-0-0")
+
+    render_hook(view, "open_board_context_menu", %{"x" => "140", "y" => "140"})
+
+    assert has_element?(view, "#context-remove-selected-override")
+
+    view
+    |> element("#context-remove-selected-override")
+    |> render_click()
+
+    refute has_element?(view, "#group-pad-accepted-hint-0-0")
+    assert has_element?(view, "#group-pad-nonconforming-hint-0-0", "Cmaj7")
+  end
+
+  test "row manual acceptance implicitly accepts all nonconforming pads in the row", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Row Acceptance")
+
+    assert {:ok, %{matrix: leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 2)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 2)
+
+    assert {:ok, _leader_after_left} =
+             ChordMatrices.assign_chord_to_pad(
+               leader_record.id,
+               0,
+               0,
+               chord(:c, :maj7),
+               %{}
+             )
+
+    assert {:ok, _leader_after_right} =
+             ChordMatrices.assign_chord_to_pad(
+               leader_record.id,
+               0,
+               1,
+               chord(:e, :min7),
+               %{}
+             )
+
+    assert {:ok, _follower_after_left} =
+             ChordMatrices.assign_chord_to_pad(
+               follower_record.id,
+               0,
+               0,
+               chord(:d, :min7),
+               %{}
+             )
+
+    assert {:ok, _follower_after_right} =
+             ChordMatrices.assign_chord_to_pad(
+               follower_record.id,
+               0,
+               1,
+               chord(:g, :maj7),
+               %{}
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{follower_record.id}")
+    |> render_click()
+
+    view
+    |> element("#group-row-header-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "140", "y" => "140"})
+
+    assert has_element?(view, "#context-accept-selected-scope-override")
+    refute has_element?(view, "#context-remove-selected-scope-override")
+
+    view
+    |> element("#context-accept-selected-scope-override")
+    |> render_click()
+
+    assert has_element?(view, "#group-row-accepted-badge-0", "OK")
+    assert has_element?(view, "#group-pad-accepted-hint-0-0", "R1 OK")
+    assert has_element?(view, "#group-pad-accepted-hint-0-1", "R1 OK")
+
+    render_hook(view, "open_board_context_menu", %{"x" => "150", "y" => "150"})
+
+    refute has_element?(view, "#context-accept-selected-scope-override")
+    assert has_element?(view, "#context-remove-selected-scope-override")
+
+    view
+    |> element("#context-remove-selected-scope-override")
+    |> render_click()
+
+    refute has_element?(view, "#group-row-accepted-badge-0")
+    refute has_element?(view, "#group-pad-accepted-hint-0-0")
+    refute has_element?(view, "#group-pad-accepted-hint-0-1")
+  end
+
+  test "extra empty row can be accepted via row scope", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Extra Empty Row Acceptance")
+
+    assert {:ok, %{matrix: _leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 1)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 1)
+
+    assert {:ok, _follower_after_extra_row} =
+             ChordMatrices.insert_row_after(follower_record.id, 0)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{follower_record.id}")
+    |> render_click()
+
+    assert render(view) =~ "Row 2 is extra"
+
+    view
+    |> element("#group-row-header-1")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "160", "y" => "160"})
+
+    assert has_element?(view, "#context-accept-selected-scope-override")
+
+    view
+    |> element("#context-accept-selected-scope-override")
+    |> render_click()
+
+    refute render(view) =~ "Row 2 is extra"
+    assert has_element?(view, "#context-remove-selected-scope-override")
+  end
+
+  test "missing ghost row can be manually accepted and acceptance removed", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Missing Row Acceptance")
+
+    assert {:ok, %{matrix: _leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 1)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 1)
+
+    assert {:ok, _follower_after_remove} = ChordMatrices.remove_row(follower_record.id, 1)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{follower_record.id}")
+    |> render_click()
+
+    assert has_element?(view, "#group-row-header-ghost-1")
+    assert render(view) =~ "Row 2 is missing"
+
+    view
+    |> element("#group-accept-missing-row-1")
+    |> render_click()
+
+    assert has_element?(view, "#group-remove-missing-row-acceptance-1")
+    refute render(view) =~ "Row 2 is missing"
+
+    view
+    |> element("#group-remove-missing-row-acceptance-1")
+    |> render_click()
+
+    assert has_element?(view, "#group-accept-missing-row-1")
+    assert render(view) =~ "Row 2 is missing"
+  end
+
+  test "right click context menu follows clicked pad selection", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Right Click")
+
+    assert {:ok, %{matrix: leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 2)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 2)
+
+    assert {:ok, _leader_after} =
+             ChordMatrices.assign_chord_to_pad(
+               leader_record.id,
+               0,
+               0,
+               chord(:c, :maj7),
+               %{}
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{follower_record.id}")
+    |> render_click()
+
+    view
+    |> element("#group-pad-0-1")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "100", "y" => "100"})
+    refute has_element?(view, "#context-accept-selected-override")
+
+    render_hook(view, "open_board_context_menu", %{
+      "x" => "120",
+      "y" => "120",
+      "row" => "0",
+      "col" => "0"
+    })
+
+    assert has_element?(view, "#context-accept-selected-override")
+  end
+
+  test "clearing a pad assignment removes manual acceptance on that pad", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Clear Pad Acceptance")
+
+    assert {:ok, %{matrix: leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 1)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 1)
+
+    assert {:ok, _leader_after} =
+             ChordMatrices.assign_chord_to_pad(
+               leader_record.id,
+               0,
+               0,
+               chord(:c, :maj7),
+               %{}
+             )
+
+    assert {:ok, _follower_after} =
+             ChordMatrices.assign_chord_to_pad(
+               follower_record.id,
+               0,
+               0,
+               chord(:d, :min7),
+               %{}
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{follower_record.id}")
+    |> render_click()
+
+    view
+    |> element("#group-pad-0-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "120", "y" => "120"})
+
+    view
+    |> element("#context-accept-selected-override")
+    |> render_click()
+
+    assert has_element?(view, "#group-pad-accepted-hint-0-0")
+
+    render_hook(view, "open_board_context_menu", %{"x" => "130", "y" => "130"})
+
+    view
+    |> element("#context-clear-selection")
+    |> render_click()
+
+    refute has_element?(view, "#group-pad-accepted-hint-0-0")
+
+    assert {:ok, persisted_group} = ChordMatrixFolders.fetch_group(group.id)
+    assert Map.get(persisted_group, :manual_acceptances, %{}) == %{}
+  end
+
+  test "removing a row drops manual acceptances on removed pads", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Remove Row Acceptance")
+
+    assert {:ok, %{matrix: leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 1)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 1)
+
+    assert {:ok, _leader_after} =
+             ChordMatrices.assign_chord_to_pad(
+               leader_record.id,
+               1,
+               0,
+               chord(:c, :maj7),
+               %{}
+             )
+
+    assert {:ok, _follower_after} =
+             ChordMatrices.assign_chord_to_pad(
+               follower_record.id,
+               1,
+               0,
+               chord(:d, :min7),
+               %{}
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{follower_record.id}")
+    |> render_click()
+
+    view
+    |> element("#group-pad-1-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "120", "y" => "120"})
+
+    view
+    |> element("#context-accept-selected-override")
+    |> render_click()
+
+    assert has_element?(view, "#group-pad-accepted-hint-1-0")
+
+    view
+    |> element("#group-row-header-1")
+    |> render_click()
+
+    view
+    |> element("#row-remove")
+    |> render_click()
+
+    refute has_element?(view, "#group-pad-accepted-hint-1-0")
+
+    assert {:ok, persisted_group} = ChordMatrixFolders.fetch_group(group.id)
+    assert Map.get(persisted_group, :manual_acceptances, %{}) == %{}
   end
 
   test "manages group presets and matrix x preset sample cells", %{conn: conn} do

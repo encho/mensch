@@ -3,7 +3,7 @@
   name: "Third",
   version: 9,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
-    number_rows: 2,
+    number_rows: 3,
     number_columns: 8,
     bpm: 60,
     frame_mbeats: 50,
@@ -359,5 +359,5 @@
     }
   },
   inserted_at: "2026-12-21T12:40:01Z",
-  updated_at: "2026-12-21T13:17:29Z"
+  updated_at: "2026-12-21T14:30:16Z"
 }
