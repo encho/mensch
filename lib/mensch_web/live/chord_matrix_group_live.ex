@@ -665,8 +665,19 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   end
 
   @impl true
-  def handle_event("toggle_matrix_play_mode", _params, socket) do
-    {:noreply, assign(socket, :chord_matrix_play_mode, !socket.assigns.chord_matrix_play_mode)}
+  def handle_event("toggle_group_play_mode", _params, socket) do
+    updated_play_mode = !socket.assigns.chord_matrix_play_mode
+
+    case ChordMatrixFolders.update_group_play_mode(socket.assigns.group.id, updated_play_mode) do
+      {:ok, _group} ->
+        {:noreply,
+         socket
+         |> assign(:chord_matrix_play_mode, updated_play_mode)
+         |> refresh_group_page_data(socket.assigns.selected_matrix_id)}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to update play mode: #{inspect(reason)}")}
+    end
   end
 
   @impl true
@@ -840,6 +851,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
       {:noreply,
        socket
+       |> assign(:show_board_context_menu, false)
        |> refresh_group_page_data(record.id)
        |> adjust_selection_after_insert(:row_before, row, record)
        |> assign_keyboard_from_selected_pad()
@@ -861,6 +873,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
       {:noreply,
        socket
+       |> assign(:show_board_context_menu, false)
        |> refresh_group_page_data(record.id)
        |> adjust_selection_after_insert(:row_after, row, record)
        |> assign_keyboard_from_selected_pad()
@@ -883,6 +896,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
       {:noreply,
        socket
+       |> assign(:show_board_context_menu, false)
        |> refresh_group_page_data(record.id)
        |> assign(:selected_row, row - 1)
        |> assign_keyboard_from_selected_pad()
@@ -903,6 +917,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
       {:noreply,
        socket
+       |> assign(:show_board_context_menu, false)
        |> refresh_group_page_data(record.id)
        |> assign(:selected_row, row + 1)
        |> assign_keyboard_from_selected_pad()
@@ -934,6 +949,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
       {:noreply,
        socket
+       |> assign(:show_board_context_menu, false)
        |> refresh_group_page_data(record.id)
        |> adjust_selection_after_remove(:row, row, record)
        |> assign_keyboard_from_selected_pad()
@@ -958,6 +974,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
       {:noreply,
        socket
+       |> assign(:show_board_context_menu, false)
        |> refresh_group_page_data(record.id)
        |> adjust_selection_after_insert(:column_left, column, record)
        |> assign_keyboard_from_selected_pad()
@@ -979,6 +996,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
       {:noreply,
        socket
+       |> assign(:show_board_context_menu, false)
        |> refresh_group_page_data(record.id)
        |> adjust_selection_after_insert(:column_right, column, record)
        |> assign_keyboard_from_selected_pad()
@@ -1001,6 +1019,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
       {:noreply,
        socket
+       |> assign(:show_board_context_menu, false)
        |> refresh_group_page_data(record.id)
        |> assign(:selected_column, column - 1)
        |> assign_keyboard_from_selected_pad()
@@ -1026,6 +1045,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
       {:noreply,
        socket
+       |> assign(:show_board_context_menu, false)
        |> refresh_group_page_data(record.id)
        |> assign(:selected_column, column + 1)
        |> assign_keyboard_from_selected_pad()
@@ -1062,6 +1082,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
       {:noreply,
        socket
+       |> assign(:show_board_context_menu, false)
        |> refresh_group_page_data(record.id)
        |> adjust_selection_after_remove(:column, column, record)
        |> assign_keyboard_from_selected_pad()
@@ -1172,7 +1193,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   def handle_event("open_board_context_menu", %{"x" => x, "y" => y} = params, socket) do
     with {:ok, pos_x} <- parse_non_negative_integer(x),
          {:ok, pos_y} <- parse_non_negative_integer(y) do
-      socket = maybe_select_pad_from_context_menu(socket, params)
+      socket = maybe_select_scope_from_context_menu(socket, params)
 
       {:noreply,
        socket
@@ -1944,7 +1965,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         <div :if={@group} class="space-y-4">
           <div
             :if={@matrices != []}
-            class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-3"
+            class="space-y-2"
           >
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0 flex-1 overflow-x-auto">
@@ -1993,11 +2014,41 @@ defmodule MenschWeb.ChordMatrixGroupLive do
             </div>
           </div>
 
+          <div :if={@matrices != []} class="flex justify-end">
+            <button
+              id="toggle-group-play-mode"
+              type="button"
+              phx-click="toggle_group_play_mode"
+              role="switch"
+              aria-checked={to_string(@chord_matrix_play_mode)}
+              class="group inline-flex items-center gap-2 rounded-sm border border-zinc-600/80 bg-zinc-900/70 px-2 py-1.5 transition-colors duration-150 hover:border-zinc-400"
+            >
+              <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-200">
+                Group Play Mode
+              </span>
+              <span class={[
+                "relative h-4 w-8 rounded-full border transition-colors duration-200",
+                if(@chord_matrix_play_mode,
+                  do: "border-emerald-300/90 bg-emerald-500/60",
+                  else: "border-zinc-500/80 bg-zinc-800"
+                )
+              ]}>
+                <span class={[
+                  "absolute top-0.5 size-2.5 rounded-full bg-zinc-100 transition-transform duration-200",
+                  if(@chord_matrix_play_mode, do: "translate-x-4", else: "translate-x-0.5")
+                ]}></span>
+              </span>
+            </button>
+          </div>
+
           <div
             :if={@matrices != []}
-            class="space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/40 p-3"
+            class="space-y-4"
           >
-            <div class="space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/40 p-3">
+            <div class="space-y-3">
+              <p class="font-mono text-[10px] uppercase tracking-[0.12em] text-emerald-200/90">
+                Preset Workspace
+              </p>
               <div class="flex flex-wrap items-center gap-1.5">
                 <button
                   id="group-tab-presets"
@@ -2007,8 +2058,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   class={[
                     "rounded-sm border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide transition-colors duration-150",
                     if(@group_detail_tab == :presets,
-                      do: "border-zinc-400 bg-zinc-800 text-zinc-100",
-                      else: "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:border-zinc-500"
+                      do: "border-emerald-300 bg-emerald-950/50 text-emerald-100",
+                      else: "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:border-emerald-500/60"
                     )
                   ]}
                 >
@@ -2022,12 +2073,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   class={[
                     "rounded-sm border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide transition-colors duration-150",
                     if(@group_detail_tab == :samples,
-                      do: "border-zinc-400 bg-zinc-800 text-zinc-100",
-                      else: "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:border-zinc-500"
+                      do: "border-emerald-300 bg-emerald-950/50 text-emerald-100",
+                      else: "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:border-emerald-500/60"
                     )
                   ]}
                 >
-                  Group Samples
+                  Sample Presets
                 </button>
               </div>
 
@@ -2257,8 +2308,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
             </div>
 
             <div class="space-y-2">
-              <div class="border-b border-zinc-700/80">
-                <div role="tablist" class="-mb-px flex flex-wrap items-end gap-1.5">
+              <p class="font-mono text-[10px] uppercase tracking-[0.12em] text-cyan-200/90">
+                Chord Matrix Selection
+              </p>
+
+              <div class="overflow-x-auto border-b border-cyan-300/30">
+                <div role="tablist" class="-mb-px flex min-w-max flex-wrap items-end gap-1.5">
                   <button
                     :for={matrix <- @matrices}
                     id={"group-matrix-tab-#{matrix.id}"}
@@ -2270,9 +2325,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     class={[
                       "inline-flex items-center gap-1.5 rounded-t-sm border-x border-t px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wide transition-colors duration-150",
                       if(@selected_matrix_id == matrix.id,
-                        do: "border-zinc-300 bg-zinc-800 text-zinc-100",
+                        do: "border-cyan-200 bg-cyan-950/55 text-cyan-100",
                         else:
-                          "border-zinc-700/80 bg-zinc-900/65 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+                          "border-zinc-700/80 bg-zinc-900/65 text-zinc-400 hover:border-cyan-500/70 hover:text-cyan-200"
                       )
                     ]}
                   >
@@ -2287,419 +2342,149 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     id="group-matrix-tab-new"
                     type="button"
                     phx-click="create_group_matrix"
-                    class="inline-flex items-center gap-1.5 rounded-t-sm border-x border-t border-dashed border-zinc-600/90 bg-zinc-900/65 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wide text-zinc-300 transition-colors duration-150 hover:border-zinc-400 hover:text-zinc-100"
+                    class="inline-flex items-center gap-1.5 rounded-t-sm border-x border-t border-dashed border-cyan-500/60 bg-zinc-900/65 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wide text-cyan-100 transition-colors duration-150 hover:border-cyan-300 hover:text-cyan-50"
                   >
                     + New
                   </button>
                 </div>
               </div>
-            </div>
 
-            <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
-                  Active Matrix
-                </p>
-                <button
-                  id="open-delete-matrix-modal"
-                  type="button"
-                  phx-click="open_delete_group_matrix_modal"
-                  phx-value-matrix_id={selected_matrix(@matrices, @selected_matrix_id).id}
-                  class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                >
-                  Delete Matrix
-                </button>
-              </div>
-              <div class="mt-1.5 flex flex-wrap items-center gap-2">
-                <form
-                  id={"group-matrix-name-form-#{selected_matrix(@matrices, @selected_matrix_id).id}"}
-                  phx-change="rename_group_matrix"
-                  class="min-w-52 flex-1"
-                >
-                  <input
-                    id={"group-matrix-name-input-#{selected_matrix(@matrices, @selected_matrix_id).id}"}
-                    type="text"
-                    name="name"
-                    value={selected_matrix(@matrices, @selected_matrix_id).name}
-                    phx-debounce="500"
-                    class="w-full rounded-sm border border-zinc-700 bg-zinc-900/70 px-2 py-1 font-mono text-[12px] text-zinc-100 transition-colors duration-150 focus:border-zinc-500 focus:outline-none"
-                  />
-                  <input
-                    type="hidden"
-                    name="matrix_id"
-                    value={selected_matrix(@matrices, @selected_matrix_id).id}
-                  />
-                </form>
-
-                <span
-                  :if={@group.leader_matrix_id == selected_matrix(@matrices, @selected_matrix_id).id}
-                  class="rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-cyan-100"
-                >
-                  Leader
-                </span>
-                <span
-                  :if={
-                    show_matrix_validity_badge?(
-                      @group,
-                      selected_matrix(@matrices, @selected_matrix_id).id
-                    )
-                  }
-                  class={[
-                    "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
-                    matrix_validity_badge_class(
-                      @group,
-                      selected_matrix(@matrices, @selected_matrix_id).id
-                    )
-                  ]}
-                >
-                  {matrix_validity_label(@group, selected_matrix(@matrices, @selected_matrix_id).id)}
-                </span>
-              </div>
-            </div>
-
-            <div
-              :if={@nonconforming_summary_lines != []}
-              id="group-nonconforming-pads-alert"
-              class="rounded-sm border border-red-500/70 bg-red-950/35 p-3"
-            >
-              <p class="font-mono text-[11px] uppercase tracking-wide text-red-200">
-                This matrix differs from the leader at:
-              </p>
-              <ul class="mt-2 space-y-1">
-                <li
-                  :for={line <- @nonconforming_summary_lines}
-                  class="font-mono text-xs text-red-100"
-                >
-                  {line}
-                </li>
-              </ul>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-2.5">
-              <div class="flex items-center gap-3">
-                <div class="flex items-center gap-1 rounded-sm border border-zinc-700/70 bg-zinc-950/70 px-1.5 py-1">
-                  <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">Row</span>
+              <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                    Active Matrix
+                  </p>
                   <button
-                    id="row-insert-before"
+                    id="open-delete-matrix-modal"
                     type="button"
-                    phx-click="insert_row_before_selected"
-                    disabled={is_nil(@selected_row)}
-                    title="Add row before selected row"
-                    class="rounded-sm border border-zinc-600/80 bg-zinc-900/70 p-1 text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-40"
+                    phx-click="open_delete_group_matrix_modal"
+                    phx-value-matrix_id={selected_matrix(@matrices, @selected_matrix_id).id}
+                    class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-rose-100 transition-colors duration-150 hover:border-rose-500"
                   >
-                    <span class="flex items-center gap-0.5">
-                      <.icon name="hero-plus" class="size-3.5" />
-                      <.icon name="hero-arrow-up" class="size-3.5" />
-                    </span>
-                  </button>
-                  <button
-                    id="row-insert-after"
-                    type="button"
-                    phx-click="insert_row_after_selected"
-                    disabled={is_nil(@selected_row)}
-                    title="Add row after selected row"
-                    class="rounded-sm border border-zinc-600/80 bg-zinc-900/70 p-1 text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <span class="flex items-center gap-0.5">
-                      <.icon name="hero-plus" class="size-3.5" />
-                      <.icon name="hero-arrow-down" class="size-3.5" />
-                    </span>
-                  </button>
-                  <button
-                    id="row-move-up"
-                    type="button"
-                    phx-click="move_selected_row_up"
-                    disabled={is_nil(@selected_row) or @selected_row == 0}
-                    title="Move selected row up"
-                    class="rounded-sm border border-zinc-600/80 bg-zinc-900/70 p-1 text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <.icon name="hero-chevron-double-up" class="size-4" />
-                  </button>
-                  <button
-                    id="row-move-down"
-                    type="button"
-                    phx-click="move_selected_row_down"
-                    disabled={
-                      is_nil(@selected_row) or
-                        @selected_row >=
-                          selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_rows - 1
-                    }
-                    title="Move selected row down"
-                    class="rounded-sm border border-zinc-600/80 bg-zinc-900/70 p-1 text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <.icon name="hero-chevron-double-down" class="size-4" />
-                  </button>
-                  <button
-                    id="row-remove"
-                    type="button"
-                    phx-click="remove_selected_row"
-                    disabled={
-                      is_nil(@selected_row) or
-                        selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_rows <= 1
-                    }
-                    title="Remove selected row"
-                    class="rounded-sm border border-rose-700/80 bg-rose-900/20 p-1 text-rose-200 transition-colors duration-150 enabled:hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <.icon name="hero-minus" class="size-4" />
+                    Delete Matrix
                   </button>
                 </div>
+                <div class="mt-1.5 flex flex-wrap items-center gap-2">
+                  <form
+                    id={"group-matrix-name-form-#{selected_matrix(@matrices, @selected_matrix_id).id}"}
+                    phx-change="rename_group_matrix"
+                    class="min-w-52 flex-1"
+                  >
+                    <input
+                      id={"group-matrix-name-input-#{selected_matrix(@matrices, @selected_matrix_id).id}"}
+                      type="text"
+                      name="name"
+                      value={selected_matrix(@matrices, @selected_matrix_id).name}
+                      phx-debounce="500"
+                      class="w-full rounded-sm border border-zinc-700 bg-zinc-900/70 px-2 py-1 font-mono text-[12px] text-zinc-100 transition-colors duration-150 focus:border-zinc-500 focus:outline-none"
+                    />
+                    <input
+                      type="hidden"
+                      name="matrix_id"
+                      value={selected_matrix(@matrices, @selected_matrix_id).id}
+                    />
+                  </form>
 
-                <div class="flex items-center gap-1 rounded-sm border border-zinc-700/70 bg-zinc-950/70 px-1.5 py-1">
-                  <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">Column</span>
-                  <button
-                    id="column-insert-left"
-                    type="button"
-                    phx-click="insert_column_left_selected"
-                    disabled={is_nil(@selected_column)}
-                    title="Add column left of selected column"
-                    class="rounded-sm border border-zinc-600/80 bg-zinc-900/70 p-1 text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <span class="flex items-center gap-0.5">
-                      <.icon name="hero-plus" class="size-3.5" />
-                      <.icon name="hero-arrow-left" class="size-3.5" />
-                    </span>
-                  </button>
-                  <button
-                    id="column-insert-right"
-                    type="button"
-                    phx-click="insert_column_right_selected"
-                    disabled={is_nil(@selected_column)}
-                    title="Add column right of selected column"
-                    class="rounded-sm border border-zinc-600/80 bg-zinc-900/70 p-1 text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <span class="flex items-center gap-0.5">
-                      <.icon name="hero-plus" class="size-3.5" />
-                      <.icon name="hero-arrow-right" class="size-3.5" />
-                    </span>
-                  </button>
-                  <button
-                    id="column-move-left"
-                    type="button"
-                    phx-click="move_selected_column_left"
-                    disabled={is_nil(@selected_column) or @selected_column == 0}
-                    title="Move selected column left"
-                    class="rounded-sm border border-zinc-600/80 bg-zinc-900/70 p-1 text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <.icon name="hero-chevron-double-left" class="size-4" />
-                  </button>
-                  <button
-                    id="column-move-right"
-                    type="button"
-                    phx-click="move_selected_column_right"
-                    disabled={
-                      is_nil(@selected_column) or
-                        @selected_column >=
-                          selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_columns -
-                            1
+                  <span
+                    :if={
+                      @group.leader_matrix_id == selected_matrix(@matrices, @selected_matrix_id).id
                     }
-                    title="Move selected column right"
-                    class="rounded-sm border border-zinc-600/80 bg-zinc-900/70 p-1 text-zinc-100 transition-colors duration-150 enabled:hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-40"
+                    class="rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-cyan-100"
                   >
-                    <.icon name="hero-chevron-double-right" class="size-4" />
-                  </button>
-                  <button
-                    id="column-remove"
-                    type="button"
-                    phx-click="remove_selected_column"
-                    disabled={
-                      is_nil(@selected_column) or
-                        selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_columns <=
-                          1
+                    Leader
+                  </span>
+                  <span
+                    :if={
+                      show_matrix_validity_badge?(
+                        @group,
+                        selected_matrix(@matrices, @selected_matrix_id).id
+                      )
                     }
-                    title="Remove selected column"
-                    class="rounded-sm border border-rose-700/80 bg-rose-900/20 p-1 text-rose-200 transition-colors duration-150 enabled:hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
+                    class={[
+                      "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
+                      matrix_validity_badge_class(
+                        @group,
+                        selected_matrix(@matrices, @selected_matrix_id).id
+                      )
+                    ]}
                   >
-                    <.icon name="hero-minus" class="size-4" />
-                  </button>
+                    {matrix_validity_label(@group, selected_matrix(@matrices, @selected_matrix_id).id)}
+                  </span>
                 </div>
               </div>
 
-              <button
-                id="toggle-matrix-play-mode"
-                type="button"
-                phx-click="toggle_matrix_play_mode"
-                role="switch"
-                aria-checked={to_string(@chord_matrix_play_mode)}
-                class="group inline-flex items-center gap-2 rounded-sm border border-zinc-600/80 bg-zinc-900/70 px-2 py-1.5 transition-colors duration-150 hover:border-zinc-400"
+              <div
+                :if={@nonconforming_summary_lines != []}
+                id="group-nonconforming-pads-alert"
+                class="rounded-sm border border-red-500/70 bg-red-950/35 p-3"
               >
-                <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-200">Play Mode</span>
-                <span class={[
-                  "relative h-4 w-8 rounded-full border transition-colors duration-200",
-                  if(@chord_matrix_play_mode,
-                    do: "border-emerald-300/90 bg-emerald-500/60",
-                    else: "border-zinc-500/80 bg-zinc-800"
-                  )
-                ]}>
-                  <span class={[
-                    "absolute top-0.5 size-2.5 rounded-full bg-zinc-100 transition-transform duration-200",
-                    if(@chord_matrix_play_mode, do: "translate-x-4", else: "translate-x-0.5")
-                  ]}></span>
-                </span>
-              </button>
-            </div>
+                <p class="font-mono text-[11px] uppercase tracking-wide text-red-200">
+                  This matrix differs from the leader at:
+                </p>
+                <ul class="mt-2 space-y-1">
+                  <li
+                    :for={line <- @nonconforming_summary_lines}
+                    class="font-mono text-xs text-red-100"
+                  >
+                    {line}
+                  </li>
+                </ul>
+              </div>
 
-            <div
-              id="matrix-board-context-layer"
-              phx-hook="BoardContextMenu"
-              data-has-selection={
-                to_string(selection_present?(@selected_pad, @selected_row, @selected_column))
-              }
-              class="space-y-3"
-            >
-              <div class="overflow-x-auto">
-                <% matrix_record = selected_matrix(@matrices, @selected_matrix_id) %>
-                <% board = board_dimension_model(@matrices, @selected_matrix_id, @group) %>
-                <div
-                  id="group-chord-matrix-board"
-                  class="inline-grid gap-1"
-                  style={"grid-template-columns: 2rem repeat(#{board.display_columns}, minmax(0, 6rem));"}
-                >
-                  <div class="h-8"></div>
+              <div
+                id="matrix-board-context-layer"
+                phx-hook="BoardContextMenu"
+                data-has-selection={
+                  to_string(selection_present?(@selected_pad, @selected_row, @selected_column))
+                }
+                class="space-y-3"
+              >
+                <div class="overflow-x-auto">
+                  <% matrix_record = selected_matrix(@matrices, @selected_matrix_id) %>
+                  <% board = board_dimension_model(@matrices, @selected_matrix_id, @group) %>
+                  <div
+                    id="group-chord-matrix-board"
+                    class="inline-grid gap-1"
+                    style={"grid-template-columns: 2rem repeat(#{board.display_columns}, minmax(0, 6rem));"}
+                  >
+                    <div class="h-8"></div>
 
-                  <%= for col <- board.column_indices do %>
-                    <%= if col < board.actual_columns do %>
-                      <% column_scope_accepted =
-                        scope_override_active?(@group, @selected_matrix_id, :column, col) %>
-                      <% column_scope_extra =
-                        scope_is_extra_dimension?(
-                          :column,
-                          col,
-                          @matrices,
-                          @selected_matrix_id,
-                          @group
-                        ) %>
-                      <button
-                        id={"group-column-header-#{col}"}
-                        type="button"
-                        phx-click="select_column"
-                        phx-value-column={col}
-                        class={
-                          column_header_classes(
-                            @selected_column == col,
-                            column_scope_accepted
-                          )
-                        }
-                      >
-                        <span>C{col + 1}</span>
-                        <span
-                          :if={column_scope_extra and not column_scope_accepted}
-                          id={"group-column-extra-badge-#{col}"}
-                          class="pointer-events-none absolute bottom-0.5 left-0.5 rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
-                        >
-                          EXTRA
-                        </span>
-                        <span
-                          :if={column_scope_accepted}
-                          id={"group-column-accepted-badge-#{col}"}
-                          class="pointer-events-none absolute right-0.5 top-0.5 rounded-[3px] border border-amber-500/80 bg-amber-900/35 px-1 text-[8px] font-semibold leading-none text-amber-200"
-                        >
-                          OK
-                        </span>
-                      </button>
-                    <% else %>
-                      <div
-                        id={"group-column-header-ghost-#{col}"}
-                        class={[
-                          "flex h-8 items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
-                          if(
-                            missing_scope_override_active?(
-                              @group,
-                              @selected_matrix_id,
-                              :column,
-                              col
-                            ),
-                            do: "border-amber-500/80 bg-amber-900/30 text-amber-100",
-                            else: "border-rose-700/80 bg-rose-950/25 text-rose-200"
-                          )
-                        ]}
-                      >
-                        <span class="opacity-80">C{col + 1}</span>
-                        <span
-                          id={"group-column-missing-badge-#{col}"}
-                          class="pointer-events-none rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
-                        >
-                          MISSING
-                        </span>
+                    <%= for col <- board.column_indices do %>
+                      <%= if col < board.actual_columns do %>
+                        <% column_scope_accepted =
+                          scope_override_active?(@group, @selected_matrix_id, :column, col) %>
+                        <% column_scope_extra =
+                          scope_is_extra_dimension?(
+                            :column,
+                            col,
+                            @matrices,
+                            @selected_matrix_id,
+                            @group
+                          ) %>
                         <button
-                          id={"group-add-missing-column-#{col}"}
+                          id={"group-column-header-#{col}"}
                           type="button"
-                          phx-click="add_missing_column"
+                          phx-click="select_column"
                           phx-value-column={col}
-                          class="rounded-sm border border-emerald-500/80 bg-emerald-900/35 p-0.5 text-emerald-200 transition-colors duration-150 hover:border-emerald-300"
-                          title="Add missing column"
-                        >
-                          <.icon name="hero-check" class="size-3" />
-                        </button>
-                        <button
-                          :if={
-                            not missing_scope_override_active?(
-                              @group,
-                              @selected_matrix_id,
-                              :column,
-                              col
-                            )
-                          }
-                          id={"group-accept-missing-column-#{col}"}
-                          type="button"
-                          phx-click="accept_missing_column_override"
-                          phx-value-column={col}
-                          class="rounded-sm border border-amber-500/80 bg-amber-900/35 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
-                          title="Accept missing column"
-                        >
-                          <.icon name="hero-shield-check" class="size-3" />
-                        </button>
-                        <button
-                          :if={
-                            missing_scope_override_active?(
-                              @group,
-                              @selected_matrix_id,
-                              :column,
-                              col
-                            )
-                          }
-                          id={"group-remove-missing-column-acceptance-#{col}"}
-                          type="button"
-                          phx-click="remove_missing_column_override"
-                          phx-value-column={col}
-                          class="rounded-sm border border-amber-500/80 bg-amber-950/25 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
-                          title="Remove missing column acceptance"
-                        >
-                          <.icon name="hero-x-mark" class="size-3" />
-                        </button>
-                      </div>
-                    <% end %>
-                  <% end %>
-
-                  <%= for row <- board.row_indices do %>
-                    <div class="contents">
-                      <%= if row < board.actual_rows do %>
-                        <% row_scope_accepted =
-                          scope_override_active?(@group, @selected_matrix_id, :row, row) %>
-                        <% row_scope_extra =
-                          scope_is_extra_dimension?(:row, row, @matrices, @selected_matrix_id, @group) %>
-                        <button
-                          id={"group-row-header-#{row}"}
-                          type="button"
-                          phx-click="select_row"
-                          phx-value-row={row}
+                          data-column-index={col}
                           class={
-                            row_header_classes(
-                              @selected_row == row,
-                              row_scope_accepted
+                            column_header_classes(
+                              @selected_column == col,
+                              column_scope_accepted
                             )
                           }
                         >
-                          <span>R{row + 1}</span>
+                          <span>C{col + 1}</span>
                           <span
-                            :if={row_scope_extra and not row_scope_accepted}
-                            id={"group-row-extra-badge-#{row}"}
+                            :if={column_scope_extra and not column_scope_accepted}
+                            id={"group-column-extra-badge-#{col}"}
                             class="pointer-events-none absolute bottom-0.5 left-0.5 rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
                           >
                             EXTRA
                           </span>
                           <span
-                            :if={row_scope_accepted}
-                            id={"group-row-accepted-badge-#{row}"}
+                            :if={column_scope_accepted}
+                            id={"group-column-accepted-badge-#{col}"}
                             class="pointer-events-none absolute right-0.5 top-0.5 rounded-[3px] border border-amber-500/80 bg-amber-900/35 px-1 text-[8px] font-semibold leading-none text-amber-200"
                           >
                             OK
@@ -2707,35 +2492,35 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                         </button>
                       <% else %>
                         <div
-                          id={"group-row-header-ghost-#{row}"}
+                          id={"group-column-header-ghost-#{col}"}
                           class={[
-                            "flex items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
+                            "flex h-8 items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
                             if(
                               missing_scope_override_active?(
                                 @group,
                                 @selected_matrix_id,
-                                :row,
-                                row
+                                :column,
+                                col
                               ),
                               do: "border-amber-500/80 bg-amber-900/30 text-amber-100",
                               else: "border-rose-700/80 bg-rose-950/25 text-rose-200"
                             )
                           ]}
                         >
-                          <span class="opacity-80">R{row + 1}</span>
+                          <span class="opacity-80">C{col + 1}</span>
                           <span
-                            id={"group-row-missing-badge-#{row}"}
+                            id={"group-column-missing-badge-#{col}"}
                             class="pointer-events-none rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
                           >
                             MISSING
                           </span>
                           <button
-                            id={"group-add-missing-row-#{row}"}
+                            id={"group-add-missing-column-#{col}"}
                             type="button"
-                            phx-click="add_missing_row"
-                            phx-value-row={row}
+                            phx-click="add_missing_column"
+                            phx-value-column={col}
                             class="rounded-sm border border-emerald-500/80 bg-emerald-900/35 p-0.5 text-emerald-200 transition-colors duration-150 hover:border-emerald-300"
-                            title="Add missing row"
+                            title="Add missing column"
                           >
                             <.icon name="hero-check" class="size-3" />
                           </button>
@@ -2744,16 +2529,16 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                               not missing_scope_override_active?(
                                 @group,
                                 @selected_matrix_id,
-                                :row,
-                                row
+                                :column,
+                                col
                               )
                             }
-                            id={"group-accept-missing-row-#{row}"}
+                            id={"group-accept-missing-column-#{col}"}
                             type="button"
-                            phx-click="accept_missing_row_override"
-                            phx-value-row={row}
+                            phx-click="accept_missing_column_override"
+                            phx-value-column={col}
                             class="rounded-sm border border-amber-500/80 bg-amber-900/35 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
-                            title="Accept missing row"
+                            title="Accept missing column"
                           >
                             <.icon name="hero-shield-check" class="size-3" />
                           </button>
@@ -2762,276 +2547,521 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                               missing_scope_override_active?(
                                 @group,
                                 @selected_matrix_id,
-                                :row,
-                                row
+                                :column,
+                                col
                               )
                             }
-                            id={"group-remove-missing-row-acceptance-#{row}"}
+                            id={"group-remove-missing-column-acceptance-#{col}"}
                             type="button"
-                            phx-click="remove_missing_row_override"
-                            phx-value-row={row}
+                            phx-click="remove_missing_column_override"
+                            phx-value-column={col}
                             class="rounded-sm border border-amber-500/80 bg-amber-950/25 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
-                            title="Remove missing row acceptance"
+                            title="Remove missing column acceptance"
                           >
                             <.icon name="hero-x-mark" class="size-3" />
                           </button>
                         </div>
                       <% end %>
+                    <% end %>
 
-                      <%= for col <- board.column_indices do %>
-                        <%= if row < board.actual_rows and col < board.actual_columns do %>
+                    <%= for row <- board.row_indices do %>
+                      <div class="contents">
+                        <%= if row < board.actual_rows do %>
+                          <% row_scope_accepted =
+                            scope_override_active?(@group, @selected_matrix_id, :row, row) %>
+                          <% row_scope_extra =
+                            scope_is_extra_dimension?(
+                              :row,
+                              row,
+                              @matrices,
+                              @selected_matrix_id,
+                              @group
+                            ) %>
                           <button
-                            id={"group-pad-#{row}-#{col}"}
+                            id={"group-row-header-#{row}"}
                             type="button"
-                            phx-click="select_pad"
+                            phx-click="select_row"
                             phx-value-row={row}
-                            phx-value-col={col}
-                            data-pad-row={row}
-                            data-pad-col={col}
+                            data-row-index={row}
                             class={
-                              pad_cell_classes(
-                                @selected_pad == {row, col},
-                                pad_assignment(matrix_record, row, col) != nil
+                              row_header_classes(
+                                @selected_row == row,
+                                row_scope_accepted
                               )
                             }
                           >
-                            <%= if @selected_pad != {row, col} do %>
-                              <span
-                                :if={@selected_row == row and @selected_column == col}
-                                class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-intersection-cue)] cm-pad-intersection-pulse"
-                              ></span>
-                              <span
-                                :if={@selected_row == row and @selected_column != col}
-                                class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-row-cue)]"
-                              ></span>
-                              <span
-                                :if={@selected_column == col and @selected_row != row}
-                                class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-column-cue)]"
-                              ></span>
-                            <% end %>
-
-                            <%= case pad_assignment(matrix_record, row, col) do %>
-                              <% nil -> %>
-                                <span class="relative z-10 flex h-full w-full items-center justify-center font-mono text-[10px] text-zinc-500">
-                                  {row},{col}
-                                </span>
-                              <% assignment -> %>
-                                <span class="relative z-10 flex h-full w-full items-center justify-center">
-                                  <span class="w-full truncate text-center font-mono text-base font-semibold leading-none tracking-tight text-inherit">
-                                    {ChordSpec.symbol_label(assignment.chord_spec)}
-                                  </span>
-                                </span>
-                            <% end %>
+                            <span>R{row + 1}</span>
                             <span
-                              :if={pad_nonconforming?(@nonconforming_pad_expectations, row, col)}
-                              id={"group-pad-nonconforming-hint-#{row}-#{col}"}
-                              class="pointer-events-none absolute bottom-0.5 left-1 right-1 z-20 truncate rounded-sm border border-red-500/80 bg-red-950/45 px-1 py-0.5 text-center font-mono text-[9px] tracking-wide text-red-200"
+                              :if={row_scope_extra and not row_scope_accepted}
+                              id={"group-row-extra-badge-#{row}"}
+                              class="pointer-events-none absolute bottom-0.5 left-0.5 rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
                             >
-                              {pad_nonconforming_hint(@nonconforming_pad_expectations, row, col)}
+                              EXTRA
                             </span>
                             <span
-                              :if={
-                                pad_accepted_override?(@accepted_override_pad_expectations, row, col)
-                              }
-                              id={"group-pad-accepted-hint-#{row}-#{col}"}
-                              class="pointer-events-none absolute bottom-0.5 left-1 right-1 z-20 truncate rounded-sm border border-amber-500/80 bg-amber-900/35 px-1 py-0.5 text-center font-mono text-[9px] tracking-wide text-amber-200"
+                              :if={row_scope_accepted}
+                              id={"group-row-accepted-badge-#{row}"}
+                              class="pointer-events-none absolute right-0.5 top-0.5 rounded-[3px] border border-amber-500/80 bg-amber-900/35 px-1 text-[8px] font-semibold leading-none text-amber-200"
                             >
-                              <span class="mr-1">{pad_accepted_override_source_label(
-                                @accepted_override_pad_expectations,
-                                row,
-                                col
-                              )}</span>
-                              <span class="decoration-amber-300/90 line-through">
-                                {pad_accepted_override_expected(
-                                  @accepted_override_pad_expectations,
-                                  row,
-                                  col
-                                )}
-                              </span>
+                              OK
                             </span>
                           </button>
                         <% else %>
                           <div
-                            id={"group-pad-ghost-#{row}-#{col}"}
-                            class="pointer-events-none relative aspect-square w-full overflow-hidden rounded-sm border border-rose-800/80 bg-rose-950/25 px-1.5 py-1"
+                            id={"group-row-header-ghost-#{row}"}
+                            class={[
+                              "flex items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
+                              if(
+                                missing_scope_override_active?(
+                                  @group,
+                                  @selected_matrix_id,
+                                  :row,
+                                  row
+                                ),
+                                do: "border-amber-500/80 bg-amber-900/30 text-amber-100",
+                                else: "border-rose-700/80 bg-rose-950/25 text-rose-200"
+                              )
+                            ]}
                           >
-                            <span class="flex h-full w-full items-center justify-center font-mono text-[10px] text-rose-300/80 line-through">
-                              missing
+                            <span class="opacity-80">R{row + 1}</span>
+                            <span
+                              id={"group-row-missing-badge-#{row}"}
+                              class="pointer-events-none rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
+                            >
+                              MISSING
                             </span>
+                            <button
+                              id={"group-add-missing-row-#{row}"}
+                              type="button"
+                              phx-click="add_missing_row"
+                              phx-value-row={row}
+                              class="rounded-sm border border-emerald-500/80 bg-emerald-900/35 p-0.5 text-emerald-200 transition-colors duration-150 hover:border-emerald-300"
+                              title="Add missing row"
+                            >
+                              <.icon name="hero-check" class="size-3" />
+                            </button>
+                            <button
+                              :if={
+                                not missing_scope_override_active?(
+                                  @group,
+                                  @selected_matrix_id,
+                                  :row,
+                                  row
+                                )
+                              }
+                              id={"group-accept-missing-row-#{row}"}
+                              type="button"
+                              phx-click="accept_missing_row_override"
+                              phx-value-row={row}
+                              class="rounded-sm border border-amber-500/80 bg-amber-900/35 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
+                              title="Accept missing row"
+                            >
+                              <.icon name="hero-shield-check" class="size-3" />
+                            </button>
+                            <button
+                              :if={
+                                missing_scope_override_active?(
+                                  @group,
+                                  @selected_matrix_id,
+                                  :row,
+                                  row
+                                )
+                              }
+                              id={"group-remove-missing-row-acceptance-#{row}"}
+                              type="button"
+                              phx-click="remove_missing_row_override"
+                              phx-value-row={row}
+                              class="rounded-sm border border-amber-500/80 bg-amber-950/25 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
+                              title="Remove missing row acceptance"
+                            >
+                              <.icon name="hero-x-mark" class="size-3" />
+                            </button>
                           </div>
                         <% end %>
-                      <% end %>
+
+                        <%= for col <- board.column_indices do %>
+                          <%= if row < board.actual_rows and col < board.actual_columns do %>
+                            <button
+                              id={"group-pad-#{row}-#{col}"}
+                              type="button"
+                              phx-click="select_pad"
+                              phx-value-row={row}
+                              phx-value-col={col}
+                              data-pad-row={row}
+                              data-pad-col={col}
+                              class={
+                                pad_cell_classes(
+                                  @selected_pad == {row, col},
+                                  pad_assignment(matrix_record, row, col) != nil
+                                )
+                              }
+                            >
+                              <%= if @selected_pad != {row, col} do %>
+                                <span
+                                  :if={@selected_row == row and @selected_column == col}
+                                  class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-intersection-cue)] cm-pad-intersection-pulse"
+                                ></span>
+                                <span
+                                  :if={@selected_row == row and @selected_column != col}
+                                  class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-row-cue)]"
+                                ></span>
+                                <span
+                                  :if={@selected_column == col and @selected_row != row}
+                                  class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-column-cue)]"
+                                ></span>
+                              <% end %>
+
+                              <%= case pad_assignment(matrix_record, row, col) do %>
+                                <% nil -> %>
+                                  <span class="relative z-10 flex h-full w-full items-center justify-center font-mono text-[10px] text-zinc-500">
+                                    {row},{col}
+                                  </span>
+                                <% assignment -> %>
+                                  <span class="relative z-10 flex h-full w-full items-center justify-center">
+                                    <span class="w-full truncate text-center font-mono text-base font-semibold leading-none tracking-tight text-inherit">
+                                      {ChordSpec.symbol_label(assignment.chord_spec)}
+                                    </span>
+                                  </span>
+                              <% end %>
+                              <span
+                                :if={pad_nonconforming?(@nonconforming_pad_expectations, row, col)}
+                                id={"group-pad-nonconforming-hint-#{row}-#{col}"}
+                                class="pointer-events-none absolute bottom-0.5 left-1 right-1 z-20 truncate rounded-sm border border-red-500/80 bg-red-950/45 px-1 py-0.5 text-center font-mono text-[9px] tracking-wide text-red-200"
+                              >
+                                {pad_nonconforming_hint(@nonconforming_pad_expectations, row, col)}
+                              </span>
+                              <span
+                                :if={
+                                  pad_accepted_override?(
+                                    @accepted_override_pad_expectations,
+                                    row,
+                                    col
+                                  )
+                                }
+                                id={"group-pad-accepted-hint-#{row}-#{col}"}
+                                class="pointer-events-none absolute bottom-0.5 left-1 right-1 z-20 truncate rounded-sm border border-amber-500/80 bg-amber-900/35 px-1 py-0.5 text-center font-mono text-[9px] tracking-wide text-amber-200"
+                              >
+                                <span class="mr-1">{pad_accepted_override_source_label(
+                                  @accepted_override_pad_expectations,
+                                  row,
+                                  col
+                                )}</span>
+                                <span class="decoration-amber-300/90 line-through">
+                                  {pad_accepted_override_expected(
+                                    @accepted_override_pad_expectations,
+                                    row,
+                                    col
+                                  )}
+                                </span>
+                              </span>
+                            </button>
+                          <% else %>
+                            <div
+                              id={"group-pad-ghost-#{row}-#{col}"}
+                              class="pointer-events-none relative aspect-square w-full overflow-hidden rounded-sm border border-rose-800/80 bg-rose-950/25 px-1.5 py-1"
+                            >
+                              <span class="flex h-full w-full items-center justify-center font-mono text-[10px] text-rose-300/80 line-through">
+                                missing
+                              </span>
+                            </div>
+                          <% end %>
+                        <% end %>
+                      </div>
+                    <% end %>
+                  </div>
+                </div>
+
+                <%= if @show_board_context_menu do %>
+                  <div
+                    id="matrix-board-context-menu-overlay"
+                    class="fixed inset-0 z-40"
+                    phx-click="close_board_context_menu"
+                  >
+                  </div>
+
+                  <div
+                    id="matrix-board-context-menu"
+                    class="fixed z-50 min-w-[15rem] rounded-sm border border-zinc-600 bg-zinc-900/95 p-1.5 shadow-2xl"
+                    style={"left: #{@board_context_menu_x}px; top: #{@board_context_menu_y}px;"}
+                  >
+                    <p class="px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                      {selection_scope_label(current_selection_scope(assigns))}
+                    </p>
+
+                    <button
+                      id="context-assign-selection"
+                      type="button"
+                      phx-click="assign_current_selection"
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500"
+                    >
+                      <span>Assign Chord(s)...</span>
+                      <span class="text-[10px] text-emerald-300">Enter</span>
+                    </button>
+                    <button
+                      id="context-clear-selection"
+                      type="button"
+                      phx-click="clear_current_selection"
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                    >
+                      <span>Clear Assignment(s)</span>
+                      <span class="text-[10px] text-rose-300">Del</span>
+                    </button>
+
+                    <button
+                      :if={context_menu_row_scope?(assigns)}
+                      id="context-row-insert-before"
+                      type="button"
+                      phx-click="insert_row_before_selected"
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                    >
+                      <span>Add Row Before</span>
+                      <.icon name="hero-arrow-up" class="size-3" />
+                    </button>
+
+                    <button
+                      :if={context_menu_row_scope?(assigns)}
+                      id="context-row-insert-after"
+                      type="button"
+                      phx-click="insert_row_after_selected"
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                    >
+                      <span>Add Row After</span>
+                      <.icon name="hero-arrow-down" class="size-3" />
+                    </button>
+
+                    <button
+                      :if={context_menu_row_scope?(assigns)}
+                      id="context-row-move-up"
+                      type="button"
+                      phx-click="move_selected_row_up"
+                      disabled={not context_menu_can_move_row_up?(assigns)}
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <span>Move Row Up</span>
+                      <.icon name="hero-chevron-double-up" class="size-3" />
+                    </button>
+
+                    <button
+                      :if={context_menu_row_scope?(assigns)}
+                      id="context-row-move-down"
+                      type="button"
+                      phx-click="move_selected_row_down"
+                      disabled={not context_menu_can_move_row_down?(assigns)}
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <span>Move Row Down</span>
+                      <.icon name="hero-chevron-double-down" class="size-3" />
+                    </button>
+
+                    <button
+                      :if={context_menu_row_scope?(assigns)}
+                      id="context-row-remove"
+                      type="button"
+                      phx-click="remove_selected_row"
+                      disabled={not context_menu_can_remove_row?(assigns)}
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <span>Remove Row</span>
+                      <.icon name="hero-minus" class="size-3" />
+                    </button>
+
+                    <button
+                      :if={context_menu_column_scope?(assigns)}
+                      id="context-column-insert-left"
+                      type="button"
+                      phx-click="insert_column_left_selected"
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                    >
+                      <span>Add Column Left</span>
+                      <.icon name="hero-arrow-left" class="size-3" />
+                    </button>
+
+                    <button
+                      :if={context_menu_column_scope?(assigns)}
+                      id="context-column-insert-right"
+                      type="button"
+                      phx-click="insert_column_right_selected"
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                    >
+                      <span>Add Column Right</span>
+                      <.icon name="hero-arrow-right" class="size-3" />
+                    </button>
+
+                    <button
+                      :if={context_menu_column_scope?(assigns)}
+                      id="context-column-move-left"
+                      type="button"
+                      phx-click="move_selected_column_left"
+                      disabled={not context_menu_can_move_column_left?(assigns)}
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <span>Move Column Left</span>
+                      <.icon name="hero-chevron-double-left" class="size-3" />
+                    </button>
+
+                    <button
+                      :if={context_menu_column_scope?(assigns)}
+                      id="context-column-move-right"
+                      type="button"
+                      phx-click="move_selected_column_right"
+                      disabled={not context_menu_can_move_column_right?(assigns)}
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <span>Move Column Right</span>
+                      <.icon name="hero-chevron-double-right" class="size-3" />
+                    </button>
+
+                    <button
+                      :if={context_menu_column_scope?(assigns)}
+                      id="context-column-remove"
+                      type="button"
+                      phx-click="remove_selected_column"
+                      disabled={not context_menu_can_remove_column?(assigns)}
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <span>Remove Column</span>
+                      <.icon name="hero-minus" class="size-3" />
+                    </button>
+                    <button
+                      :if={
+                        can_accept_selected_pad_override?(
+                          @selected_pad,
+                          @nonconforming_pad_expectations
+                        )
+                      }
+                      id="context-accept-selected-override"
+                      type="button"
+                      phx-click="accept_selected_pad_override"
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-900/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                    >
+                      <span>Mark As Accepted</span>
+                      <span class="text-[10px] text-amber-300">Manual</span>
+                    </button>
+                    <button
+                      :if={
+                        can_accept_selected_scope_override?(
+                          current_selection_scope(assigns),
+                          @nonconforming_pad_expectations,
+                          @matrices,
+                          @selected_matrix_id,
+                          @group
+                        )
+                      }
+                      id="context-accept-selected-scope-override"
+                      type="button"
+                      phx-click="accept_selected_scope_override"
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-900/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                    >
+                      <span>Mark Row/Column Accepted</span>
+                      <span class="text-[10px] text-amber-300">Manual</span>
+                    </button>
+                    <button
+                      :if={
+                        can_remove_selected_pad_override?(
+                          @selected_pad,
+                          @accepted_override_pad_expectations
+                        )
+                      }
+                      id="context-remove-selected-override"
+                      type="button"
+                      phx-click="remove_selected_pad_override"
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-950/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                    >
+                      <span>Remove Acceptance</span>
+                      <span class="text-[10px] text-amber-300">Manual</span>
+                    </button>
+                    <button
+                      :if={
+                        can_remove_selected_scope_override?(
+                          current_selection_scope(assigns),
+                          @group,
+                          @selected_matrix_id
+                        )
+                      }
+                      id="context-remove-selected-scope-override"
+                      type="button"
+                      phx-click="remove_selected_scope_override"
+                      class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-950/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                    >
+                      <span>Remove Row/Column Acceptance</span>
+                      <span class="text-[10px] text-amber-300">Manual</span>
+                    </button>
+                  </div>
+                <% end %>
+              </div>
+            </div>
+
+            <div class="space-y-3">
+              <p class="font-mono text-[10px] uppercase tracking-[0.12em] text-indigo-200/90">
+                Performance Monitor
+              </p>
+
+              <div class="grid gap-3 lg:grid-cols-5">
+                <div class="space-y-2 rounded-sm border border-indigo-300/25 bg-zinc-950/65 p-2 lg:col-span-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-200">
+                      Active Chord Keyboard
+                    </h4>
+                    <p class="truncate font-mono text-[11px] text-zinc-400">{@keyboard_source}</p>
+                  </div>
+
+                  <FullPianoKeyboard.keyboard
+                    id="group-active-keyboard"
+                    keys={piano_keys(@keyboard_active_notes)}
+                    height_class="h-28"
+                    show_bottom_lane={false}
+                    color_mode={:dark}
+                  />
+                </div>
+
+                <div
+                  id="group-pad-mpe-detail-panel"
+                  class="space-y-2 rounded-sm border border-indigo-300/25 bg-zinc-950/65 p-2 lg:col-span-3"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-200">
+                        Detail MPE Data
+                      </h4>
                     </div>
+
+                    <button
+                      id="toggle-group-display-detail-mpe-data"
+                      type="button"
+                      phx-click="toggle_display_detail_mpe_data"
+                      role="switch"
+                      aria-checked={to_string(@show_detail_mpe_data)}
+                      class="rounded-sm border border-indigo-400/40 bg-indigo-950/35 px-2 py-1 font-mono text-[10px] text-indigo-100 transition-colors duration-150 hover:border-indigo-300"
+                    >
+                      {if @show_detail_mpe_data, do: "Hide", else: "Show"}
+                    </button>
+                  </div>
+
+                  <%= if @show_detail_mpe_data and @latest_pad_performance do %>
+                    <.note_matrix_chart note_matrix={@note_matrix} grid={@note_matrix_grid} />
+                    <.mpe_chart
+                      title="Pressure"
+                      chart={@pressure_chart}
+                      grid={@chart_grid}
+                      axis={@pressure_axis}
+                    />
+                    <.mpe_chart
+                      title="Slide (Aftertouch)"
+                      chart={@slide_chart}
+                      grid={@chart_grid}
+                      axis={@slide_axis}
+                    />
+                    <.mpe_chart
+                      title="Bend (Vibrato)"
+                      chart={@bend_chart}
+                      grid={@chart_grid}
+                      axis={@bend_axis}
+                    />
+                  <% else %>
+                    <p class="font-mono text-xs text-zinc-500">MPE charts are hidden</p>
                   <% end %>
                 </div>
               </div>
-
-              <%= if @show_board_context_menu do %>
-                <div
-                  id="matrix-board-context-menu-overlay"
-                  class="fixed inset-0 z-40"
-                  phx-click="close_board_context_menu"
-                >
-                </div>
-
-                <div
-                  id="matrix-board-context-menu"
-                  class="fixed z-50 min-w-[15rem] rounded-sm border border-zinc-600 bg-zinc-900/95 p-1.5 shadow-2xl"
-                  style={"left: #{@board_context_menu_x}px; top: #{@board_context_menu_y}px;"}
-                >
-                  <p class="px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
-                    {selection_scope_label(current_selection_scope(assigns))}
-                  </p>
-
-                  <button
-                    id="context-assign-selection"
-                    type="button"
-                    phx-click="assign_current_selection"
-                    class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500"
-                  >
-                    <span>Assign Chord(s)...</span>
-                    <span class="text-[10px] text-emerald-300">Enter</span>
-                  </button>
-                  <button
-                    id="context-clear-selection"
-                    type="button"
-                    phx-click="clear_current_selection"
-                    class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                  >
-                    <span>Clear Assignment(s)</span>
-                    <span class="text-[10px] text-rose-300">Del</span>
-                  </button>
-                  <button
-                    :if={
-                      can_accept_selected_pad_override?(
-                        @selected_pad,
-                        @nonconforming_pad_expectations
-                      )
-                    }
-                    id="context-accept-selected-override"
-                    type="button"
-                    phx-click="accept_selected_pad_override"
-                    class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-900/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
-                  >
-                    <span>Mark As Accepted</span>
-                    <span class="text-[10px] text-amber-300">Manual</span>
-                  </button>
-                  <button
-                    :if={
-                      can_accept_selected_scope_override?(
-                        current_selection_scope(assigns),
-                        @nonconforming_pad_expectations,
-                        @matrices,
-                        @selected_matrix_id,
-                        @group
-                      )
-                    }
-                    id="context-accept-selected-scope-override"
-                    type="button"
-                    phx-click="accept_selected_scope_override"
-                    class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-900/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
-                  >
-                    <span>Mark Row/Column Accepted</span>
-                    <span class="text-[10px] text-amber-300">Manual</span>
-                  </button>
-                  <button
-                    :if={
-                      can_remove_selected_pad_override?(
-                        @selected_pad,
-                        @accepted_override_pad_expectations
-                      )
-                    }
-                    id="context-remove-selected-override"
-                    type="button"
-                    phx-click="remove_selected_pad_override"
-                    class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-950/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
-                  >
-                    <span>Remove Acceptance</span>
-                    <span class="text-[10px] text-amber-300">Manual</span>
-                  </button>
-                  <button
-                    :if={
-                      can_remove_selected_scope_override?(
-                        current_selection_scope(assigns),
-                        @group,
-                        @selected_matrix_id
-                      )
-                    }
-                    id="context-remove-selected-scope-override"
-                    type="button"
-                    phx-click="remove_selected_scope_override"
-                    class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-950/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
-                  >
-                    <span>Remove Row/Column Acceptance</span>
-                    <span class="text-[10px] text-amber-300">Manual</span>
-                  </button>
-                </div>
-              <% end %>
-            </div>
-
-            <div class="space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2">
-              <div class="flex items-center justify-between gap-2">
-                <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                  Active Chord Keyboard
-                </h4>
-                <p class="truncate font-mono text-[11px] text-zinc-400">{@keyboard_source}</p>
-              </div>
-
-              <FullPianoKeyboard.keyboard
-                id="group-active-keyboard"
-                keys={piano_keys(@keyboard_active_notes)}
-                height_class="h-28"
-                show_bottom_lane={false}
-                color_mode={:dark}
-              />
-            </div>
-
-            <div
-              id="group-pad-mpe-detail-panel"
-              class="space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                    Detail MPE Data
-                  </h4>
-                </div>
-
-                <button
-                  id="toggle-group-display-detail-mpe-data"
-                  type="button"
-                  phx-click="toggle_display_detail_mpe_data"
-                  role="switch"
-                  aria-checked={to_string(@show_detail_mpe_data)}
-                  class="rounded-sm border border-zinc-700/80 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-300 transition-colors duration-150 hover:border-zinc-500"
-                >
-                  {if @show_detail_mpe_data, do: "Hide", else: "Show"}
-                </button>
-              </div>
-
-              <%= if @show_detail_mpe_data and @latest_pad_performance do %>
-                <.note_matrix_chart note_matrix={@note_matrix} grid={@note_matrix_grid} />
-                <.mpe_chart
-                  title="Pressure"
-                  chart={@pressure_chart}
-                  grid={@chart_grid}
-                  axis={@pressure_axis}
-                />
-                <.mpe_chart
-                  title="Slide (Aftertouch)"
-                  chart={@slide_chart}
-                  grid={@chart_grid}
-                  axis={@slide_axis}
-                />
-                <.mpe_chart
-                  title="Bend (Vibrato)"
-                  chart={@bend_chart}
-                  grid={@chart_grid}
-                  axis={@bend_axis}
-                />
-              <% else %>
-                <p class="font-mono text-xs text-zinc-500">MPE charts are hidden</p>
-              <% end %>
             </div>
 
             <%= if @show_matrix_settings_modal do %>
@@ -3547,11 +3577,13 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp apply_group_page_assigns(socket, assigns) do
     matrix = selected_matrix(assigns.matrices, assigns.selected_matrix_id)
+    play_mode = group_play_mode(assigns.group)
 
     case matrix do
       %{chord_matrix: _chord_matrix} = matrix_record ->
         socket
         |> assign(Map.drop(assigns, [:selected_pad, :selected_row, :selected_column]))
+        |> assign(:chord_matrix_play_mode, play_mode)
         |> assign(
           :selected_row,
           clamp_index(socket.assigns.selected_row, matrix_record.chord_matrix.number_rows)
@@ -3571,6 +3603,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       _ ->
         socket
         |> assign(assigns)
+        |> assign(:chord_matrix_play_mode, play_mode)
     end
   end
 
@@ -4597,7 +4630,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     is_tuple(selected_pad) or is_integer(selected_row) or is_integer(selected_column)
   end
 
-  defp maybe_select_pad_from_context_menu(socket, params) when is_map(params) do
+  defp maybe_select_scope_from_context_menu(socket, params) when is_map(params) do
     case {Map.get(params, "row"), Map.get(params, "col")} do
       {row, col} when is_binary(row) and is_binary(col) ->
         with {:ok, parsed_row} <- parse_non_negative_integer(row),
@@ -4614,9 +4647,102 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         end
 
       _ ->
-        socket
+        case Map.get(params, "row_scope") do
+          row_scope when is_binary(row_scope) ->
+            with {:ok, parsed_row} <- parse_non_negative_integer(row_scope),
+                 {:ok, selected_matrix} <- selected_matrix_record(socket),
+                 :ok <- ensure_row_in_bounds(selected_matrix, parsed_row) do
+              socket
+              |> assign(:selected_row, parsed_row)
+              |> assign(:selected_column, nil)
+              |> assign(:selected_pad, nil)
+              |> assign(:keyboard_active_notes, [])
+              |> assign(:keyboard_source, "Row selected")
+              |> clear_detail_mpe_data()
+            else
+              _ -> socket
+            end
+
+          _ ->
+            case Map.get(params, "column_scope") do
+              column_scope when is_binary(column_scope) ->
+                with {:ok, parsed_column} <- parse_non_negative_integer(column_scope),
+                     {:ok, selected_matrix} <- selected_matrix_record(socket),
+                     :ok <- ensure_column_in_bounds(selected_matrix, parsed_column) do
+                  socket
+                  |> assign(:selected_column, parsed_column)
+                  |> assign(:selected_row, nil)
+                  |> assign(:selected_pad, nil)
+                  |> assign(:keyboard_active_notes, [])
+                  |> assign(:keyboard_source, "Column selected")
+                  |> clear_detail_mpe_data()
+                else
+                  _ -> socket
+                end
+
+              _ ->
+                socket
+            end
+        end
     end
   end
+
+  defp context_menu_row_scope?(assigns), do: match?({:row, _}, current_selection_scope(assigns))
+
+  defp context_menu_column_scope?(assigns),
+    do: match?({:column, _}, current_selection_scope(assigns))
+
+  defp context_menu_can_move_row_up?(assigns) do
+    case current_selection_scope(assigns) do
+      {:row, row} -> row > 0
+      _ -> false
+    end
+  end
+
+  defp context_menu_can_move_row_down?(assigns) do
+    case {current_selection_scope(assigns),
+          selected_matrix(assigns.matrices, assigns.selected_matrix_id)} do
+      {{:row, row}, %{chord_matrix: chord_matrix}} -> row < chord_matrix.number_rows - 1
+      _ -> false
+    end
+  end
+
+  defp context_menu_can_remove_row?(assigns) do
+    case {current_selection_scope(assigns),
+          selected_matrix(assigns.matrices, assigns.selected_matrix_id)} do
+      {{:row, _row}, %{chord_matrix: chord_matrix}} -> chord_matrix.number_rows > 1
+      _ -> false
+    end
+  end
+
+  defp context_menu_can_move_column_left?(assigns) do
+    case current_selection_scope(assigns) do
+      {:column, column} -> column > 0
+      _ -> false
+    end
+  end
+
+  defp context_menu_can_move_column_right?(assigns) do
+    case {current_selection_scope(assigns),
+          selected_matrix(assigns.matrices, assigns.selected_matrix_id)} do
+      {{:column, column}, %{chord_matrix: chord_matrix}} ->
+        column < chord_matrix.number_columns - 1
+
+      _ ->
+        false
+    end
+  end
+
+  defp context_menu_can_remove_column?(assigns) do
+    case {current_selection_scope(assigns),
+          selected_matrix(assigns.matrices, assigns.selected_matrix_id)} do
+      {{:column, _column}, %{chord_matrix: chord_matrix}} -> chord_matrix.number_columns > 1
+      _ -> false
+    end
+  end
+
+  defp group_play_mode(%{group_play_mode: value}) when is_boolean(value), do: value
+  defp group_play_mode(_group), do: true
 
   defp maybe_select_assign_chord_from_preview(socket, params, progression_id, chord_index)
        when is_map(params) and is_binary(progression_id) and is_integer(chord_index) do

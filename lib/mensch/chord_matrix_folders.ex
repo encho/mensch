@@ -16,6 +16,7 @@ defmodule Mensch.ChordMatrixFolders do
           id: String.t(),
           name: String.t(),
           description: String.t(),
+          group_play_mode: boolean(),
           matrix_ids: [String.t()],
           leader_matrix_id: String.t() | nil,
           manual_acceptances: %{optional(String.t()) => %{optional(String.t()) => map()}},
@@ -102,6 +103,7 @@ defmodule Mensch.ChordMatrixFolders do
         id: id,
         name: normalized_name,
         description: "",
+        group_play_mode: true,
         matrix_ids: [],
         leader_matrix_id: nil,
         manual_acceptances: %{},
@@ -278,6 +280,17 @@ defmodule Mensch.ChordMatrixFolders do
   end
 
   def update_group_description(_group_id, _description), do: {:error, :invalid_params}
+
+  @spec update_group_play_mode(String.t(), boolean()) :: {:ok, folder_record()} | {:error, term()}
+  def update_group_play_mode(group_id, enabled)
+      when is_binary(group_id) and is_boolean(enabled) do
+    with {:ok, group} <- fetch_folder(group_id) do
+      updated = %{group | group_play_mode: enabled, updated_at: now_iso8601()}
+      persist_folder(updated)
+    end
+  end
+
+  def update_group_play_mode(_group_id, _enabled), do: {:error, :invalid_params}
 
   @spec update_group_preset_defaults(String.t(), pos_integer(), pos_integer()) ::
           {:ok, folder_record()} | {:error, term()}
@@ -1037,6 +1050,7 @@ defmodule Mensch.ChordMatrixFolders do
          {:ok, name} <- fetch_required_field(record, :name),
          true <- is_binary(name) and String.trim(name) != "",
          {:ok, description} <- fetch_optional_description(record),
+         {:ok, group_play_mode} <- fetch_optional_group_play_mode(record),
          {:ok, matrix_ids} <- fetch_required_field(record, :matrix_ids),
          true <- is_list(matrix_ids),
          true <- Enum.all?(matrix_ids, &is_binary/1),
@@ -1055,6 +1069,7 @@ defmodule Mensch.ChordMatrixFolders do
          id: stored_id,
          name: String.trim(name),
          description: description,
+         group_play_mode: group_play_mode,
          matrix_ids: matrix_ids,
          leader_matrix_id: normalize_leader_matrix_id(matrix_ids, leader_matrix_id),
          manual_acceptances: prune_manual_acceptances(manual_acceptances, matrix_ids),
@@ -1102,6 +1117,13 @@ defmodule Mensch.ChordMatrixFolders do
 
     case description do
       value when is_binary(value) -> {:ok, String.trim(value)}
+      _ -> {:error, :invalid_folder_format}
+    end
+  end
+
+  defp fetch_optional_group_play_mode(record) when is_map(record) do
+    case Map.get(record, :group_play_mode, true) do
+      value when is_boolean(value) -> {:ok, value}
       _ -> {:error, :invalid_folder_format}
     end
   end
@@ -1320,7 +1342,7 @@ defmodule Mensch.ChordMatrixFolders do
 
   defp needs_preset_migration?(record) when is_map(record) do
     not (Map.has_key?(record, :presets) and Map.has_key?(record, :active_preset_id) and
-           Map.has_key?(record, :description))
+           Map.has_key?(record, :description) and Map.has_key?(record, :group_play_mode))
   end
 
   defp preset_locked_by_samples?(group, preset_id)

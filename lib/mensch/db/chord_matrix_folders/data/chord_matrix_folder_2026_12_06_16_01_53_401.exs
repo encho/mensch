@@ -32,5 +32,6 @@
   updated_at: "2026-12-06T16:10:46Z",
   manual_acceptances: %{},
   preset_default_pad_sound_mbeats: 4000,
-  preset_default_pad_total_duration_mbeats: 4000
+  preset_default_pad_total_duration_mbeats: 4000,
+  group_play_mode: true
 }

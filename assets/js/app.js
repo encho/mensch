@@ -35,8 +35,15 @@ const hooks = {
     mounted() {
       this.handleContextMenu = (event) => {
         const padElement = event.target.closest("[data-pad-row][data-pad-col]");
+        const rowElement = event.target.closest("[data-row-index]");
+        const columnElement = event.target.closest("[data-column-index]");
 
-        if (this.el.dataset.hasSelection !== "true" && !padElement) {
+        if (
+          this.el.dataset.hasSelection !== "true" &&
+          !padElement &&
+          !rowElement &&
+          !columnElement
+        ) {
           return;
         }
 
@@ -50,6 +57,10 @@ const hooks = {
         if (padElement) {
           payload.row = padElement.dataset.padRow;
           payload.col = padElement.dataset.padCol;
+        } else if (rowElement) {
+          payload.row_scope = rowElement.dataset.rowIndex;
+        } else if (columnElement) {
+          payload.column_scope = columnElement.dataset.columnIndex;
         }
 
         this.pushEvent("open_board_context_menu", payload);

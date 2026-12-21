@@ -691,14 +691,39 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> element("#group-row-header-1")
     |> render_click()
 
+    render_hook(view, "open_board_context_menu", %{"x" => "160", "y" => "160", "row_scope" => "1"})
+
     view
-    |> element("#row-remove")
+    |> element("#context-row-remove")
     |> render_click()
 
     refute has_element?(view, "#group-pad-accepted-hint-1-0")
 
     assert {:ok, persisted_group} = ChordMatrixFolders.fetch_group(group.id)
     assert Map.get(persisted_group, :manual_acceptances, %{}) == %{}
+  end
+
+  test "toggles play mode globally on group", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Group Play Mode")
+
+    assert {:ok, %{matrix: _leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 1)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    assert has_element?(view, "#toggle-group-play-mode[aria-checked='true']")
+
+    view
+    |> element("#toggle-group-play-mode")
+    |> render_click()
+
+    assert has_element?(view, "#toggle-group-play-mode[aria-checked='false']")
+
+    assert {:ok, updated_group} = ChordMatrixFolders.fetch_group(group.id)
+    refute updated_group.group_play_mode
+
+    {:ok, reloaded_view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+    assert has_element?(reloaded_view, "#toggle-group-play-mode[aria-checked='false']")
   end
 
   test "manages group presets and matrix x preset sample cells", %{conn: conn} do
