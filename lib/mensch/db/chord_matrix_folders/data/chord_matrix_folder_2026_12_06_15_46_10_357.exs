@@ -122,9 +122,9 @@
     }
   ],
   leader_matrix_id: "chord_matrix_2026_11_29_15_21_48_6",
-  active_preset_id: "preset_default",
+  active_preset_id: "preset_801e_2989",
   inserted_at: "2026-12-06T15:46:10Z",
-  updated_at: "2026-12-21T21:01:17Z",
+  updated_at: "2026-12-21T21:05:44Z",
   manual_acceptances: %{
     "chord_matrix_2026_12_06_20_02_44_4" => %{
       "0:0" => %{

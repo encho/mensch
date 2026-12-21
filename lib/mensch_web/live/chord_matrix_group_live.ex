@@ -2347,11 +2347,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                       ]}
                       style={preset_pad_color_style(preset)}
                     >
-                      <span class="absolute right-1 top-1 rounded-sm border border-black/30 bg-black/20 px-1 py-0.5 font-mono text-[9px] uppercase tracking-wide text-white/85">
-                        {if @group.active_preset_id == preset.id, do: "Active", else: "Preset"}
-                      </span>
+                      <span
+                        :if={@group.active_preset_id == preset.id}
+                        class="absolute right-1 top-1 inline-block h-2.5 w-2.5 rounded-full border border-emerald-100/70 bg-emerald-300"
+                      ></span>
 
-                      <span class="mt-5 block w-full whitespace-normal break-words text-center font-mono text-xs font-semibold leading-tight">
+                      <span class="flex h-full w-full items-center justify-center whitespace-normal break-words px-1 text-center font-mono text-xs font-semibold leading-tight">
                         {preset.name}
                       </span>
                     </button>
