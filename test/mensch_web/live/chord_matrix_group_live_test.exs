@@ -887,6 +887,12 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert recolored_preset.color == "teal"
 
     view
+    |> element("#open-group-presets-table-modal")
+    |> render_click()
+
+    assert has_element?(view, "#group-presets-table-modal")
+
+    view
     |> element("#group-preset-edit-#{added_preset.id}")
     |> render_click()
 

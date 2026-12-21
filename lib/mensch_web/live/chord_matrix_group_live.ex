@@ -49,6 +49,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:board_context_menu_y, 0)
      |> assign(:show_matrix_settings_modal, false)
      |> assign(:show_matrix_invalidity_modal, false)
+     |> assign(:show_group_presets_table_modal, false)
      |> assign(:show_sample_presets_modal, false)
      |> assign(:show_preset_pad_context_menu, false)
      |> assign(:preset_pad_context_menu_x, 0)
@@ -738,6 +739,16 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   @impl true
   def handle_event("close_sample_presets_modal", _params, socket) do
     {:noreply, assign(socket, :show_sample_presets_modal, false)}
+  end
+
+  @impl true
+  def handle_event("open_group_presets_table_modal", _params, socket) do
+    {:noreply, assign(socket, :show_group_presets_table_modal, true)}
+  end
+
+  @impl true
+  def handle_event("close_group_presets_table_modal", _params, socket) do
+    {:noreply, assign(socket, :show_group_presets_table_modal, false)}
   end
 
   @impl true
@@ -2248,77 +2259,21 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                 Preset Workspace
               </p>
               <div class="space-y-3">
-                <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                  Group Presets
-                </h3>
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                    Group Presets
+                  </h3>
 
-                <div class="overflow-x-auto">
-                  <table class="w-full min-w-[640px] text-left font-mono text-[11px] text-zinc-200">
-                    <thead>
-                      <tr class="border-b border-zinc-700/70 text-zinc-400">
-                        <th class="px-2 py-1.5 font-normal">State</th>
-                        <th class="px-2 py-1.5 font-normal">Name</th>
-                        <th class="px-2 py-1.5 font-normal">Sound mbeats</th>
-                        <th class="px-2 py-1.5 font-normal">Pad total mbeats</th>
-                        <th class="px-2 py-1.5 font-normal">Machine</th>
-                        <th class="px-2 py-1.5 font-normal">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr
-                        :for={preset <- @group.presets}
-                        id={"group-preset-row-#{preset.id}"}
-                        class="border-b border-zinc-700/40 last:border-b-0"
-                      >
-                        <td class="px-2 py-1.5">
-                          <button
-                            id={"group-preset-state-#{preset.id}"}
-                            type="button"
-                            phx-click="activate_group_preset"
-                            phx-value-preset_id={preset.id}
-                            disabled={@group.active_preset_id == preset.id}
-                            class={[
-                              "inline-flex w-20 justify-center rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide transition-colors duration-150",
-                              if(@group.active_preset_id == preset.id,
-                                do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200",
-                                else:
-                                  "border-zinc-700/80 bg-zinc-900/70 text-zinc-300 hover:border-zinc-500"
-                              ),
-                              @group.active_preset_id == preset.id && "cursor-default"
-                            ]}
-                          >
-                            {if @group.active_preset_id == preset.id, do: "Active", else: "Inactive"}
-                          </button>
-                        </td>
-                        <td class="px-2 py-1.5">{preset.name}</td>
-                        <td class="px-2 py-1.5">{preset.pad_sound_mbeats}</td>
-                        <td class="px-2 py-1.5">{preset.pad_total_duration_mbeats}</td>
-                        <td class="px-2 py-1.5">{preset.machine.blueprint_id}</td>
-                        <td class="px-2 py-1.5">
-                          <div class="flex flex-wrap gap-1.5">
-                            <button
-                              id={"group-preset-edit-#{preset.id}"}
-                              type="button"
-                              phx-click="open_edit_group_preset_modal"
-                              phx-value-preset_id={preset.id}
-                              class="rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              id={"group-preset-delete-#{preset.id}"}
-                              type="button"
-                              phx-click="delete_group_preset"
-                              phx-value-preset_id={preset.id}
-                              class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+                  <button
+                    id="open-group-presets-table-modal"
+                    type="button"
+                    phx-click="open_group_presets_table_modal"
+                    class="inline-flex items-center gap-1 rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                    title="Open Group Presets Table"
+                  >
+                    <.icon name="hero-table-cells" class="size-3" />
+                    <span>Table</span>
+                  </button>
                 </div>
 
                 <div class="space-y-2">
@@ -3358,6 +3313,102 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                                   </button>
                                 </div>
                             <% end %>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            <% end %>
+
+            <%= if @show_group_presets_table_modal do %>
+              <div
+                id="group-presets-table-modal"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+              >
+                <div class="w-full max-w-6xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 class="font-mono text-sm text-zinc-100">Group Presets Table</h4>
+                      <p class="mt-1 font-mono text-xs text-zinc-400">
+                        Detailed preset settings and actions.
+                      </p>
+                    </div>
+
+                    <button
+                      id="group-presets-table-modal-close"
+                      type="button"
+                      phx-click="close_group_presets_table_modal"
+                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <div class="mt-3 overflow-x-auto">
+                    <table class="w-full min-w-[640px] text-left font-mono text-[11px] text-zinc-200">
+                      <thead>
+                        <tr class="border-b border-zinc-700/70 text-zinc-400">
+                          <th class="px-2 py-1.5 font-normal">State</th>
+                          <th class="px-2 py-1.5 font-normal">Name</th>
+                          <th class="px-2 py-1.5 font-normal">Sound mbeats</th>
+                          <th class="px-2 py-1.5 font-normal">Pad total mbeats</th>
+                          <th class="px-2 py-1.5 font-normal">Machine</th>
+                          <th class="px-2 py-1.5 font-normal">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr
+                          :for={preset <- @group.presets}
+                          id={"group-preset-row-#{preset.id}"}
+                          class="border-b border-zinc-700/40 last:border-b-0"
+                        >
+                          <td class="px-2 py-1.5">
+                            <button
+                              id={"group-preset-state-#{preset.id}"}
+                              type="button"
+                              phx-click="activate_group_preset"
+                              phx-value-preset_id={preset.id}
+                              disabled={@group.active_preset_id == preset.id}
+                              class={[
+                                "inline-flex w-20 justify-center rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide transition-colors duration-150",
+                                if(@group.active_preset_id == preset.id,
+                                  do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200",
+                                  else:
+                                    "border-zinc-700/80 bg-zinc-900/70 text-zinc-300 hover:border-zinc-500"
+                                ),
+                                @group.active_preset_id == preset.id && "cursor-default"
+                              ]}
+                            >
+                              {if @group.active_preset_id == preset.id, do: "Active", else: "Inactive"}
+                            </button>
+                          </td>
+                          <td class="px-2 py-1.5">{preset.name}</td>
+                          <td class="px-2 py-1.5">{preset.pad_sound_mbeats}</td>
+                          <td class="px-2 py-1.5">{preset.pad_total_duration_mbeats}</td>
+                          <td class="px-2 py-1.5">{preset.machine.blueprint_id}</td>
+                          <td class="px-2 py-1.5">
+                            <div class="flex flex-wrap gap-1.5">
+                              <button
+                                id={"group-preset-edit-#{preset.id}"}
+                                type="button"
+                                phx-click="open_edit_group_preset_modal"
+                                phx-value-preset_id={preset.id}
+                                class="rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                id={"group-preset-delete-#{preset.id}"}
+                                type="button"
+                                phx-click="delete_group_preset"
+                                phx-value-preset_id={preset.id}
+                                class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                              >
+                                Delete
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       </tbody>

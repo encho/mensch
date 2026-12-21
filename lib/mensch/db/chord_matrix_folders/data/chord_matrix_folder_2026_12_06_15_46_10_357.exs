@@ -31,51 +31,6 @@
       pad_total_duration_mbeats: 4000
     },
     %{
-      id: "test_1_102",
-      machine: %{
-        blueprint_id: "progression__steady_strum__strum1",
-        additional_params: %{
-          "pressure_attack_mbeats" => 120.0,
-          "pressure_curve" => "sine",
-          "velocity" => 100
-        }
-      },
-      name: "test 1",
-      color: nil,
-      pad_sound_mbeats: 2000,
-      pad_total_duration_mbeats: 2000
-    },
-    %{
-      id: "aaaaaaa_921",
-      machine: %{
-        blueprint_id: "progression__alternating_wander__dv1",
-        additional_params: %{
-          "direction_mode" => "alternate",
-          "number_of_inversions" => 8,
-          "pressure_attack_mbeats" => 50.0
-        }
-      },
-      name: "aaaaaaa",
-      color: "violet",
-      pad_sound_mbeats: 4000,
-      pad_total_duration_mbeats: 4000
-    },
-    %{
-      id: "hehe_1343",
-      machine: %{
-        blueprint_id: "progression__steady_strum__strum1",
-        additional_params: %{
-          "pressure_attack_mbeats" => 120.0,
-          "pressure_curve" => "sine",
-          "velocity" => 100
-        }
-      },
-      name: "hehe",
-      color: nil,
-      pad_sound_mbeats: 2000,
-      pad_total_duration_mbeats: 4000
-    },
-    %{
       id: "preset_e0d2_1532",
       machine: %{
         blueprint_id: "progression__steady_strum__strum1",
@@ -104,27 +59,12 @@
       color: nil,
       pad_sound_mbeats: 2000,
       pad_total_duration_mbeats: 4000
-    },
-    %{
-      id: "square_strum_2990",
-      machine: %{
-        blueprint_id: "progression__steady_strum__strum1",
-        additional_params: %{
-          "pressure_attack_mbeats" => "50.0",
-          "pressure_curve" => "square",
-          "velocity" => "100"
-        }
-      },
-      name: "Square Strum",
-      color: nil,
-      pad_sound_mbeats: 2000,
-      pad_total_duration_mbeats: 4000
     }
   ],
   leader_matrix_id: "chord_matrix_2026_11_29_15_21_48_6",
-  active_preset_id: "preset_801e_2989",
+  active_preset_id: "preset_default",
   inserted_at: "2026-12-06T15:46:10Z",
-  updated_at: "2026-12-21T21:05:44Z",
+  updated_at: "2026-12-21T21:11:27Z",
   manual_acceptances: %{
     "chord_matrix_2026_12_06_20_02_44_4" => %{
       "0:0" => %{
