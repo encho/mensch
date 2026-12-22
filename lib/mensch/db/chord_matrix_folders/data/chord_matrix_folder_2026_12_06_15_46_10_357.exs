@@ -15,7 +15,7 @@
     status: :invalid,
     invalid_matrix_ids: ["chord_matrix_2026_12_21_20_52_41_2965"],
     accepted_matrix_ids: [],
-    checked_at: "2026-12-22T11:25:16Z"
+    checked_at: "2026-12-22T14:37:54Z"
   },
   presets: [
     %{
@@ -80,7 +80,7 @@
     }
   ],
   leader_matrix_id: "chord_matrix_2026_12_21_20_44_22_2872",
-  active_preset_id: "preset_834f_5",
+  active_preset_id: "preset_default",
   inserted_at: "2026-12-06T15:46:10Z",
-  updated_at: "2026-12-22T11:48:06Z"
+  updated_at: "2026-12-22T14:39:50Z"
 }

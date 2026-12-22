@@ -2368,158 +2368,29 @@ defmodule MenschWeb.ChordMatrixGroupLive do
             :if={@matrices != []}
             class="space-y-4"
           >
-            <div class="space-y-3">
-              <div class="space-y-3">
-                <div class="flex items-center gap-2">
-                  <.heading3>
-                    Performance Presets
-                  </.heading3>
-
-                  <button
-                    id="open-group-presets-table-modal"
-                    type="button"
-                    phx-click="open_group_presets_table_modal"
-                    class="inline-flex items-center gap-1 rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                    title="Open Group Presets Table"
-                  >
-                    <.icon name="hero-table-cells" class="size-3" />
-                    <span>Table</span>
-                  </button>
-                </div>
-
-                <div class="space-y-2">
-                  <div
-                    id="group-preset-pad-context-layer"
-                    phx-hook="PresetPadContextMenu"
-                    class="flex flex-wrap gap-2"
-                  >
-                    <button
-                      :for={preset <- @group.presets}
-                      id={"group-preset-pad-#{preset.id}"}
-                      type="button"
-                      phx-click="activate_group_preset"
-                      phx-value-preset_id={preset.id}
-                      data-preset-pad-id={preset.id}
-                      class={[
-                        "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
-                        preset_pad_color_classes(preset),
-                        if(@group.active_preset_id == preset.id,
-                          do: "ring-2 ring-emerald-300/80",
-                          else: "hover:-translate-y-0.5"
-                        )
-                      ]}
-                      style={preset_pad_color_style(preset)}
-                    >
-                      <span
-                        :if={@group.active_preset_id == preset.id}
-                        class="absolute right-1 top-1 inline-block h-2.5 w-2.5 rounded-full border border-emerald-100/70 bg-emerald-300"
-                      ></span>
-
-                      <.pad_label>
-                        {preset.name}
-                      </.pad_label>
-                    </button>
-
-                    <button
-                      id="group-open-add-preset-modal"
-                      type="button"
-                      phx-click="open_add_group_preset_modal"
-                      class="h-24 w-24 rounded-sm border border-dashed border-emerald-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[10px] uppercase tracking-wide text-emerald-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-emerald-300 hover:text-emerald-50"
-                    >
-                      <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
-                        <span class="text-base leading-none">+</span>
-                        <span>New Preset</span>
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="space-y-2">
-              <div class="flex items-center gap-2">
-                <.heading3>
-                  Chord Matrices
+            <div class="flex flex-col gap-6 xl:flex-row">
+              <div class="space-y-2 xl:basis-[62%] xl:max-w-[62%] xl:flex-none">
+                <.heading3 id="active-matrix-title">
+                  {selected_matrix(@matrices, @selected_matrix_id).name}
                 </.heading3>
 
-                <button
-                  id="open-group-matrices-table-modal"
-                  type="button"
-                  phx-click="open_group_matrices_table_modal"
-                  class="inline-flex items-center gap-1 rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                  title="Open Chord Matrices Table"
+                <div
+                  id="matrix-board-context-layer"
+                  phx-hook="BoardContextMenu"
+                  data-has-selection={
+                    to_string(selection_present?(@selected_pad, @selected_row, @selected_column))
+                  }
+                  class="space-y-3"
                 >
-                  <.icon name="hero-table-cells" class="size-3" />
-                  <span>Table</span>
-                </button>
-              </div>
-
-              <div
-                id="group-matrix-pad-context-layer"
-                phx-hook="MatrixPadContextMenu"
-                class="flex flex-wrap gap-2"
-              >
-                <div class="contents">
-                  <button
-                    :for={matrix <- @matrices}
-                    id={"group-matrix-tab-#{matrix.id}"}
-                    type="button"
-                    phx-click="select_matrix_quick"
-                    phx-value-matrix_id={matrix.id}
-                    data-matrix-pad-id={matrix.id}
-                    class={[
-                      "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
-                      if(@selected_matrix_id == matrix.id,
-                        do: "border-cyan-200 bg-cyan-950/55 text-cyan-100 ring-2 ring-cyan-300/70",
-                        else:
-                          "border-zinc-700/80 bg-zinc-900/65 text-zinc-300 hover:-translate-y-0.5 hover:border-cyan-500/70 hover:text-cyan-200"
-                      )
-                    ]}
-                  >
-                    <span class={[
-                      "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
-                      matrix_validity_indicator_class(@group, matrix.id)
-                    ]}></span>
-                    <.pad_label>
-                      {matrix.name}
-                    </.pad_label>
-                  </button>
-
-                  <button
-                    id="group-matrix-tab-new"
-                    type="button"
-                    phx-click="create_group_matrix"
-                    class="h-24 w-24 rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[11px] uppercase tracking-wide text-cyan-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-50"
-                  >
-                    <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
-                      <span class="text-base leading-none">+</span>
-                      <span>New Matrix</span>
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              <.heading3 id="active-matrix-title">
-                {selected_matrix(@matrices, @selected_matrix_id).name}
-              </.heading3>
-
-              <div
-                id="matrix-board-context-layer"
-                phx-hook="BoardContextMenu"
-                data-has-selection={
-                  to_string(selection_present?(@selected_pad, @selected_row, @selected_column))
-                }
-                class="space-y-3"
-              >
-                <div class="overflow-x-auto">
-                  <% matrix_record = selected_matrix(@matrices, @selected_matrix_id) %>
-                  <% board = board_dimension_model(@matrices, @selected_matrix_id, @group) %>
-                  <div
-                    id="group-chord-matrix-board"
-                    class="inline-grid gap-1"
-                    style={"grid-template-columns: repeat(#{board.display_columns + 1}, minmax(0, 6rem));"}
-                  >
-                    <div class="h-24 w-24 rounded-sm border border-zinc-800/60 bg-zinc-950/30"></div>
+                  <div class="overflow-x-auto">
+                    <% matrix_record = selected_matrix(@matrices, @selected_matrix_id) %>
+                    <% board = board_dimension_model(@matrices, @selected_matrix_id, @group) %>
+                    <div
+                      id="group-chord-matrix-board"
+                      class="inline-grid gap-1"
+                      style={"grid-template-columns: repeat(#{board.display_columns + 1}, minmax(0, 6rem));"}
+                    >
+                      <div class="aspect-square w-full rounded-sm border border-zinc-800/60 bg-zinc-950/30"></div>
 
                     <%= for col <- board.column_indices do %>
                       <%= if col < board.actual_columns do %>
@@ -3060,6 +2931,140 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     </button>
                   </div>
                 <% end %>
+                </div>
+              </div>
+
+              <div class="space-y-5 xl:basis-[38%] xl:max-w-[38%] xl:flex-none">
+                <div class="space-y-3">
+                  <div class="flex items-center gap-2">
+                    <.heading3>
+                      Chord Matrices
+                    </.heading3>
+
+                    <button
+                      id="open-group-matrices-table-modal"
+                      type="button"
+                      phx-click="open_group_matrices_table_modal"
+                      class="inline-flex items-center gap-1 rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                      title="Open Chord Matrices Table"
+                    >
+                      <.icon name="hero-table-cells" class="size-3" />
+                      <span>Table</span>
+                    </button>
+                  </div>
+
+                  <div
+                    id="group-matrix-pad-context-layer"
+                    phx-hook="MatrixPadContextMenu"
+                    class="flex flex-wrap gap-2"
+                  >
+                    <div class="contents">
+                      <button
+                        :for={matrix <- @matrices}
+                        id={"group-matrix-tab-#{matrix.id}"}
+                        type="button"
+                        phx-click="select_matrix_quick"
+                        phx-value-matrix_id={matrix.id}
+                        data-matrix-pad-id={matrix.id}
+                        class={[
+                          "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
+                          if(@selected_matrix_id == matrix.id,
+                            do: "border-cyan-200 bg-cyan-950/55 text-cyan-100 ring-2 ring-cyan-300/70",
+                            else:
+                              "border-zinc-700/80 bg-zinc-900/65 text-zinc-300 hover:-translate-y-0.5 hover:border-cyan-500/70 hover:text-cyan-200"
+                          )
+                        ]}
+                      >
+                        <span class={[
+                          "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
+                          matrix_validity_indicator_class(@group, matrix.id)
+                        ]}></span>
+
+                        <.pad_label>
+                          {matrix.name}
+                        </.pad_label>
+                      </button>
+
+                      <button
+                        id="group-matrix-tab-new"
+                        type="button"
+                        phx-click="create_group_matrix"
+                        class="h-24 w-24 rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[11px] uppercase tracking-wide text-cyan-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-50"
+                      >
+                        <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
+                          <span class="text-base leading-none">+</span>
+                          <span>New Matrix</span>
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="space-y-2">
+                  <div class="flex items-center gap-2">
+                    <.heading3>
+                      Performance Presets
+                    </.heading3>
+
+                    <button
+                      id="open-group-presets-table-modal"
+                      type="button"
+                      phx-click="open_group_presets_table_modal"
+                      class="inline-flex items-center gap-1 rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                      title="Open Group Presets Table"
+                    >
+                      <.icon name="hero-table-cells" class="size-3" />
+                      <span>Table</span>
+                    </button>
+                  </div>
+
+                  <div class="space-y-2">
+                    <div
+                      id="group-preset-pad-context-layer"
+                      phx-hook="PresetPadContextMenu"
+                      class="flex flex-wrap gap-2"
+                    >
+                      <button
+                        :for={preset <- @group.presets}
+                        id={"group-preset-pad-#{preset.id}"}
+                        type="button"
+                        phx-click="activate_group_preset"
+                        phx-value-preset_id={preset.id}
+                        data-preset-pad-id={preset.id}
+                        class={[
+                          "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
+                          preset_pad_color_classes(preset),
+                          if(@group.active_preset_id == preset.id,
+                            do: "ring-2 ring-emerald-300/80",
+                            else: "hover:-translate-y-0.5"
+                          )
+                        ]}
+                        style={preset_pad_color_style(preset)}
+                      >
+                        <span
+                          :if={@group.active_preset_id == preset.id}
+                          class="absolute right-1 top-1 inline-block h-2.5 w-2.5 rounded-full border border-emerald-100/70 bg-emerald-300"
+                        ></span>
+
+                        <.pad_label>
+                          {preset.name}
+                        </.pad_label>
+                      </button>
+
+                      <button
+                        id="group-open-add-preset-modal"
+                        type="button"
+                        phx-click="open_add_group_preset_modal"
+                        class="h-24 w-24 rounded-sm border border-dashed border-emerald-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[10px] uppercase tracking-wide text-emerald-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-emerald-300 hover:text-emerald-50"
+                      >
+                        <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
+                          <span class="text-base leading-none">+</span>
+                          <span>New Preset</span>
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
