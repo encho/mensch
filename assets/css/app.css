@@ -135,6 +135,14 @@
    --cm-pad-column-cue: rgba(167, 139, 250, 0.15);
    --cm-pad-intersection-cue: rgba(244, 114, 182, 0.24);
    --cm-pad-intersection-pulse-duration: 1.75s;
+
+   /* Piano roll per-note MPE overlays */
+   --ui-piano-roll-pressure: #2fd5c8;
+   --ui-piano-roll-slide: #9bf25a;
+   --ui-piano-roll-bend: #ff7a1a;
+   --ui-piano-roll-bend-baseline: rgba(255, 255, 255, 0.55);
+   --ui-piano-roll-curve-opacity: 1;
+   --ui-piano-roll-curve-width: 1.8;
 }
 
 @keyframes cm-pad-intersection-pulse {

@@ -35,3 +35,6 @@ mensch-*.tar
 npm-debug.log
 /assets/node_modules/
 
+# macOS Finder metadata
+.DS_Store
+

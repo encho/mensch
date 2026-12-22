@@ -6,13 +6,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   alias Mensch.ChordMatrixPadPlayer
   alias Mensch.ChordProgressions
   alias Mensch.Harmony.ChordMatrix
-  alias Mensch.Harmony.Resolver
   alias Mensch.Harmony.ChordSpec
   alias Mensch.PerformanceAssembler
   alias Mensch.SampleContext
   alias Mensch.SampleBlueprint
   alias Mensch.SampleDb
-  alias MenschWeb.FullPianoKeyboard
 
   @default_rows 2
   @default_columns 8
@@ -90,10 +88,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:progressions, ChordProgressions.list_progressions())
      |> assign(:expanded_progression_ids, MapSet.new())
      |> assign(:progression_records, %{})
-     |> assign(:keyboard_active_notes, [])
      |> assign(:keyboard_source, "No chord selected")
-     |> assign(:show_detail_mpe_data, false)
-     |> assign(:latest_pad_performance, nil)
      |> assign(:note_matrix, [])
      |> assign(:note_matrix_grid, %{subbeat_pcts: [], beat_pcts: [], bar_pcts: []})
      |> assign(:pressure_chart, [])
@@ -123,7 +118,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:show_edit_preset_modal, false)
      |> assign(:editing_preset_id, nil)
      |> assign(:group_validity_badge, nil)}
-  end
+
+    end
 
   @impl true
   def handle_params(%{"group_id" => group_id} = params, _uri, socket) do
@@ -165,7 +161,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
            )
          )
          |> assign(:edit_preset_machine_settings, preset_machine_settings)
-         |> assign(:edit_preset_machine_schema, machine_settings_schema(preset_machine_settings))}
+         |> assign(:edit_preset_machine_schema, machine_settings_schema(preset_machine_settings))
+         |> assign_keyboard_from_selected_pad()
+         |> maybe_refresh_detail_mpe_data()}
 
       {:error, :not_found} ->
         {:noreply,
@@ -753,7 +751,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
        |> assign(:selected_column, nil)
        |> assign(:selected_pad, nil)
        |> assign(:show_board_context_menu, false)
-       |> assign(:keyboard_active_notes, [])
        |> assign(:keyboard_source, "Row selected")
        |> clear_detail_mpe_data()}
     else
@@ -772,7 +769,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
        |> assign(:selected_row, nil)
        |> assign(:selected_pad, nil)
        |> assign(:show_board_context_menu, false)
-       |> assign(:keyboard_active_notes, [])
        |> assign(:keyboard_source, "Column selected")
        |> clear_detail_mpe_data()}
     else
@@ -928,8 +924,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   @impl true
   def handle_event("set_group_preset_pad_color", %{"color" => color_key}, socket) do
     with preset_id when is_binary(preset_id) <- socket.assigns.preset_pad_context_preset_id,
-         true <- Enum.any?(preset_pad_palette(), &(&1.key == color_key)),
-         normalized_color <- if(color_key == "none", do: nil, else: color_key),
+         {:ok, normalized_color} <- normalize_preset_pad_color(color_key),
          {:ok, _group} <-
            ChordMatrixFolders.update_group_preset_color(
              socket.assigns.group.id,
@@ -1387,7 +1382,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
        |> assign(:selected_column, nil)
        |> assign(:selected_pad, nil)
        |> assign(:show_board_context_menu, false)
-       |> assign(:keyboard_active_notes, [])
        |> assign(:keyboard_source, "Row selected")
        |> clear_detail_mpe_data()
        |> put_flash(:info, "Missing row added")}
@@ -1427,7 +1421,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
        |> assign(:selected_row, nil)
        |> assign(:selected_pad, nil)
        |> assign(:show_board_context_menu, false)
-       |> assign(:keyboard_active_notes, [])
        |> assign(:keyboard_source, "Column selected")
        |> clear_detail_mpe_data()
        |> put_flash(:info, "Missing column added")}
@@ -1444,16 +1437,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, "Failed to add missing column: #{inspect(reason)}")}
     end
-  end
-
-  @impl true
-  def handle_event("toggle_display_detail_mpe_data", _params, socket) do
-    show_detail_mpe_data = !socket.assigns.show_detail_mpe_data
-
-    {:noreply,
-     socket
-     |> assign(:show_detail_mpe_data, show_detail_mpe_data)
-     |> maybe_refresh_detail_mpe_data()}
   end
 
   @impl true
@@ -2312,12 +2295,22 @@ defmodule MenschWeb.ChordMatrixGroupLive do
           </div>
 
           <div :if={@group} class="shrink-0">
-            <.white_action_button
-              id="open-sample-presets-modal"
-              phx-click="open_sample_presets_modal"
-            >
-              Sample Presets
-            </.white_action_button>
+            <div class="flex items-center gap-2">
+              <.white_action_button
+                id="open-sample-presets-modal"
+                phx-click="open_sample_presets_modal"
+              >
+                Sample Presets
+              </.white_action_button>
+
+              <.white_action_button
+                :if={@matrices != []}
+                id="open-matrix-settings-modal"
+                phx-click="open_matrix_settings_modal"
+              >
+                Edit Settings
+              </.white_action_button>
+            </div>
           </div>
         </div>
 
@@ -2353,14 +2346,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                 </div>
               </div>
 
-              <div class="shrink-0">
-                <.white_action_button
-                  id="open-matrix-settings-modal"
-                  phx-click="open_matrix_settings_modal"
-                >
-                  Edit Settings
-                </.white_action_button>
-              </div>
             </div>
           </div>
 
@@ -2370,10 +2355,128 @@ defmodule MenschWeb.ChordMatrixGroupLive do
           >
             <div class="flex flex-col gap-6 xl:flex-row">
               <div class="space-y-2 xl:basis-[62%] xl:max-w-[62%] xl:flex-none">
-                <.note_matrix_keyboard_overview
-                  note_matrix={@note_matrix}
-                  grid={@note_matrix_grid}
-                />
+                <div class="space-y-5">
+                  <div class="space-y-2">
+                    <div class="flex items-center gap-2">
+                      <.heading3>
+                        Performance Presets
+                      </.heading3>
+
+                      <.small_white_table_button
+                        id="open-group-presets-table-modal"
+                        phx-click="open_group_presets_table_modal"
+                        title="Open Group Presets Table"
+                      />
+                    </div>
+
+                    <div class="space-y-2">
+                      <div
+                        id="group-preset-pad-context-layer"
+                        phx-hook="PresetPadContextMenu"
+                        class="flex flex-wrap gap-2"
+                      >
+                        <button
+                          :for={preset <- @group.presets}
+                          id={"group-preset-pad-#{preset.id}"}
+                          type="button"
+                          phx-click="activate_group_preset"
+                          phx-value-preset_id={preset.id}
+                          data-preset-pad-id={preset.id}
+                          class={[
+                            "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
+                            preset_pad_color_classes(preset),
+                            if(@group.active_preset_id == preset.id,
+                              do: "ring-2 ring-emerald-300/80",
+                              else: "hover:-translate-y-0.5"
+                            )
+                          ]}
+                          style={preset_pad_color_style(preset)}
+                        >
+                          <span
+                            :if={@group.active_preset_id == preset.id}
+                            class="absolute right-1 top-1 inline-block h-2.5 w-2.5 rounded-full border border-emerald-100/70 bg-emerald-300"
+                          ></span>
+
+                          <.pad_label>
+                            {preset.name}
+                          </.pad_label>
+                        </button>
+
+                        <button
+                          id="group-open-add-preset-modal"
+                          type="button"
+                          phx-click="open_add_group_preset_modal"
+                          class="h-24 w-24 rounded-sm border border-dashed border-emerald-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[10px] uppercase tracking-wide text-emerald-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-emerald-300 hover:text-emerald-50"
+                        >
+                          <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
+                            <span class="text-base leading-none">+</span>
+                            <span>New Preset</span>
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="space-y-3">
+                    <div class="flex items-center gap-2">
+                      <.heading3>
+                        Chord Matrices
+                      </.heading3>
+
+                      <.small_white_table_button
+                        id="open-group-matrices-table-modal"
+                        phx-click="open_group_matrices_table_modal"
+                        title="Open Chord Matrices Table"
+                      />
+                    </div>
+
+                    <div
+                      id="group-matrix-pad-context-layer"
+                      phx-hook="MatrixPadContextMenu"
+                      class="flex flex-wrap gap-2"
+                    >
+                      <div class="contents">
+                        <button
+                          :for={matrix <- @matrices}
+                          id={"group-matrix-tab-#{matrix.id}"}
+                          type="button"
+                          phx-click="select_matrix_quick"
+                          phx-value-matrix_id={matrix.id}
+                          data-matrix-pad-id={matrix.id}
+                          class={[
+                            "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
+                            if(@selected_matrix_id == matrix.id,
+                              do: "border-cyan-200 bg-cyan-950/55 text-cyan-100 ring-2 ring-cyan-300/70",
+                              else:
+                                "border-zinc-700/80 bg-zinc-900/65 text-zinc-300 hover:-translate-y-0.5 hover:border-cyan-500/70 hover:text-cyan-200"
+                            )
+                          ]}
+                        >
+                          <span class={[
+                            "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
+                            matrix_validity_indicator_class(@group, matrix.id)
+                          ]}></span>
+
+                          <.pad_label>
+                            {matrix.name}
+                          </.pad_label>
+                        </button>
+
+                        <button
+                          id="group-matrix-tab-new"
+                          type="button"
+                          phx-click="create_group_matrix"
+                          class="h-24 w-24 rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[11px] uppercase tracking-wide text-cyan-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-50"
+                        >
+                          <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
+                            <span class="text-base leading-none">+</span>
+                            <span>New Matrix</span>
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
 
                 <.heading3 id="active-matrix-title">
                   {selected_matrix(@matrices, @selected_matrix_id).name}
@@ -2939,210 +3042,16 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                 </div>
               </div>
 
-              <div class="space-y-5 xl:basis-[38%] xl:max-w-[38%] xl:flex-none">
-                <div class="space-y-3">
-                  <div class="flex items-center gap-2">
-                    <.heading3>
-                      Chord Matrices
-                    </.heading3>
-
-                    <button
-                      id="open-group-matrices-table-modal"
-                      type="button"
-                      phx-click="open_group_matrices_table_modal"
-                      class="inline-flex items-center gap-1 rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                      title="Open Chord Matrices Table"
-                    >
-                      <.icon name="hero-table-cells" class="size-3" />
-                      <span>Table</span>
-                    </button>
-                  </div>
-
-                  <div
-                    id="group-matrix-pad-context-layer"
-                    phx-hook="MatrixPadContextMenu"
-                    class="flex flex-wrap gap-2"
-                  >
-                    <div class="contents">
-                      <button
-                        :for={matrix <- @matrices}
-                        id={"group-matrix-tab-#{matrix.id}"}
-                        type="button"
-                        phx-click="select_matrix_quick"
-                        phx-value-matrix_id={matrix.id}
-                        data-matrix-pad-id={matrix.id}
-                        class={[
-                          "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
-                          if(@selected_matrix_id == matrix.id,
-                            do: "border-cyan-200 bg-cyan-950/55 text-cyan-100 ring-2 ring-cyan-300/70",
-                            else:
-                              "border-zinc-700/80 bg-zinc-900/65 text-zinc-300 hover:-translate-y-0.5 hover:border-cyan-500/70 hover:text-cyan-200"
-                          )
-                        ]}
-                      >
-                        <span class={[
-                          "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
-                          matrix_validity_indicator_class(@group, matrix.id)
-                        ]}></span>
-
-                        <.pad_label>
-                          {matrix.name}
-                        </.pad_label>
-                      </button>
-
-                      <button
-                        id="group-matrix-tab-new"
-                        type="button"
-                        phx-click="create_group_matrix"
-                        class="h-24 w-24 rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[11px] uppercase tracking-wide text-cyan-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-50"
-                      >
-                        <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
-                          <span class="text-base leading-none">+</span>
-                          <span>New Matrix</span>
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="space-y-2">
-                  <div class="flex items-center gap-2">
-                    <.heading3>
-                      Performance Presets
-                    </.heading3>
-
-                    <button
-                      id="open-group-presets-table-modal"
-                      type="button"
-                      phx-click="open_group_presets_table_modal"
-                      class="inline-flex items-center gap-1 rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                      title="Open Group Presets Table"
-                    >
-                      <.icon name="hero-table-cells" class="size-3" />
-                      <span>Table</span>
-                    </button>
-                  </div>
-
-                  <div class="space-y-2">
-                    <div
-                      id="group-preset-pad-context-layer"
-                      phx-hook="PresetPadContextMenu"
-                      class="flex flex-wrap gap-2"
-                    >
-                      <button
-                        :for={preset <- @group.presets}
-                        id={"group-preset-pad-#{preset.id}"}
-                        type="button"
-                        phx-click="activate_group_preset"
-                        phx-value-preset_id={preset.id}
-                        data-preset-pad-id={preset.id}
-                        class={[
-                          "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
-                          preset_pad_color_classes(preset),
-                          if(@group.active_preset_id == preset.id,
-                            do: "ring-2 ring-emerald-300/80",
-                            else: "hover:-translate-y-0.5"
-                          )
-                        ]}
-                        style={preset_pad_color_style(preset)}
-                      >
-                        <span
-                          :if={@group.active_preset_id == preset.id}
-                          class="absolute right-1 top-1 inline-block h-2.5 w-2.5 rounded-full border border-emerald-100/70 bg-emerald-300"
-                        ></span>
-
-                        <.pad_label>
-                          {preset.name}
-                        </.pad_label>
-                      </button>
-
-                      <button
-                        id="group-open-add-preset-modal"
-                        type="button"
-                        phx-click="open_add_group_preset_modal"
-                        class="h-24 w-24 rounded-sm border border-dashed border-emerald-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[10px] uppercase tracking-wide text-emerald-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-emerald-300 hover:text-emerald-50"
-                      >
-                        <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
-                          <span class="text-base leading-none">+</span>
-                          <span>New Preset</span>
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="space-y-3">
-              <.heading3>
-                Performance Monitor
-              </.heading3>
-
-              <div class="grid gap-3 lg:grid-cols-5">
-                <div class="space-y-2 rounded-sm border border-indigo-300/25 bg-zinc-950/65 p-2 lg:col-span-2">
-                  <div class="flex items-center justify-between gap-2">
-                    <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-200">
-                      Active Chord Keyboard
-                    </h4>
-                    <p class="truncate font-mono text-[11px] text-zinc-400">{@keyboard_source}</p>
-                  </div>
-
-                  <FullPianoKeyboard.keyboard
-                    id="group-active-keyboard"
-                    keys={piano_keys(@keyboard_active_notes)}
-                    height_class="h-28"
-                    show_bottom_lane={false}
-                    color_mode={:dark}
-                  />
-                </div>
-
-                <div
-                  id="group-pad-mpe-detail-panel"
-                  class="space-y-2 rounded-sm border border-indigo-300/25 bg-zinc-950/65 p-2 lg:col-span-3"
-                >
-                  <div class="flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-2">
-                      <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-200">
-                        Detail MPE Data
-                      </h4>
-                    </div>
-
-                    <button
-                      id="toggle-group-display-detail-mpe-data"
-                      type="button"
-                      phx-click="toggle_display_detail_mpe_data"
-                      role="switch"
-                      aria-checked={to_string(@show_detail_mpe_data)}
-                      class="rounded-sm border border-indigo-400/40 bg-indigo-950/35 px-2 py-1 font-mono text-[10px] text-indigo-100 transition-colors duration-150 hover:border-indigo-300"
-                    >
-                      {if @show_detail_mpe_data, do: "Hide", else: "Show"}
-                    </button>
-                  </div>
-
-                  <%= if @show_detail_mpe_data and @latest_pad_performance do %>
-                    <.note_matrix_chart note_matrix={@note_matrix} grid={@note_matrix_grid} />
-                    <.mpe_chart
-                      title="Pressure"
-                      chart={@pressure_chart}
-                      grid={@chart_grid}
-                      axis={@pressure_axis}
-                    />
-                    <.mpe_chart
-                      title="Slide (Aftertouch)"
-                      chart={@slide_chart}
-                      grid={@chart_grid}
-                      axis={@slide_axis}
-                    />
-                    <.mpe_chart
-                      title="Bend (Vibrato)"
-                      chart={@bend_chart}
-                      grid={@chart_grid}
-                      axis={@bend_axis}
-                    />
-                  <% else %>
-                    <p class="font-mono text-xs text-zinc-500">MPE charts are hidden</p>
-                  <% end %>
-                </div>
+              <div class="space-y-2 xl:basis-[38%] xl:max-w-[38%] xl:flex-none">
+                <.note_matrix_keyboard_overview
+                  note_matrix={@note_matrix}
+                  keyboard_source={@keyboard_source}
+                  grid={@note_matrix_grid}
+                  chart_grid={@chart_grid}
+                  pressure_chart={@pressure_chart}
+                  slide_chart={@slide_chart}
+                  bend_chart={@bend_chart}
+                />
               </div>
             </div>
 
@@ -4105,6 +4014,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         socket
         |> apply_group_page_assigns(assigns)
         |> assign(:matrix_settings_form, matrix_settings_form(assigns.group, matrix))
+        |> assign_keyboard_from_selected_pad()
+        |> maybe_refresh_detail_mpe_data()
 
       {:error, _reason} ->
         socket
@@ -5031,6 +4942,15 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp preset_palette_entry_for_key(_key), do: nil
 
+  defp normalize_preset_pad_color(color_key) when is_binary(color_key) do
+    case preset_palette_entry_for_key(color_key) do
+      %{key: key} when is_binary(key) -> {:ok, key}
+      _ -> false
+    end
+  end
+
+  defp normalize_preset_pad_color(_color_key), do: false
+
   defp preset_pad_color_style(preset) when is_map(preset) do
     case preset_palette_entry_for_key(Map.get(preset, :color)) do
       %{hex: hex} when is_binary(hex) -> "background-color: #{hex};"
@@ -5125,7 +5045,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               |> assign(:selected_row, parsed_row)
               |> assign(:selected_column, nil)
               |> assign(:selected_pad, nil)
-              |> assign(:keyboard_active_notes, [])
               |> assign(:keyboard_source, "Row selected")
               |> clear_detail_mpe_data()
             else
@@ -5142,7 +5061,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   |> assign(:selected_column, parsed_column)
                   |> assign(:selected_row, nil)
                   |> assign(:selected_pad, nil)
-                  |> assign(:keyboard_active_notes, [])
                   |> assign(:keyboard_source, "Column selected")
                   |> clear_detail_mpe_data()
                 else
@@ -5505,28 +5423,16 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       {%{chord_matrix: %ChordMatrix{} = chord_matrix}, {row, col}} ->
         case ChordMatrix.assignment_at(chord_matrix, row, col) do
           %{chord_spec: %ChordSpec{} = chord_spec} ->
-            socket
-            |> assign(:keyboard_active_notes, Resolver.resolve(chord_spec))
-            |> assign(:keyboard_source, "Selected pad: #{ChordSpec.symbol_label(chord_spec)}")
+            assign(socket, :keyboard_source, "Selected pad: #{ChordSpec.symbol_label(chord_spec)}")
 
           _ ->
-            socket
-            |> assign(:keyboard_active_notes, [])
-            |> assign(:keyboard_source, "Selected pad is empty")
+            assign(socket, :keyboard_source, "Selected pad is empty")
         end
 
       _ ->
-        socket
-        |> assign(:keyboard_active_notes, [])
-        |> assign(:keyboard_source, "No chord selected")
+        assign(socket, :keyboard_source, "No chord selected")
     end
   end
-
-  defp piano_keys(active_notes) when is_list(active_notes) do
-    FullPianoKeyboard.key_maps(active_notes: active_notes)
-  end
-
-  defp piano_keys(_active_notes), do: []
 
   defp group_pad_performance(selected_matrix, group, chord_spec) do
     with {:ok, active_preset} <- ChordMatrixFolders.active_preset(group) do
@@ -5563,9 +5469,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp maybe_refresh_detail_mpe_data(socket) do
     cond do
-      not socket.assigns.show_detail_mpe_data ->
-        socket
-
       not match?({row, col} when is_integer(row) and is_integer(col), socket.assigns.selected_pad) ->
         clear_detail_mpe_data(socket)
 
@@ -5599,7 +5502,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     bend_range = value_range(frames)
 
     socket
-    |> assign(:latest_pad_performance, performance)
     |> assign(:note_matrix, build_note_matrix(frames, color_map, total_mbeats))
     |> assign(:note_matrix_grid, note_matrix_grid_model(sample_context, total_mbeats))
     |> assign(
@@ -5618,7 +5520,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp clear_detail_mpe_data(socket) do
     socket
-    |> assign(:latest_pad_performance, nil)
     |> assign(:note_matrix, [])
     |> assign(:note_matrix_grid, %{subbeat_pcts: [], beat_pcts: [], bar_pcts: []})
     |> assign(:pressure_chart, [])
@@ -5960,17 +5861,35 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       |> Enum.group_by(fn {note, _at_mbeat} -> note_series_key(note) end)
       |> Enum.flat_map(fn {series_key, entries} ->
         {_channel, midi_note_number} = series_channel_note(series_key)
+        sorted_entries = Enum.sort_by(entries, fn {_note, at_mbeat} -> at_mbeat end)
 
-        entries
+        sorted_entries
         |> lifecycle_segments(total_mbeats)
-        |> Enum.map(fn %{start_mbeat: start_mbeat, end_mbeat: end_mbeat, label: label} ->
+        |> Enum.map(fn %{
+                         start_mbeat: start_mbeat,
+                         end_mbeat: end_mbeat,
+                         label: label,
+                         note_on_velocity: note_on_velocity,
+                         note_off_velocity: note_off_velocity
+                       } ->
           left_pct = start_mbeat / total_mbeats * 100
           width_pct = max((end_mbeat - start_mbeat) / total_mbeats * 100, 0.5)
+          mpe_overlay = segment_mpe_overlay(sorted_entries, start_mbeat, end_mbeat)
+          segment_color = Map.fetch!(color_map, series_key)
 
           style =
-            "left: #{Float.round(left_pct * 1.0, 2)}%; width: #{Float.round(width_pct * 1.0, 2)}%; background-color: #{Map.fetch!(color_map, series_key)};"
+            "left: #{Float.round(left_pct * 1.0, 2)}%; width: #{Float.round(width_pct * 1.0, 2)}%; background-color: #{segment_color};"
 
-          %{style: style, midi_note: midi_note_number, label: label}
+          %{
+            style: style,
+            midi_note: midi_note_number,
+            label: label,
+            mpe: mpe_overlay,
+            note_on_velocity: note_on_velocity,
+            note_off_velocity: note_off_velocity,
+            note_on_marker_style: velocity_marker_style(segment_color, note_on_velocity),
+            note_off_marker_style: velocity_marker_style(segment_color, note_off_velocity)
+          }
         end)
       end)
 
@@ -5992,10 +5911,97 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               %{
                 midi_note: note_number,
                 label: note_segments |> hd() |> Map.fetch!(:label),
-                segments: Enum.map(note_segments, &%{style: &1.style})
+                segments:
+                  Enum.map(note_segments, fn segment ->
+                    %{
+                      style: segment.style,
+                      mpe: segment.mpe,
+                      note_on_velocity: Map.get(segment, :note_on_velocity, 0),
+                      note_off_velocity: Map.get(segment, :note_off_velocity, 0),
+                      note_on_marker_style:
+                        Map.get(
+                          segment,
+                          :note_on_marker_style,
+                          "background-color: rgba(255, 255, 255, 0.7);"
+                        ),
+                      note_off_marker_style:
+                        Map.get(
+                          segment,
+                          :note_off_marker_style,
+                          "background-color: rgba(255, 255, 255, 0.7);"
+                        )
+                    }
+                  end)
               }
           end
         end
+    end
+  end
+
+  defp segment_mpe_overlay(entries, start_mbeat, end_mbeat) do
+    duration = max(end_mbeat - start_mbeat, 1)
+
+    samples =
+      entries
+      |> Enum.filter(fn {_note, at_mbeat} -> at_mbeat >= start_mbeat and at_mbeat <= end_mbeat end)
+      |> Enum.map(fn {note, at_mbeat} ->
+        %{
+          at: at_mbeat,
+          pressure: numeric_note_value(note, :pressure, 0),
+          slide: numeric_note_value(note, :slide, 0),
+          bend: numeric_note_value(note, :bend, 0)
+        }
+      end)
+
+    %{
+      pressure_points: segment_curve_points(samples, start_mbeat, duration, :pressure, {0, 127}, {4, 30}),
+      slide_points: segment_curve_points(samples, start_mbeat, duration, :slide, {0, 127}, {36, 62}),
+      bend_points: segment_curve_points(samples, start_mbeat, duration, :bend, {-1, 1}, {68, 96}),
+      bend_baseline: 82
+    }
+  end
+
+  defp segment_curve_points([], _start_mbeat, _duration, _key, _domain, {band_top, band_bottom}) do
+    y = Float.round((band_top + band_bottom) / 2 * 1.0, 2)
+    "0.0,#{y} 100.0,#{y}"
+  end
+
+  defp segment_curve_points(samples, start_mbeat, duration, key, {domain_min, domain_max}, {band_top, band_bottom}) do
+    points =
+      samples
+      |> Enum.map(fn sample ->
+        x = (sample.at - start_mbeat) / duration * 100
+        y = normalize_to_band(Map.get(sample, key, 0), domain_min, domain_max, band_top, band_bottom)
+        {Float.round(x * 1.0, 2), Float.round(y * 1.0, 2)}
+      end)
+      |> Enum.sort_by(fn {x, _y} -> x end)
+
+    points =
+      case points do
+        [] ->
+          []
+
+        [{_x, y}] ->
+          [{0.0, y}, {100.0, y}]
+
+        many ->
+          many
+      end
+
+    Enum.map_join(points, " ", fn {x, y} -> "#{x},#{y}" end)
+  end
+
+  defp normalize_to_band(value, domain_min, domain_max, band_top, band_bottom) do
+    clamped = min(max(value, domain_min), domain_max)
+    ratio = (clamped - domain_min) / max(domain_max - domain_min, 0.0001)
+    band_bottom - ratio * (band_bottom - band_top)
+  end
+
+  defp numeric_note_value(note, key, default) do
+    case Map.get(note, key, default) do
+      value when is_integer(value) -> value * 1.0
+      value when is_float(value) -> value
+      _ -> default * 1.0
     end
   end
 
@@ -6005,16 +6011,39 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       |> Enum.sort_by(fn {_note, at_mbeat} -> at_mbeat end)
       |> Enum.reduce({[], nil}, fn {note, at_mbeat}, {acc, open} ->
         label = note_label(note)
+        note_on_velocity = note_matrix_note_on_velocity(note)
 
         cond do
           note.note_on and is_nil(open) ->
-            {acc, %{start_mbeat: at_mbeat, label: label}}
+            {acc,
+             %{
+               start_mbeat: at_mbeat,
+               label: label,
+               note_on_velocity: note_on_velocity,
+               note_off_velocity: 0
+             }}
 
           note.note_on and not is_nil(open) ->
-            {[Map.put(open, :end_mbeat, at_mbeat) | acc], %{start_mbeat: at_mbeat, label: label}}
+            closed =
+              open
+              |> Map.put(:end_mbeat, at_mbeat)
+              |> Map.put(:note_off_velocity, 0)
+
+            {[closed | acc],
+             %{
+               start_mbeat: at_mbeat,
+               label: label,
+               note_on_velocity: note_on_velocity,
+               note_off_velocity: 0
+             }}
 
           note.note_off and not is_nil(open) ->
-            {[Map.put(open, :end_mbeat, at_mbeat) | acc], nil}
+            closed =
+              open
+              |> Map.put(:end_mbeat, at_mbeat)
+              |> Map.put(:note_off_velocity, note_matrix_note_off_velocity(note))
+
+            {[closed | acc], nil}
 
           true ->
             {acc, open}
@@ -6024,12 +6053,53 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     segments =
       if is_nil(open_segment),
         do: segments,
-        else: [Map.put(open_segment, :end_mbeat, total_mbeats) | segments]
+        else: [open_segment |> Map.put(:end_mbeat, total_mbeats) |> Map.put(:note_off_velocity, 0) | segments]
 
     segments
     |> Enum.reverse()
     |> Enum.filter(fn segment -> segment.end_mbeat >= segment.start_mbeat end)
   end
+
+  defp note_matrix_note_on_velocity(note) do
+    note
+    |> Map.get(:note_on_velocity, 0)
+    |> clamp_midi_u7()
+  end
+
+  defp note_matrix_note_off_velocity(note) do
+    note
+    |> Map.get(:note_off_velocity, 0)
+    |> clamp_midi_u7()
+  end
+
+  defp clamp_midi_u7(value) when is_integer(value), do: min(max(value, 0), 127)
+  defp clamp_midi_u7(value) when is_float(value), do: value |> round() |> clamp_midi_u7()
+  defp clamp_midi_u7(_value), do: 0
+
+  defp velocity_marker_style(base_color, velocity) do
+    ratio = clamp_midi_u7(velocity) / 127
+    alpha = Float.round(0.35 + ratio * 0.6, 2)
+    "background-color: #{color_with_alpha(base_color, alpha)};"
+  end
+
+  defp color_with_alpha(base_color, alpha) when is_binary(base_color) do
+    case parse_hex_color(base_color) do
+      {red, green, blue} -> "rgba(#{red}, #{green}, #{blue}, #{alpha})"
+      :error -> "rgba(255, 255, 255, #{alpha})"
+    end
+  end
+
+  defp parse_hex_color("#" <> hex) when byte_size(hex) == 6 do
+    with {red, ""} <- Integer.parse(String.slice(hex, 0, 2), 16),
+         {green, ""} <- Integer.parse(String.slice(hex, 2, 2), 16),
+         {blue, ""} <- Integer.parse(String.slice(hex, 4, 2), 16) do
+      {red, green, blue}
+    else
+      _ -> :error
+    end
+  end
+
+  defp parse_hex_color(_color), do: :error
 
   defp note_label(note) do
     cond do
@@ -6128,13 +6198,40 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     """
   end
 
+  attr :id, :string, default: nil
+  attr :type, :string, default: "button"
+  attr :class, :string, default: nil
+  attr :rest, :global
+
+  defp small_white_table_button(assigns) do
+    ~H"""
+    <button
+      id={@id}
+      type={@type}
+      class={[
+        "inline-flex items-center gap-1 rounded-sm border border-zinc-200 bg-white px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-950 shadow-sm transition-all duration-150 hover:-translate-y-px hover:border-zinc-300 hover:bg-zinc-100 active:translate-y-0 active:bg-zinc-200",
+        @class
+      ]}
+      {@rest}
+    >
+      <.icon name="hero-table-cells" class="size-3" />
+      <span>Table</span>
+    </button>
+    """
+  end
+
   attr :note_matrix, :list, required: true
+  attr :keyboard_source, :string, required: true
   attr :grid, :map, required: true
+  attr :chart_grid, :map, required: true
+  attr :pressure_chart, :list, required: true
+  attr :slide_chart, :list, required: true
+  attr :bend_chart, :list, required: true
 
   defp note_matrix_keyboard_overview(assigns) do
     ~H"""
     <% rows = piano_roll_rows(@note_matrix) %>
-    <% active_bounds = piano_roll_active_bounds(@note_matrix) %>
+    <% note_legend = piano_roll_note_legend(@note_matrix) %>
 
     <div
       id="group-note-matrix-overview"
@@ -6142,19 +6239,34 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     >
       <div class="mb-1 flex items-center justify-between gap-2">
         <div class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-          Piano Roll (A0-C8)
+          MPE Piano Roll (A0-C8)
         </div>
-        <p :if={@note_matrix == []} class="font-mono text-[10px] text-zinc-500">
-          Play a pad to draw notes
-        </p>
+        <div class="flex flex-wrap items-center justify-end gap-1.5">
+          <p :if={@note_matrix == []} class="font-mono text-[10px] text-zinc-500">
+            Play a pad to draw notes
+          </p>
+          <span
+            :if={piano_roll_chord_name(@keyboard_source)}
+            class="inline-flex items-center rounded-sm border border-cyan-500/45 bg-cyan-950/30 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-cyan-100"
+          >
+            {piano_roll_chord_name(@keyboard_source)}
+          </span>
+          <div
+            :for={entry <- note_legend}
+            class="inline-flex items-center gap-1 rounded-sm border border-zinc-700/80 bg-zinc-900/80 px-1.5 py-0.5"
+          >
+            <span
+              class="inline-block h-2.5 w-2.5 rounded-[2px] border border-zinc-500/80"
+              style={"background-color: #{entry.color};"}
+            ></span>
+            <span class="font-mono text-[9px] text-zinc-300">{entry.label}</span>
+          </div>
+        </div>
       </div>
 
       <div
         id="group-note-matrix-scroll"
-        phx-hook="PianoRollAutoScroll"
-        data-active-min-midi={if(active_bounds, do: active_bounds.min, else: "")}
-        data-active-max-midi={if(active_bounds, do: active_bounds.max, else: "")}
-        class="max-h-[32rem] overflow-y-auto rounded-sm border border-zinc-700/70"
+        class="rounded-sm border border-zinc-700/70"
       >
         <div class="flex items-stretch gap-2 bg-zinc-900/70 p-1.5">
           <div class="w-16 shrink-0 rounded-sm border border-zinc-700/70 bg-zinc-950/70 py-1.5">
@@ -6163,14 +6275,20 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               data-piano-roll-row="true"
               data-midi={row.midi_note}
               class={[
-                "relative flex h-2.5 items-center border-b border-zinc-700/40 px-1 last:border-0",
+                "relative flex h-1.5 items-center border-b border-zinc-700/40 px-1 last:border-0",
                 piano_roll_white_key?(row.midi_note) && "bg-zinc-100 text-zinc-900",
                 piano_roll_black_key?(row.midi_note) && "bg-zinc-950 text-zinc-200"
               ]}
+              style={keyboard_note_row_style(row)}
             >
               <span
                 :if={piano_roll_black_key?(row.midi_note)}
                 class="pointer-events-none absolute inset-y-0 left-0 w-1 rounded-r-sm bg-zinc-800"
+              ></span>
+              <span
+                :if={piano_roll_row_active?(row)}
+                class="pointer-events-none absolute inset-y-0 left-0 w-1 rounded-r-sm"
+                style={"background-color: #{note_row_color(row)};"}
               ></span>
               <span class="relative z-10 truncate font-mono text-[7px] uppercase leading-none">
                 {piano_roll_key_label(row)}
@@ -6204,23 +6322,148 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               data-piano-roll-target="matrix"
               data-midi={row.midi_note}
               class={[
-                "relative z-10 flex h-2.5 items-center border-b border-zinc-700/50 last:border-0",
+                "relative z-10 flex h-1.5 items-center border-b border-zinc-700/50 last:border-0",
                 rem(index, 2) == 0 && "bg-zinc-900/60"
               ]}
             >
               <div
                 :for={segment <- row.segments}
-                class="absolute inset-y-0 z-20 opacity-90"
+                class="absolute inset-y-0 z-20 overflow-visible opacity-95"
                 style={segment.style}
               >
+                <span
+                  class="pointer-events-none absolute -top-3 left-0 z-30 flex min-w-4 -translate-x-1/2 items-center justify-center rounded-full border border-white/40 px-1 text-[6px] font-bold leading-none text-zinc-950"
+                  style={segment.note_on_marker_style}
+                >
+                  {segment.note_on_velocity}
+                </span>
+                <span
+                  class="pointer-events-none absolute -top-3 right-0 z-30 flex min-w-4 translate-x-1/2 items-center justify-center rounded-full border border-white/40 px-1 text-[6px] font-bold leading-none text-zinc-950"
+                  style={segment.note_off_marker_style}
+                >
+                  {segment.note_off_velocity}
+                </span>
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      <div class="space-y-1">
+        <%= for {label, chart} <- [
+              {"Pressure", @pressure_chart},
+              {"Slide", @slide_chart},
+              {"Bend", @bend_chart}
+            ] do %>
+          <div class="rounded-sm border border-zinc-700/70 bg-zinc-900/60">
+            <div class="flex items-stretch gap-2 bg-zinc-900/70 p-1.5">
+              <div class="flex w-16 shrink-0 items-center justify-start rounded-sm border border-zinc-700/70 bg-zinc-950/70 px-2 font-mono text-[10px] uppercase tracking-wide text-zinc-300">
+                {label}
+              </div>
+
+              <svg
+                viewBox={"0 0 600 #{mpe_chart_height()}"}
+                preserveAspectRatio="none"
+                class="h-[84px] w-full flex-1 bg-zinc-950/70"
+              >
+                <line
+                  :for={x <- @chart_grid.subbeat_xs}
+                  x1={x}
+                  y1="0"
+                  x2={x}
+                  y2={mpe_chart_height()}
+                  stroke="var(--ui-chart-x-gridline-color)"
+                  stroke-opacity="var(--ui-chart-x-gridline-opacity)"
+                  stroke-width="var(--ui-chart-x-gridline-width)"
+                />
+                <line
+                  :for={x <- @chart_grid.beat_xs}
+                  x1={x}
+                  y1="0"
+                  x2={x}
+                  y2={mpe_chart_height()}
+                  stroke="var(--ui-chart-x-beat-gridline-color)"
+                  stroke-opacity="var(--ui-chart-x-beat-gridline-opacity)"
+                  stroke-width="var(--ui-chart-x-beat-gridline-width)"
+                />
+                <line
+                  :for={x <- @chart_grid.bar_xs}
+                  x1={x}
+                  y1="0"
+                  x2={x}
+                  y2={mpe_chart_height()}
+                  stroke="var(--ui-chart-x-bar-gridline-color)"
+                  stroke-opacity="var(--ui-chart-x-bar-gridline-opacity)"
+                  stroke-width="var(--ui-chart-x-bar-gridline-width)"
+                />
+
+                <line
+                  :if={label == "Bend"}
+                  x1="0"
+                  y1={mpe_chart_height() / 2}
+                  x2="600"
+                  y2={mpe_chart_height() / 2}
+                  stroke="var(--ui-piano-roll-bend-baseline)"
+                  stroke-width="0.9"
+                />
+
+                <polyline
+                  :for={series <- chart}
+                  points={series.points}
+                  fill="none"
+                  stroke={series.color}
+                  stroke-opacity="var(--ui-piano-roll-curve-opacity)"
+                  stroke-width="var(--ui-piano-roll-curve-width)"
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </div>
+          </div>
+        <% end %>
+      </div>
     </div>
     """
   end
+
+  defp piano_roll_note_legend(note_matrix) when is_list(note_matrix) do
+    note_matrix
+    |> Enum.filter(fn row -> is_list(Map.get(row, :segments)) and Map.get(row, :segments) != [] end)
+    |> Enum.map(fn row ->
+      %{
+        label: Map.get(row, :label, "note"),
+        color: note_row_color(row)
+      }
+    end)
+  end
+
+  defp note_row_color(row) do
+    case row |> Map.get(:segments, []) |> List.first() do
+      %{style: style} -> extract_background_color(style)
+      _ -> "#9ca3af"
+    end
+  end
+
+  defp piano_roll_row_active?(%{segments: segments}) when is_list(segments), do: segments != []
+  defp piano_roll_row_active?(_row), do: false
+
+  defp keyboard_note_row_style(row) do
+    if piano_roll_row_active?(row) do
+      color = note_row_color(row)
+      "box-shadow: inset 0 0 0 1px #{color}; background-image: linear-gradient(90deg, #{color}2E 0%, transparent 58%);"
+    else
+      nil
+    end
+  end
+
+  defp extract_background_color(style) when is_binary(style) do
+    case Regex.run(~r/background-color:\s*([^;]+);/, style, capture: :all_but_first) do
+      [color] -> String.trim(color)
+      _ -> "#9ca3af"
+    end
+  end
+
+  defp extract_background_color(_style), do: "#9ca3af"
 
   defp piano_roll_rows(note_matrix) when is_list(note_matrix) do
     rows_by_note = Map.new(note_matrix, fn row -> {Map.get(row, :midi_note), row} end)
@@ -6237,25 +6480,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     end
   end
 
-  defp piano_roll_active_bounds(note_matrix) when is_list(note_matrix) do
-    played_notes =
-      note_matrix
-      |> Enum.filter(fn row ->
-        is_integer(Map.get(row, :midi_note)) and
-          is_list(Map.get(row, :segments)) and
-          Map.get(row, :segments) != []
-      end)
-      |> Enum.map(&Map.get(&1, :midi_note))
-
-    case played_notes do
-      [] ->
-        nil
-
-      _ ->
-        %{min: Enum.min(played_notes), max: Enum.max(played_notes)}
-    end
-  end
-
   defp piano_roll_white_key?(midi_note) when is_integer(midi_note), do: not piano_roll_black_key?(midi_note)
   defp piano_roll_white_key?(_), do: false
 
@@ -6269,100 +6493,18 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp piano_roll_key_label(_row), do: ""
 
-  defp note_matrix_chart(assigns) do
-    ~H"""
-    <div id="note-matrix" class="space-y-1">
-      <div class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">Note matrix</div>
-      <div class="relative py-1.5">
-        <div
-          :for={x <- @grid.subbeat_pcts}
-          class="pointer-events-none absolute inset-y-0 z-0 w-px bg-zinc-700/30"
-          style={"left: #{x}%;"}
-        >
-        </div>
-        <div
-          :for={x <- @grid.beat_pcts}
-          class="pointer-events-none absolute inset-y-0 z-0 w-px bg-zinc-500/40"
-          style={"left: #{x}%;"}
-        >
-        </div>
-        <div
-          :for={x <- @grid.bar_pcts}
-          class="pointer-events-none absolute inset-y-0 z-0 w-[1.5px] bg-zinc-200/50"
-          style={"left: #{x}%;"}
-        >
-        </div>
-        <div
-          :for={{row, index} <- Enum.with_index(@note_matrix)}
-          class={[
-            "relative z-10 flex h-2.5 items-center border-b border-zinc-700/60 last:border-0",
-            rem(index, 2) == 0 && "bg-zinc-900/70"
-          ]}
-        >
-          <div
-            :for={segment <- row.segments}
-            class="absolute inset-y-0 z-20 opacity-85"
-            style={segment.style}
-          >
-          </div>
-          <span class="relative z-10 px-1 font-mono text-[5px] uppercase text-zinc-400">{row.label}</span>
-        </div>
-      </div>
-    </div>
-    """
+  defp piano_roll_chord_name(source) when is_binary(source) do
+    case String.trim(source) do
+      "Selected pad: " <> chord_name ->
+        trimmed = String.trim(chord_name)
+        if(trimmed == "", do: nil, else: trimmed)
+
+      _ ->
+        nil
+    end
   end
 
-  attr :title, :string, required: true
-  attr :chart, :list, required: true
-  attr :grid, :map, required: true
-  attr :axis, :map, required: true
-
-  defp mpe_chart(assigns) do
-    ~H"""
-    <div>
-      <div class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">{@title}</div>
-      <svg viewBox={"0 0 600 #{mpe_chart_height()}"} class="w-full overflow-visible bg-zinc-950">
-        <line
-          :for={x <- @grid.subbeat_xs}
-          x1={x}
-          y1="0"
-          x2={x}
-          y2={mpe_chart_height()}
-          stroke="var(--ui-chart-x-gridline-color)"
-          stroke-opacity="var(--ui-chart-x-gridline-opacity)"
-          stroke-width="var(--ui-chart-x-gridline-width)"
-        />
-        <line
-          :for={x <- @grid.beat_xs}
-          x1={x}
-          y1="0"
-          x2={x}
-          y2={mpe_chart_height()}
-          stroke="var(--ui-chart-x-beat-gridline-color)"
-          stroke-opacity="var(--ui-chart-x-beat-gridline-opacity)"
-          stroke-width="var(--ui-chart-x-beat-gridline-width)"
-        />
-        <line
-          :for={x <- @grid.bar_xs}
-          x1={x}
-          y1="0"
-          x2={x}
-          y2={mpe_chart_height()}
-          stroke="var(--ui-chart-x-bar-gridline-color)"
-          stroke-opacity="var(--ui-chart-x-bar-gridline-opacity)"
-          stroke-width="var(--ui-chart-x-bar-gridline-width)"
-        />
-        <polyline
-          :for={series <- @chart}
-          points={series.points}
-          fill="none"
-          stroke={series.color}
-          stroke-width="1.5"
-        />
-      </svg>
-    </div>
-    """
-  end
+  defp piano_roll_chord_name(_source), do: nil
 
   defp mpe_chart_height, do: @mpe_chart_height
 
