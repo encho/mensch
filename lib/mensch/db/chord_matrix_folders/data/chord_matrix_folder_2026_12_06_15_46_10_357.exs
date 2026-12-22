@@ -4,23 +4,18 @@
   version: 1,
   description: "A C Major Diatonic performance set.",
   manual_acceptances: %{},
-  matrix_ids: [
-    "chord_matrix_2026_12_21_20_44_22_2872",
-    "chord_matrix_2026_12_21_20_52_41_2965",
-    "chord_matrix_2026_12_21_20_58_45_2988",
-    "chord_matrix_2026_12_21_21_12_38_4",
-    "chord_matrix_2026_12_21_21_30_52_71",
-    "chord_matrix_2026_12_21_21_34_58_72",
-    "chord_matrix_2026_12_21_21_43_09_98"
-  ],
+  matrix_ids: ["chord_matrix_2026_12_21_20_44_22_2872", "chord_matrix_2026_12_21_20_52_41_2965",
+   "chord_matrix_2026_12_21_20_58_45_2988", "chord_matrix_2026_12_21_21_12_38_4",
+   "chord_matrix_2026_12_21_21_30_52_71", "chord_matrix_2026_12_21_21_34_58_72",
+   "chord_matrix_2026_12_21_21_43_09_98"],
   group_play_mode: true,
   preset_default_pad_sound_mbeats: 2000,
   preset_default_pad_total_duration_mbeats: 4000,
   validity: %{
-    status: :valid,
-    invalid_matrix_ids: [],
+    status: :invalid,
+    invalid_matrix_ids: ["chord_matrix_2026_12_21_20_52_41_2965"],
     accepted_matrix_ids: [],
-    checked_at: "2026-12-21T21:48:13Z"
+    checked_at: "2026-12-22T11:25:16Z"
   },
   presets: [
     %{
@@ -85,7 +80,7 @@
     }
   ],
   leader_matrix_id: "chord_matrix_2026_12_21_20_44_22_2872",
-  active_preset_id: "preset_default",
+  active_preset_id: "preset_834f_5",
   inserted_at: "2026-12-06T15:46:10Z",
-  updated_at: "2026-12-22T11:06:27Z"
+  updated_at: "2026-12-22T11:48:06Z"
 }

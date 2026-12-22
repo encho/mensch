@@ -100,7 +100,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert persisted_group.leader_matrix_id == hd(persisted_group.matrix_ids)
   end
 
-  test "renames a matrix inline from group matrices table", %{conn: conn} do
+  test "renames a matrix from matrix pad context menu", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set Rename")
 
     assert {:ok, %{matrix: matrix_record}} =
@@ -108,18 +108,32 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
-    view
-    |> form("#group-matrix-name-form-#{matrix_record.id}", %{
-      "matrix_id" => matrix_record.id,
-      "name" => "A"
+    render_hook(view, "open_group_matrix_pad_context_menu", %{
+      "x" => "140",
+      "y" => "160",
+      "matrix_id" => matrix_record.id
     })
-    |> render_change()
+
+    view
+    |> element("#matrix-pad-context-edit")
+    |> render_click()
+
+    assert has_element?(view, "#group-matrix-name-edit-modal")
+
+    view
+    |> form("#group-matrix-name-edit-form", %{
+      "matrix_name" => %{
+        "matrix_id" => matrix_record.id,
+        "name" => "A"
+      }
+    })
+    |> render_submit()
 
     assert {:ok, renamed_record} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
     assert renamed_record.name == "A"
   end
 
-  test "deletes active matrix through confirmation modal", %{conn: conn} do
+  test "deletes matrix through context menu confirmation modal", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set Delete")
 
     assert {:ok, %{matrix: leader_record}} =
@@ -130,12 +144,14 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
-    view
-    |> element("#group-matrix-tab-#{follower_record.id}")
-    |> render_click()
+    render_hook(view, "open_group_matrix_pad_context_menu", %{
+      "x" => "160",
+      "y" => "170",
+      "matrix_id" => follower_record.id
+    })
 
     view
-    |> element("#open-delete-matrix-modal")
+    |> element("#matrix-pad-context-delete")
     |> render_click()
 
     assert has_element?(view, "#delete-matrix-modal")
@@ -179,7 +195,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     refute render(view) =~ "Chord Progressions"
   end
 
-  test "shows nonconforming pad labels and invalid details modal only for active matrix", %{
+  test "shows nonconforming pad labels on the active matrix", %{
     conn: conn
   } do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set D")
@@ -205,7 +221,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     refute has_element?(view, "#group-all-nonconforming-pads-panel")
 
     assert has_element?(view, "#group-pad-nonconforming-hint-0-0", "Cmaj7")
-    assert has_element?(view, "#open-matrix-invalidity-modal", "Invalid")
+    refute has_element?(view, "#open-matrix-invalidity-modal")
     refute has_element?(view, "#group-nonconforming-pads-alert")
   end
 
@@ -238,12 +254,12 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert persisted_group.leader_matrix_id == leader_record.id
 
     {:ok, default_reloaded_view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-    assert has_element?(default_reloaded_view, "#group-matrix-name-input-#{leader_record.id}")
+    assert has_element?(default_reloaded_view, "#active-matrix-title", leader_record.name)
 
     {:ok, reloaded_view, _html} =
       live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
-    assert has_element?(reloaded_view, "#group-matrix-name-input-#{follower_record.id}")
+    assert has_element?(reloaded_view, "#active-matrix-title", follower_record.name)
   end
 
   test "can make a matrix leader from matrix pad context menu", %{conn: conn} do
@@ -258,7 +274,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
     # Default active matrix is the current leader on initial load.
-    assert has_element?(view, "#group-matrix-name-input-#{leader_record.id}")
+    assert has_element?(view, "#active-matrix-title", leader_record.name)
 
     render_hook(view, "open_group_matrix_pad_context_menu", %{
       "x" => "140",
@@ -274,10 +290,38 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
 
     assert {:ok, group_after_make_leader} = ChordMatrixFolders.fetch_group(group.id)
     assert group_after_make_leader.leader_matrix_id == follower_record.id
-    assert has_element?(view, "#group-matrix-name-input-#{leader_record.id}")
+    assert has_element?(view, "#active-matrix-title", leader_record.name)
   end
 
-  test "lists missing rows in active invalidity modal", %{conn: conn} do
+  test "opens chord matrices table modal with dimensions and assigned count", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Matrix Table")
+
+    assert {:ok, %{matrix: matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _matrix_after_assign} =
+             ChordMatrices.assign_chord_to_pad(
+               matrix_record.id,
+               0,
+               0,
+               chord(:c, :maj7),
+               %{}
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#open-group-matrices-table-modal")
+    |> render_click()
+
+    assert has_element?(view, "#group-matrices-table-modal")
+    assert has_element?(view, "#group-matrix-row-#{matrix_record.id}")
+    assert has_element?(view, "#group-matrix-row-#{matrix_record.id} td", "2")
+    assert render(view) =~ "Nr. assigned pads"
+    assert render(view) =~ "1"
+  end
+
+  test "shows missing row indicators on active matrix", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set Missing Row")
 
     assert {:ok, %{matrix: _leader_record}} =
@@ -291,12 +335,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     {:ok, view, _html} =
       live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
-    view
-    |> element("#open-matrix-invalidity-modal")
-    |> render_click()
-
-    assert has_element?(view, "#matrix-invalidity-modal")
-    assert render(view) =~ "Row 2 is missing"
+    assert has_element?(view, "#group-row-header-ghost-1")
+    assert has_element?(view, "#group-row-missing-badge-1", "MISSING")
   end
 
   test "renders missing dimensions as ghost rows and columns with quick add", %{conn: conn} do
@@ -327,29 +367,18 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> render_click()
 
     refute has_element?(view, "#group-row-header-ghost-1")
-    assert has_element?(view, "#open-matrix-invalidity-modal")
-
-    view
-    |> element("#open-matrix-invalidity-modal")
-    |> render_click()
-
-    assert render(view) =~ "Column 2 is missing"
-
-    view
-    |> element("#matrix-invalidity-modal-close")
-    |> render_click()
+    assert has_element?(view, "#group-column-header-ghost-1")
+    assert has_element?(view, "#group-column-missing-badge-1", "MISSING")
 
     view
     |> element("#group-add-missing-column-1")
     |> render_click()
 
     refute has_element?(view, "#group-column-header-ghost-1")
-    refute has_element?(view, "#open-matrix-invalidity-modal")
-    refute render(view) =~ "Row 2 is missing"
-    refute render(view) =~ "Column 2 is missing"
+    refute has_element?(view, "#group-column-missing-badge-1")
   end
 
-  test "lists extra rows and columns in active invalidity modal", %{conn: conn} do
+  test "shows extra rows and columns indicators on active matrix", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set Extra Dimensions")
 
     assert {:ok, %{matrix: _leader_record}} =
@@ -366,15 +395,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     {:ok, view, _html} =
       live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
-    view
-    |> element("#open-matrix-invalidity-modal")
-    |> render_click()
-
-    assert has_element?(view, "#matrix-invalidity-modal")
     assert has_element?(view, "#group-row-extra-badge-2", "EXTRA")
     assert has_element?(view, "#group-column-extra-badge-2", "EXTRA")
-    assert render(view) =~ "Row 3 is extra"
-    assert render(view) =~ "Column 3 is extra"
   end
 
   test "removes a manually accepted pad override from context menu", %{conn: conn} do
@@ -527,15 +549,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     {:ok, view, _html} =
       live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
-    view
-    |> element("#open-matrix-invalidity-modal")
-    |> render_click()
-
-    assert render(view) =~ "Row 2 is extra"
-
-    view
-    |> element("#matrix-invalidity-modal-close")
-    |> render_click()
+    assert has_element?(view, "#group-row-extra-badge-1", "EXTRA")
 
     view
     |> element("#group-row-header-1")
@@ -549,7 +563,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> element("#context-accept-selected-scope-override")
     |> render_click()
 
-    refute has_element?(view, "#open-matrix-invalidity-modal")
+    refute has_element?(view, "#group-row-extra-badge-1")
     assert has_element?(view, "#context-remove-selected-scope-override")
   end
 
@@ -569,34 +583,20 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
 
     assert has_element?(view, "#group-row-header-ghost-1")
 
-    view
-    |> element("#open-matrix-invalidity-modal")
-    |> render_click()
-
-    assert render(view) =~ "Row 2 is missing"
-
-    view
-    |> element("#matrix-invalidity-modal-close")
-    |> render_click()
+    assert has_element?(view, "#group-row-missing-badge-1", "MISSING")
 
     view
     |> element("#group-accept-missing-row-1")
     |> render_click()
 
     assert has_element?(view, "#group-remove-missing-row-acceptance-1")
-    refute has_element?(view, "#open-matrix-invalidity-modal")
 
     view
     |> element("#group-remove-missing-row-acceptance-1")
     |> render_click()
 
     assert has_element?(view, "#group-accept-missing-row-1")
-
-    view
-    |> element("#open-matrix-invalidity-modal")
-    |> render_click()
-
-    assert render(view) =~ "Row 2 is missing"
+    assert has_element?(view, "#group-row-missing-badge-1", "MISSING")
   end
 
   test "right click context menu follows clicked pad selection", %{conn: conn} do
@@ -757,19 +757,39 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
-    assert has_element?(view, "#toggle-group-play-mode[aria-checked='true']")
-
     view
-    |> element("#toggle-group-play-mode")
+    |> element("#open-matrix-settings-modal")
     |> render_click()
 
-    assert has_element?(view, "#toggle-group-play-mode[aria-checked='false']")
+    view
+    |> form("#matrix-settings-form", %{
+      "matrix_settings" => %{
+        "name" => "Set Group Play Mode",
+        "description" => "",
+        "bpm" => "120",
+        "frame_mbeats" => "50",
+        "preset_default_pad_sound_mbeats" => "4000",
+        "preset_default_pad_total_duration_mbeats" => "4000",
+        "group_play_mode" => "false",
+        "time_signature_numerator" => "4",
+        "time_signature_denominator" => "4"
+      }
+    })
+    |> render_submit()
 
     assert {:ok, updated_group} = ChordMatrixFolders.fetch_group(group.id)
     refute updated_group.group_play_mode
 
     {:ok, reloaded_view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-    assert has_element?(reloaded_view, "#toggle-group-play-mode[aria-checked='false']")
+
+    reloaded_view
+    |> element("#open-matrix-settings-modal")
+    |> render_click()
+
+    refute has_element?(
+             reloaded_view,
+             "#matrix-settings-form input[type='checkbox'][name='matrix_settings[group_play_mode]'][checked]"
+           )
   end
 
   test "manages group presets and matrix x preset sample cells", %{conn: conn} do
@@ -940,6 +960,65 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> render_click()
 
     assert render(view) =~ "Deleted 1 sample(s)"
+  end
+
+  test "supports edit and delete from preset pad context menu", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Context Preset Actions")
+
+    assert {:ok, %{matrix: _matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 1)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-open-add-preset-modal")
+    |> render_click()
+
+    view
+    |> form("#group-edit-preset-form", %{
+      "preset_edit" => %{
+        "name" => "Context Alt",
+        "pad_sound_mbeats" => "2200",
+        "pad_total_duration_mbeats" => "4400",
+        "blueprint_id" => "progression__alternating_wander__dv1"
+      }
+    })
+    |> render_submit()
+
+    assert {:ok, refreshed_group} = ChordMatrixFolders.fetch_group(group.id)
+    added_preset = Enum.find(refreshed_group.presets, &(&1.name == "Context Alt"))
+    assert is_map(added_preset)
+
+    render_hook(view, "open_group_preset_pad_context_menu", %{
+      "x" => "140",
+      "y" => "220",
+      "preset_id" => added_preset.id
+    })
+
+    assert has_element?(view, "#preset-pad-context-menu")
+
+    view
+    |> element("#preset-pad-context-edit")
+    |> render_click()
+
+    assert has_element?(view, "#group-preset-edit-modal")
+
+    view
+    |> element("#group-preset-edit-modal-close")
+    |> render_click()
+
+    render_hook(view, "open_group_preset_pad_context_menu", %{
+      "x" => "160",
+      "y" => "240",
+      "preset_id" => added_preset.id
+    })
+
+    view
+    |> element("#preset-pad-context-delete")
+    |> render_click()
+
+    assert render(view) =~ "Preset deleted"
+    refute has_element?(view, "#group-preset-pad-#{added_preset.id}")
   end
 
   defp chord(root, quality) do

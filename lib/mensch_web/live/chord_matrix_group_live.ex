@@ -48,8 +48,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:board_context_menu_x, 0)
      |> assign(:board_context_menu_y, 0)
      |> assign(:show_matrix_settings_modal, false)
-     |> assign(:show_matrix_invalidity_modal, false)
      |> assign(:show_group_presets_table_modal, false)
+     |> assign(:show_group_matrices_table_modal, false)
      |> assign(:show_sample_presets_modal, false)
      |> assign(:show_preset_pad_context_menu, false)
      |> assign(:preset_pad_context_menu_x, 0)
@@ -60,14 +60,21 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:matrix_pad_context_menu_x, 0)
      |> assign(:matrix_pad_context_menu_y, 0)
      |> assign(:matrix_pad_context_matrix_id, nil)
+     |> assign(:show_edit_matrix_name_modal, false)
+     |> assign(:editing_matrix_name_id, nil)
+     |> assign(:edit_matrix_name_form, edit_matrix_name_form("", ""))
      |> assign(:show_delete_matrix_modal, false)
      |> assign(:pending_delete_matrix_id, nil)
      |> assign(
        :matrix_settings_form,
        matrix_settings_form(%{
          "name" => "",
+         "description" => "",
          "bpm" => "120",
          "frame_mbeats" => "50",
+         "preset_default_pad_sound_mbeats" => "4000",
+         "preset_default_pad_total_duration_mbeats" => "4000",
+         "group_play_mode" => "true",
          "pad_total_duration_mbeats" => "4000",
          "time_signature_numerator" => "4",
          "time_signature_denominator" => "4"
@@ -100,7 +107,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:accepted_override_pad_expectations, %{})
      |> assign(:nonconforming_expectations_by_matrix_id, %{})
      |> assign(:accepted_overrides_by_matrix_id, %{})
-     |> assign(:nonconforming_summary_lines, [])
      |> assign(:group_detail_tab, :matrices)
      |> assign(
        :new_preset_form,
@@ -273,6 +279,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   def handle_event("open_delete_group_matrix_modal", %{"matrix_id" => matrix_id}, socket) do
     {:noreply,
      socket
+     |> close_matrix_pad_context_menu()
      |> assign(:show_delete_matrix_modal, true)
      |> assign(:pending_delete_matrix_id, matrix_id)}
   end
@@ -334,6 +341,90 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   @impl true
   def handle_event("rename_group_matrix", _params, socket) do
+    {:noreply, put_flash(socket, :error, "Invalid matrix rename request")}
+  end
+
+  @impl true
+  def handle_event("open_edit_group_matrix_name_modal", %{"matrix_id" => matrix_id}, socket) do
+    case Enum.find(socket.assigns.matrices, &(&1.id == matrix_id)) do
+      nil ->
+        {:noreply,
+         socket
+         |> close_matrix_pad_context_menu()
+         |> put_flash(:error, "Matrix not found")}
+
+      matrix ->
+        {:noreply,
+         socket
+         |> close_matrix_pad_context_menu()
+         |> assign(:show_edit_matrix_name_modal, true)
+         |> assign(:editing_matrix_name_id, matrix.id)
+         |> assign(:edit_matrix_name_form, edit_matrix_name_form(matrix.name, matrix.id))}
+    end
+  end
+
+  @impl true
+  def handle_event("open_edit_group_matrix_name_modal", _params, socket) do
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_event("close_edit_group_matrix_name_modal", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_edit_matrix_name_modal, false)
+     |> assign(:editing_matrix_name_id, nil)
+     |> assign(:edit_matrix_name_form, edit_matrix_name_form("", ""))}
+  end
+
+  @impl true
+  def handle_event("save_edit_group_matrix_name_modal", %{"matrix_name" => params}, socket) do
+    matrix_id = params |> Map.get("matrix_id") |> to_string()
+    name = params |> Map.get("name") |> to_string()
+
+    current_name =
+      socket.assigns.matrices
+      |> Enum.find(&(&1.id == matrix_id))
+      |> case do
+        nil -> nil
+        matrix -> matrix.name
+      end
+
+    with true <- String.trim(matrix_id) != "",
+         {:ok, normalized_name} <- parse_required_string(name),
+         false <- normalized_name == current_name,
+         {:ok, _updated_matrix} <- ChordMatrices.update_name(matrix_id, normalized_name) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(socket.assigns.selected_matrix_id)
+       |> assign(:show_edit_matrix_name_modal, false)
+       |> assign(:editing_matrix_name_id, nil)
+       |> assign(:edit_matrix_name_form, edit_matrix_name_form("", ""))
+       |> put_flash(:info, "Matrix name updated")}
+    else
+      false ->
+        {:noreply,
+         socket
+         |> assign(:show_edit_matrix_name_modal, false)
+         |> assign(:editing_matrix_name_id, nil)
+         |> assign(:edit_matrix_name_form, edit_matrix_name_form("", ""))}
+
+      {:error, "name is required"} ->
+        {:noreply,
+         socket
+         |> assign(:edit_matrix_name_form, edit_matrix_name_form(name, matrix_id))
+         |> put_flash(:error, "Name is required")}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> assign(:edit_matrix_name_form, edit_matrix_name_form(name, matrix_id))
+         |> put_flash(:error, "Failed to update matrix name: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("save_edit_group_matrix_name_modal", _params, socket) do
     {:noreply, put_flash(socket, :error, "Invalid matrix rename request")}
   end
 
@@ -690,22 +781,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   end
 
   @impl true
-  def handle_event("toggle_group_play_mode", _params, socket) do
-    updated_play_mode = !socket.assigns.chord_matrix_play_mode
-
-    case ChordMatrixFolders.update_group_play_mode(socket.assigns.group.id, updated_play_mode) do
-      {:ok, _group} ->
-        {:noreply,
-         socket
-         |> assign(:chord_matrix_play_mode, updated_play_mode)
-         |> refresh_group_page_data(socket.assigns.selected_matrix_id)}
-
-      {:error, reason} ->
-        {:noreply, put_flash(socket, :error, "Failed to update play mode: #{inspect(reason)}")}
-    end
-  end
-
-  @impl true
   def handle_event("open_matrix_settings_modal", _params, socket) do
     with {:ok, selected_matrix} <- selected_matrix_record(socket) do
       {:noreply,
@@ -726,20 +801,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   end
 
   @impl true
-  def handle_event("open_matrix_invalidity_modal", _params, socket) do
-    if socket.assigns.nonconforming_summary_lines != [] do
-      {:noreply, assign(socket, :show_matrix_invalidity_modal, true)}
-    else
-      {:noreply, socket}
-    end
-  end
-
-  @impl true
-  def handle_event("close_matrix_invalidity_modal", _params, socket) do
-    {:noreply, assign(socket, :show_matrix_invalidity_modal, false)}
-  end
-
-  @impl true
   def handle_event("open_sample_presets_modal", _params, socket) do
     {:noreply, assign(socket, :show_sample_presets_modal, true)}
   end
@@ -757,6 +818,16 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   @impl true
   def handle_event("close_group_presets_table_modal", _params, socket) do
     {:noreply, assign(socket, :show_group_presets_table_modal, false)}
+  end
+
+  @impl true
+  def handle_event("open_group_matrices_table_modal", _params, socket) do
+    {:noreply, assign(socket, :show_group_matrices_table_modal, true)}
+  end
+
+  @impl true
+  def handle_event("close_group_matrices_table_modal", _params, socket) do
+    {:noreply, assign(socket, :show_group_matrices_table_modal, false)}
   end
 
   @impl true
@@ -841,11 +912,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   @impl true
   def handle_event("close_group_preset_pad_context_menu", _params, socket) do
-    {:noreply,
-     socket
-     |> assign(:show_preset_pad_context_menu, false)
-     |> assign(:preset_pad_context_preset_id, nil)
-     |> assign(:show_preset_pad_color_options, false)}
+    {:noreply, close_preset_pad_context_menu(socket)}
   end
 
   @impl true
@@ -897,6 +964,10 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     frame_mbeats_value = Map.get(params, "frame_mbeats", "")
     preset_default_sound_value = Map.get(params, "preset_default_pad_sound_mbeats", "")
     preset_default_total_value = Map.get(params, "preset_default_pad_total_duration_mbeats", "")
+
+    group_play_mode_value =
+      Map.get(params, "group_play_mode", to_string(socket.assigns.chord_matrix_play_mode))
+
     ts_num_value = Map.get(params, "time_signature_numerator", "")
     ts_den_value = Map.get(params, "time_signature_denominator", "")
 
@@ -909,6 +980,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
            parse_modal_positive_integer(preset_default_sound_value, :preset_default_sound),
          {:ok, parsed_default_total} <-
            parse_modal_positive_integer(preset_default_total_value, :preset_default_total),
+         {:ok, parsed_group_play_mode} <- parse_modal_boolean(group_play_mode_value),
          true <- parsed_default_total >= parsed_default_sound,
          {:ok, parsed_ts_num} <- parse_modal_positive_integer(ts_num_value, :time_signature),
          {:ok, parsed_ts_den} <- parse_modal_positive_integer(ts_den_value, :time_signature),
@@ -932,6 +1004,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
              socket.assigns.group.id,
              parsed_default_sound,
              parsed_default_total
+           ),
+         {:ok, _group} <-
+           ChordMatrixFolders.update_group_play_mode(
+             socket.assigns.group.id,
+             parsed_group_play_mode
            ),
          {:ok, _updated_group} <-
            apply_group_matrix_settings(
@@ -961,6 +1038,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
            SampleBlueprint.default_blueprint_id()
          )
        )
+       |> assign(:chord_matrix_play_mode, parsed_group_play_mode)
        |> assign(:show_matrix_settings_modal, false)
        |> put_flash(:info, "Group matrix settings updated")}
     else
@@ -1885,6 +1963,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         {:noreply,
          socket
          |> refresh_group_page_data(socket.assigns.selected_matrix_id)
+         |> close_preset_pad_context_menu()
          |> put_flash(:info, "Preset deleted")}
 
       {:error, :preset_locked_by_sample} ->
@@ -1925,7 +2004,10 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   def handle_event("open_edit_group_preset_modal", %{"preset_id" => preset_id}, socket) do
     case Enum.find(socket.assigns.group.presets, &(&1.id == preset_id)) do
       nil ->
-        {:noreply, put_flash(socket, :error, "Preset not found")}
+        {:noreply,
+         socket
+         |> close_preset_pad_context_menu()
+         |> put_flash(:error, "Preset not found")}
 
       preset ->
         machine_settings =
@@ -1936,6 +2018,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
         {:noreply,
          socket
+         |> close_preset_pad_context_menu()
          |> assign(:show_edit_preset_modal, true)
          |> assign(:editing_preset_id, preset.id)
          |> assign(
@@ -2247,24 +2330,15 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               <div class="min-w-0 flex-1 overflow-x-auto">
                 <div class="flex min-w-max items-center gap-2 whitespace-nowrap">
                   <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                    Size {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.number_rows} rows x {selected_matrix(
-                      @matrices,
-                      @selected_matrix_id
-                    ).chord_matrix.number_columns} columns
-                  </span>
-                  <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
                     {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.bpm} BPM
                   </span>
                   <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
                     Frame {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.frame_mbeats} mbeats
                   </span>
                   <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                    Pad Total {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.pad_total_duration_mbeats} mbeats
-                  </span>
-                  <span class="px-1 py-1 font-mono text-xs text-zinc-300">
                     Default Pad Sound {group_preset_default_pad_sound_mbeats(@group)} mbeats
                   </span>
-                  <span class="px-1 py-1 font-mono text-xs text-zinc-300">
+                  <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
                     Default Pad Total {group_preset_default_pad_total_mbeats(@group)} mbeats
                   </span>
                   <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
@@ -2290,43 +2364,16 @@ defmodule MenschWeb.ChordMatrixGroupLive do
             </div>
           </div>
 
-          <div :if={@matrices != []} class="flex justify-end">
-            <button
-              id="toggle-group-play-mode"
-              type="button"
-              phx-click="toggle_group_play_mode"
-              role="switch"
-              aria-checked={to_string(@chord_matrix_play_mode)}
-              class="group inline-flex items-center gap-2 rounded-sm border border-zinc-600/80 bg-zinc-900/70 px-2 py-1.5 transition-colors duration-150 hover:border-zinc-400"
-            >
-              <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-200">
-                Group Play Mode
-              </span>
-              <span class={[
-                "relative h-4 w-8 rounded-full border transition-colors duration-200",
-                if(@chord_matrix_play_mode,
-                  do: "border-emerald-300/90 bg-emerald-500/60",
-                  else: "border-zinc-500/80 bg-zinc-800"
-                )
-              ]}>
-                <span class={[
-                  "absolute top-0.5 size-2.5 rounded-full bg-zinc-100 transition-transform duration-200",
-                  if(@chord_matrix_play_mode, do: "translate-x-4", else: "translate-x-0.5")
-                ]}></span>
-              </span>
-            </button>
-          </div>
-
           <div
             :if={@matrices != []}
             class="space-y-4"
           >
             <div class="space-y-3">
               <div class="space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                  <h3 class="font-mono text-[10px] uppercase tracking-[0.12em] text-emerald-200/90">
+                <div class="flex items-center gap-2">
+                  <.heading3>
                     Performance Presets
-                  </h3>
+                  </.heading3>
 
                   <button
                     id="open-group-presets-table-modal"
@@ -2390,9 +2437,22 @@ defmodule MenschWeb.ChordMatrixGroupLive do
             </div>
 
             <div class="space-y-2">
-              <p class="font-mono text-[10px] uppercase tracking-[0.12em] text-cyan-200/90">
-                Chord Matrices
-              </p>
+              <div class="flex items-center gap-2">
+                <.heading3>
+                  Chord Matrices
+                </.heading3>
+
+                <button
+                  id="open-group-matrices-table-modal"
+                  type="button"
+                  phx-click="open_group_matrices_table_modal"
+                  class="inline-flex items-center gap-1 rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                  title="Open Chord Matrices Table"
+                >
+                  <.icon name="hero-table-cells" class="size-3" />
+                  <span>Table</span>
+                </button>
+              </div>
 
               <div
                 id="group-matrix-pad-context-layer"
@@ -2439,93 +2499,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                 </div>
               </div>
 
-              <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-2.5">
-                <div class="flex items-center justify-between gap-2">
-                  <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
-                    {selected_matrix(@matrices, @selected_matrix_id).name}
-                  </p>
-                  <button
-                    id="open-delete-matrix-modal"
-                    type="button"
-                    phx-click="open_delete_group_matrix_modal"
-                    phx-value-matrix_id={selected_matrix(@matrices, @selected_matrix_id).id}
-                    class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                  >
-                    Delete Matrix
-                  </button>
-                </div>
-                <div class="mt-1.5 flex flex-wrap items-center gap-2">
-                  <form
-                    id={"group-matrix-name-form-#{selected_matrix(@matrices, @selected_matrix_id).id}"}
-                    phx-change="rename_group_matrix"
-                    class="min-w-52 flex-1"
-                  >
-                    <input
-                      id={"group-matrix-name-input-#{selected_matrix(@matrices, @selected_matrix_id).id}"}
-                      type="text"
-                      name="name"
-                      value={selected_matrix(@matrices, @selected_matrix_id).name}
-                      phx-debounce="500"
-                      class="w-full rounded-sm border border-zinc-700 bg-zinc-900/70 px-2 py-1 font-mono text-[12px] text-zinc-100 transition-colors duration-150 focus:border-zinc-500 focus:outline-none"
-                    />
-                    <input
-                      type="hidden"
-                      name="matrix_id"
-                      value={selected_matrix(@matrices, @selected_matrix_id).id}
-                    />
-                  </form>
-
-                  <span
-                    :if={
-                      @group.leader_matrix_id == selected_matrix(@matrices, @selected_matrix_id).id
-                    }
-                    class="rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-cyan-100"
-                  >
-                    Leader
-                  </span>
-                  <%= if show_matrix_validity_badge?(
-                       @group,
-                       selected_matrix(@matrices, @selected_matrix_id).id
-                     ) do %>
-                    <%= if matrix_invalidity_dialog_available?(
-                         @group,
-                         selected_matrix(@matrices, @selected_matrix_id).id,
-                         @nonconforming_summary_lines
-                       ) do %>
-                      <button
-                        id="open-matrix-invalidity-modal"
-                        type="button"
-                        phx-click="open_matrix_invalidity_modal"
-                        class={[
-                          "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide transition-colors duration-150 hover:brightness-110",
-                          matrix_validity_badge_class(
-                            @group,
-                            selected_matrix(@matrices, @selected_matrix_id).id
-                          )
-                        ]}
-                      >
-                        {matrix_validity_label(
-                          @group,
-                          selected_matrix(@matrices, @selected_matrix_id).id
-                        )}
-                      </button>
-                    <% else %>
-                      <span class={[
-                        "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
-                        matrix_validity_badge_class(
-                          @group,
-                          selected_matrix(@matrices, @selected_matrix_id).id
-                        )
-                      ]}>
-                        {matrix_validity_label(
-                          @group,
-                          selected_matrix(@matrices, @selected_matrix_id).id
-                        )}
-                      </span>
-                    <% end %>
-                  <% end %>
-                </div>
-              </div>
+              <.heading3 id="active-matrix-title">
+                {selected_matrix(@matrices, @selected_matrix_id).name}
+              </.heading3>
 
               <div
                 id="matrix-board-context-layer"
@@ -3088,9 +3064,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
             </div>
 
             <div class="space-y-3">
-              <p class="font-mono text-[10px] uppercase tracking-[0.12em] text-indigo-200/90">
+              <.heading3>
                 Performance Monitor
-              </p>
+              </.heading3>
 
               <div class="grid gap-3 lg:grid-cols-5">
                 <div class="space-y-2 rounded-sm border border-indigo-300/25 bg-zinc-950/65 p-2 lg:col-span-2">
@@ -3237,6 +3213,13 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     />
 
                     <.input
+                      field={@matrix_settings_form[:group_play_mode]}
+                      type="checkbox"
+                      label="Group Play Mode"
+                      class="lg:col-span-2"
+                    />
+
+                    <.input
                       field={@matrix_settings_form[:time_signature_numerator]}
                       type="number"
                       min="1"
@@ -3262,44 +3245,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                       </button>
                     </div>
                   </.form>
-                </div>
-              </div>
-            <% end %>
-
-            <%= if @show_matrix_invalidity_modal and @nonconforming_summary_lines != [] do %>
-              <div
-                id="matrix-invalidity-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-2xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h4 class="font-mono text-sm text-zinc-100">Matrix Invalidity Details</h4>
-                      <p class="mt-1 font-mono text-xs text-zinc-400">
-                        This matrix differs from the leader at:
-                      </p>
-                    </div>
-
-                    <button
-                      id="matrix-invalidity-modal-close"
-                      type="button"
-                      phx-click="close_matrix_invalidity_modal"
-                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  <div class="mt-3 rounded-sm border border-red-500/70 bg-red-950/35 p-3">
-                    <ul class="space-y-1">
-                      <li
-                        :for={line <- @nonconforming_summary_lines}
-                        class="font-mono text-xs text-red-100"
-                      >
-                        {line}
-                      </li>
-                    </ul>
-                  </div>
                 </div>
               </div>
             <% end %>
@@ -3484,6 +3429,58 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               </div>
             <% end %>
 
+            <%= if @show_group_matrices_table_modal do %>
+              <div
+                id="group-matrices-table-modal"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+              >
+                <div class="w-full max-w-4xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 class="font-mono text-sm text-zinc-100">Chord Matrices Table</h4>
+                      <p class="mt-1 font-mono text-xs text-zinc-400">
+                        Overview of matrix dimensions and assignment counts.
+                      </p>
+                    </div>
+
+                    <button
+                      id="group-matrices-table-modal-close"
+                      type="button"
+                      phx-click="close_group_matrices_table_modal"
+                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <div class="mt-3 overflow-x-auto">
+                    <table class="w-full min-w-[640px] text-left font-mono text-[11px] text-zinc-200">
+                      <thead>
+                        <tr class="border-b border-zinc-700/70 text-zinc-400">
+                          <th class="px-2 py-1.5 font-normal">Name</th>
+                          <th class="px-2 py-1.5 font-normal">Rows</th>
+                          <th class="px-2 py-1.5 font-normal">Cols</th>
+                          <th class="px-2 py-1.5 font-normal">Nr. assigned pads</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr
+                          :for={matrix <- @matrices}
+                          id={"group-matrix-row-#{matrix.id}"}
+                          class="border-b border-zinc-700/40 last:border-b-0"
+                        >
+                          <td class="px-2 py-1.5">{matrix.name}</td>
+                          <td class="px-2 py-1.5">{matrix.chord_matrix.number_rows}</td>
+                          <td class="px-2 py-1.5">{matrix.chord_matrix.number_columns}</td>
+                          <td class="px-2 py-1.5">{matrix_assigned_pad_count(matrix)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            <% end %>
+
             <%= if @show_preset_pad_context_menu do %>
               <div
                 id="preset-pad-context-menu-overlay"
@@ -3510,6 +3507,28 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                 >
                   <span>Activate Preset</span>
                   <.icon name="hero-play" class="size-3" />
+                </button>
+
+                <button
+                  id="preset-pad-context-edit"
+                  type="button"
+                  phx-click="open_edit_group_preset_modal"
+                  phx-value-preset_id={@preset_pad_context_preset_id}
+                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1.5 text-left font-mono text-[11px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                >
+                  <span>Edit Preset</span>
+                  <.icon name="hero-pencil-square" class="size-3" />
+                </button>
+
+                <button
+                  id="preset-pad-context-delete"
+                  type="button"
+                  phx-click="delete_group_preset"
+                  phx-value-preset_id={@preset_pad_context_preset_id}
+                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                >
+                  <span>Delete Preset</span>
+                  <.icon name="hero-trash" class="size-3" />
                 </button>
 
                 <button
@@ -3576,6 +3595,88 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                   <span>Make Leader</span>
                   <.icon name="hero-star" class="size-3" />
                 </button>
+
+                <button
+                  id="matrix-pad-context-edit"
+                  type="button"
+                  phx-click="open_edit_group_matrix_name_modal"
+                  phx-value-matrix_id={@matrix_pad_context_matrix_id}
+                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1.5 text-left font-mono text-[11px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                >
+                  <span>Edit Chord Matrix</span>
+                  <.icon name="hero-pencil-square" class="size-3" />
+                </button>
+
+                <button
+                  id="matrix-pad-context-delete"
+                  type="button"
+                  phx-click="open_delete_group_matrix_modal"
+                  phx-value-matrix_id={@matrix_pad_context_matrix_id}
+                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                >
+                  <span>Delete Matrix</span>
+                  <.icon name="hero-trash" class="size-3" />
+                </button>
+              </div>
+            <% end %>
+
+            <%= if @show_edit_matrix_name_modal do %>
+              <div
+                id="group-matrix-name-edit-modal"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+              >
+                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 class="font-mono text-sm text-zinc-100">Edit Chord Matrix</h4>
+                      <p class="mt-1 font-mono text-xs text-zinc-400">
+                        Update the chord matrix name.
+                      </p>
+                    </div>
+
+                    <button
+                      id="group-matrix-name-edit-modal-close"
+                      type="button"
+                      phx-click="close_edit_group_matrix_name_modal"
+                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <.form
+                    for={@edit_matrix_name_form}
+                    id="group-matrix-name-edit-form"
+                    phx-submit="save_edit_group_matrix_name_modal"
+                    class="mt-3 space-y-3"
+                  >
+                    <.input
+                      field={@edit_matrix_name_form[:name]}
+                      type="text"
+                      label="Matrix Name"
+                      required
+                    />
+                    <.input field={@edit_matrix_name_form[:matrix_id]} type="hidden" />
+
+                    <div class="flex items-center justify-end gap-2">
+                      <button
+                        id="group-matrix-name-edit-cancel"
+                        type="button"
+                        phx-click="close_edit_group_matrix_name_modal"
+                        class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        id="group-matrix-name-edit-save"
+                        type="submit"
+                        class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                      >
+                        Save Matrix
+                      </button>
+                    </div>
+                  </.form>
+                </div>
               </div>
             <% end %>
 
@@ -4118,14 +4219,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
       nonconforming = Map.get(nonconforming_by_matrix_id, selected_id, %{})
       accepted_overrides = Map.get(accepted_overrides_by_matrix_id, selected_id, %{})
 
-      summary_lines =
-        nonconforming_summary_lines(
-          group,
-          matrix_records,
-          selected_id,
-          nonconforming
-        )
-
       {:ok,
        %{
          group: group,
@@ -4138,8 +4231,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          nonconforming_expectations_by_matrix_id: nonconforming_by_matrix_id,
          accepted_overrides_by_matrix_id: accepted_overrides_by_matrix_id,
          nonconforming_pad_expectations: nonconforming,
-         accepted_override_pad_expectations: accepted_overrides,
-         nonconforming_summary_lines: summary_lines
+         accepted_override_pad_expectations: accepted_overrides
        }}
     end
   end
@@ -4349,6 +4441,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         to_string(group_preset_default_pad_sound_mbeats(group)),
       "preset_default_pad_total_duration_mbeats" =>
         to_string(group_preset_default_pad_total_mbeats(group)),
+      "group_play_mode" => to_string(group_play_mode(group)),
       "time_signature_numerator" => to_string(elem(chord_matrix.time_signature, 0)),
       "time_signature_denominator" => to_string(elem(chord_matrix.time_signature, 1))
     })
@@ -4364,6 +4457,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         to_string(group_preset_default_pad_sound_mbeats(group)),
       "preset_default_pad_total_duration_mbeats" =>
         to_string(group_preset_default_pad_total_mbeats(group)),
+      "group_play_mode" => to_string(group_play_mode(group)),
       "time_signature_numerator" => "4",
       "time_signature_denominator" => "4"
     })
@@ -4380,11 +4474,32 @@ defmodule MenschWeb.ChordMatrixGroupLive do
           to_string(Map.get(values, "preset_default_pad_sound_mbeats", "")),
         "preset_default_pad_total_duration_mbeats" =>
           to_string(Map.get(values, "preset_default_pad_total_duration_mbeats", "")),
+        "group_play_mode" => to_string(Map.get(values, "group_play_mode", "true")),
         "time_signature_numerator" => to_string(Map.get(values, "time_signature_numerator", "")),
         "time_signature_denominator" =>
           to_string(Map.get(values, "time_signature_denominator", ""))
       },
       as: :matrix_settings
+    )
+  end
+
+  defp parse_modal_boolean(value)
+       when value in [true, "true", "1", 1, "on"],
+       do: {:ok, true}
+
+  defp parse_modal_boolean(value)
+       when value in [false, "false", "0", 0, "off", nil, ""],
+       do: {:ok, false}
+
+  defp parse_modal_boolean(_value), do: {:error, :invalid_boolean}
+
+  defp edit_matrix_name_form(name, matrix_id) do
+    to_form(
+      %{
+        "name" => to_string(name || ""),
+        "matrix_id" => to_string(matrix_id || "")
+      },
+      as: :matrix_name
     )
   end
 
@@ -4514,44 +4629,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     end
   end
 
-  defp matrix_validity_label(group, matrix_id) do
-    case group.validity.status do
-      :unknown ->
-        "Unknown"
-
-      _ ->
-        cond do
-          matrix_id in Map.get(group.validity, :invalid_matrix_ids, []) ->
-            "Invalid"
-
-          matrix_id in Map.get(group.validity, :accepted_matrix_ids, []) ->
-            "Accepted"
-
-          true ->
-            "Valid"
-        end
-    end
-  end
-
-  defp matrix_validity_badge_class(group, matrix_id) do
-    case group.validity.status do
-      :unknown ->
-        "border-zinc-700/80 bg-zinc-900/70 text-zinc-300"
-
-      _ ->
-        cond do
-          matrix_id in Map.get(group.validity, :invalid_matrix_ids, []) ->
-            "border-rose-700/80 bg-rose-900/20 text-rose-200"
-
-          matrix_id in Map.get(group.validity, :accepted_matrix_ids, []) ->
-            "border-amber-500/80 bg-amber-900/30 text-amber-100"
-
-          true ->
-            "border-emerald-600/80 bg-emerald-900/20 text-emerald-200"
-        end
-    end
-  end
-
   defp matrix_validity_indicator_class(group, matrix_id) do
     cond do
       group.leader_matrix_id == matrix_id ->
@@ -4567,18 +4644,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
         "border border-emerald-300 bg-transparent"
     end
   end
-
-  defp show_matrix_validity_badge?(group, matrix_id) do
-    not (group.leader_matrix_id == matrix_id and
-           matrix_validity_label(group, matrix_id) == "Valid")
-  end
-
-  defp matrix_invalidity_dialog_available?(group, matrix_id, summary_lines)
-       when is_map(group) and is_binary(matrix_id) and is_list(summary_lines) do
-    matrix_validity_label(group, matrix_id) == "Invalid" and summary_lines != []
-  end
-
-  defp matrix_invalidity_dialog_available?(_group, _matrix_id, _summary_lines), do: false
 
   defp can_accept_selected_pad_override?({row, col}, expectations)
        when is_integer(row) and is_integer(col) and is_map(expectations) do
@@ -4740,99 +4805,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp scope_is_extra_dimension?(_axis, _index, _matrices, _selected_matrix_id, _group),
     do: false
-
-  defp nonconforming_pad_summary_lines(expectations) when is_map(expectations) do
-    expectations
-    |> Enum.sort_by(fn {{row, col}, _label} -> {row, col} end)
-    |> Enum.map(fn {{row, col}, label} ->
-      "Row #{row + 1}, Column #{col + 1} should be #{label}"
-    end)
-  end
-
-  defp nonconforming_summary_lines(group, matrix_records, selected_id, expectations)
-       when is_map(group) and is_list(matrix_records) and is_map(expectations) do
-    pad_lines = nonconforming_pad_summary_lines(expectations)
-    dimension_lines = missing_dimension_summary_lines(group, matrix_records, selected_id)
-    pad_lines ++ dimension_lines
-  end
-
-  defp nonconforming_summary_lines(_group, _matrix_records, _selected_id, expectations)
-       when is_map(expectations) do
-    nonconforming_pad_summary_lines(expectations)
-  end
-
-  defp missing_dimension_summary_lines(group, matrix_records, selected_id) do
-    with true <- is_binary(selected_id),
-         selected when not is_nil(selected) <- Enum.find(matrix_records, &(&1.id == selected_id)),
-         leader_id when is_binary(leader_id) <- group.leader_matrix_id,
-         true <- leader_id != selected_id,
-         leader when not is_nil(leader) <- Enum.find(matrix_records, &(&1.id == leader_id)) do
-      accepted_missing_rows = accepted_missing_indices_from_group(group, selected_id, :row)
-      accepted_missing_columns = accepted_missing_indices_from_group(group, selected_id, :column)
-
-      missing_rows =
-        if selected.chord_matrix.number_rows < leader.chord_matrix.number_rows do
-          selected.chord_matrix.number_rows..(leader.chord_matrix.number_rows - 1)
-          |> Enum.reject(&MapSet.member?(accepted_missing_rows, &1))
-          |> Enum.map(fn row -> "Row #{row + 1} is missing" end)
-        else
-          []
-        end
-
-      missing_columns =
-        if selected.chord_matrix.number_columns < leader.chord_matrix.number_columns do
-          selected.chord_matrix.number_columns..(leader.chord_matrix.number_columns - 1)
-          |> Enum.reject(&MapSet.member?(accepted_missing_columns, &1))
-          |> Enum.map(fn col -> "Column #{col + 1} is missing" end)
-        else
-          []
-        end
-
-      extra_rows =
-        if selected.chord_matrix.number_rows > leader.chord_matrix.number_rows do
-          leader.chord_matrix.number_rows..(selected.chord_matrix.number_rows - 1)
-          |> Enum.reject(&scope_override_active?(group, selected_id, :row, &1))
-          |> Enum.map(fn row -> "Row #{row + 1} is extra" end)
-        else
-          []
-        end
-
-      extra_columns =
-        if selected.chord_matrix.number_columns > leader.chord_matrix.number_columns do
-          leader.chord_matrix.number_columns..(selected.chord_matrix.number_columns - 1)
-          |> Enum.reject(&scope_override_active?(group, selected_id, :column, &1))
-          |> Enum.map(fn col -> "Column #{col + 1} is extra" end)
-        else
-          []
-        end
-
-      missing_rows ++ missing_columns ++ extra_rows ++ extra_columns
-    else
-      _ -> []
-    end
-  end
-
-  defp accepted_missing_indices_from_group(group, selected_matrix_id, axis)
-       when is_map(group) and is_binary(selected_matrix_id) and axis in [:row, :column] do
-    prefix = "missing:#{axis}:"
-
-    group
-    |> Map.get(:manual_acceptances, %{})
-    |> Map.get(selected_matrix_id, %{})
-    |> Map.keys()
-    |> Enum.reduce(MapSet.new(), fn key, acc ->
-      if String.starts_with?(key, prefix) do
-        case String.replace_prefix(key, prefix, "") |> Integer.parse() do
-          {parsed, ""} when parsed >= 0 -> MapSet.put(acc, parsed)
-          _ -> acc
-        end
-      else
-        acc
-      end
-    end)
-  end
-
-  defp accepted_missing_indices_from_group(_group, _selected_matrix_id, _axis), do: MapSet.new()
 
   defp preset_attrs_from_params(params) do
     name = params["name"]
@@ -5102,6 +5074,13 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp selection_present?(selected_pad, selected_row, selected_column) do
     is_tuple(selected_pad) or is_integer(selected_row) or is_integer(selected_column)
+  end
+
+  defp close_preset_pad_context_menu(socket) do
+    socket
+    |> assign(:show_preset_pad_context_menu, false)
+    |> assign(:preset_pad_context_preset_id, nil)
+    |> assign(:show_preset_pad_color_options, false)
   end
 
   defp close_matrix_pad_context_menu(socket) do
@@ -5879,6 +5858,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     record.chord_matrix.assignments
     |> Map.keys()
     |> Enum.count(fn {_row, column} -> column == column_index end)
+  end
+
+  defp matrix_assigned_pad_count(record) do
+    record.chord_matrix.assignments
+    |> map_size()
   end
 
   defp detail_total_mbeats(frames, duration_ms, %SampleContext{} = sample_context) do

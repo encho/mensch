@@ -48,28 +48,6 @@
     ],
     active_preset_id: "test_1_102",
     assignments: %{
-      {0, 0} => %Mensch.Harmony.ChordMatrix.Pad{
-        chord_spec: %Mensch.Harmony.ChordSpec{
-          harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
-            root: :c,
-            quality: :maj,
-            foreign_bass: nil
-          },
-          octave: 3,
-          inversion: 0,
-          voicing: %Mensch.Harmony.ChordSpec.Voicing{
-            type: :close,
-            center_note: 60,
-            range_min: nil,
-            range_max: nil,
-            voice_count: nil,
-            doubling: :auto,
-            inversion_resolution_mode: :per_step_centered
-          },
-          min_voice_count: 3,
-          foreign_bass: nil
-        }
-      },
       {0, 1} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
@@ -513,5 +491,5 @@
     }
   },
   inserted_at: "2026-12-21T20:52:41Z",
-  updated_at: "2026-12-21T21:49:18Z"
+  updated_at: "2026-12-22T11:25:16Z"
 }

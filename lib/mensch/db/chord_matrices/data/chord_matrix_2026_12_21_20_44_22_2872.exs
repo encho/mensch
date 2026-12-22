@@ -1,6 +1,6 @@
 %{
   id: "chord_matrix_2026_12_21_20_44_22_2872",
-  name: "hello",
+  name: "prima",
   version: 9,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 4,
@@ -513,5 +513,5 @@
     }
   },
   inserted_at: "2026-12-21T20:44:22Z",
-  updated_at: "2026-12-21T21:43:21Z"
+  updated_at: "2026-12-22T11:19:39Z"
 }

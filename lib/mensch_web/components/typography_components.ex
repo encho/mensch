@@ -24,4 +24,25 @@ defmodule MenschWeb.TypographyComponents do
     </span>
     """
   end
+
+  @doc """
+  Renders a shared section title style used near button/pad groups.
+  """
+  attr :id, :string, default: nil
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  def heading3(assigns) do
+    ~H"""
+    <h3
+      id={@id}
+      class={[
+        "mb-2 mt-2 font-mono text-[14px] uppercase tracking-[0.12em] text-zinc-300",
+        @class
+      ]}
+    >
+      {render_slot(@inner_block)}
+    </h3>
+    """
+  end
 end
