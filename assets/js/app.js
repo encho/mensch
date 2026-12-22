@@ -197,7 +197,10 @@ const hooks = {
       if (rangeHeight <= viewportHeight) {
         const minAllowedTop = bottom - viewportHeight;
         const maxAllowedTop = top;
-        targetScrollTop = Math.min(Math.max(targetScrollTop, minAllowedTop), maxAllowedTop);
+        targetScrollTop = Math.min(
+          Math.max(targetScrollTop, minAllowedTop),
+          maxAllowedTop,
+        );
       }
 
       const maxScrollTop = Math.max(this.el.scrollHeight - viewportHeight, 0);
@@ -207,7 +210,10 @@ const hooks = {
         return;
       }
 
-      this.el.scrollTo({ top: targetScrollTop, behavior: force ? "auto" : "smooth" });
+      this.el.scrollTo({
+        top: targetScrollTop,
+        behavior: force ? "auto" : "smooth",
+      });
     },
   },
 };
