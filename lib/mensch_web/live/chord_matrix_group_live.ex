@@ -2370,6 +2370,11 @@ defmodule MenschWeb.ChordMatrixGroupLive do
           >
             <div class="flex flex-col gap-6 xl:flex-row">
               <div class="space-y-2 xl:basis-[62%] xl:max-w-[62%] xl:flex-none">
+                <.note_matrix_keyboard_overview
+                  note_matrix={@note_matrix}
+                  grid={@note_matrix_grid}
+                />
+
                 <.heading3 id="active-matrix-title">
                   {selected_matrix(@matrices, @selected_matrix_id).name}
                 </.heading3>
@@ -6125,6 +6130,144 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   attr :note_matrix, :list, required: true
   attr :grid, :map, required: true
+
+  defp note_matrix_keyboard_overview(assigns) do
+    ~H"""
+    <% rows = piano_roll_rows(@note_matrix) %>
+    <% active_bounds = piano_roll_active_bounds(@note_matrix) %>
+
+    <div
+      id="group-note-matrix-overview"
+      class="rounded-sm border border-indigo-300/25 bg-zinc-950/65 p-2"
+    >
+      <div class="mb-1 flex items-center justify-between gap-2">
+        <div class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+          Piano Roll (A0-C8)
+        </div>
+        <p :if={@note_matrix == []} class="font-mono text-[10px] text-zinc-500">
+          Play a pad to draw notes
+        </p>
+      </div>
+
+      <div
+        id="group-note-matrix-scroll"
+        phx-hook="PianoRollAutoScroll"
+        data-active-min-midi={if(active_bounds, do: active_bounds.min, else: "")}
+        data-active-max-midi={if(active_bounds, do: active_bounds.max, else: "")}
+        class="max-h-[32rem] overflow-y-auto rounded-sm border border-zinc-700/70"
+      >
+        <div class="flex items-stretch gap-2 bg-zinc-900/70 p-1.5">
+          <div class="w-16 shrink-0 rounded-sm border border-zinc-700/70 bg-zinc-950/70 py-1.5">
+            <div
+              :for={row <- rows}
+              data-piano-roll-row="true"
+              data-midi={row.midi_note}
+              class={[
+                "relative flex h-2.5 items-center border-b border-zinc-700/40 px-1 last:border-0",
+                piano_roll_white_key?(row.midi_note) && "bg-zinc-100 text-zinc-900",
+                piano_roll_black_key?(row.midi_note) && "bg-zinc-950 text-zinc-200"
+              ]}
+            >
+              <span
+                :if={piano_roll_black_key?(row.midi_note)}
+                class="pointer-events-none absolute inset-y-0 left-0 w-1 rounded-r-sm bg-zinc-800"
+              ></span>
+              <span class="relative z-10 truncate font-mono text-[7px] uppercase leading-none">
+                {piano_roll_key_label(row)}
+              </span>
+            </div>
+          </div>
+
+          <div class="relative flex-1 py-1.5">
+            <div
+              :for={x <- @grid.subbeat_pcts}
+              class="pointer-events-none absolute inset-y-0 z-0 w-px bg-zinc-700/30"
+              style={"left: #{x}%;"}
+            >
+            </div>
+            <div
+              :for={x <- @grid.beat_pcts}
+              class="pointer-events-none absolute inset-y-0 z-0 w-px bg-zinc-500/40"
+              style={"left: #{x}%;"}
+            >
+            </div>
+            <div
+              :for={x <- @grid.bar_pcts}
+              class="pointer-events-none absolute inset-y-0 z-0 w-[1.5px] bg-zinc-200/50"
+              style={"left: #{x}%;"}
+            >
+            </div>
+
+            <div
+              :for={{row, index} <- Enum.with_index(rows)}
+              data-piano-roll-row="true"
+              data-piano-roll-target="matrix"
+              data-midi={row.midi_note}
+              class={[
+                "relative z-10 flex h-2.5 items-center border-b border-zinc-700/50 last:border-0",
+                rem(index, 2) == 0 && "bg-zinc-900/60"
+              ]}
+            >
+              <div
+                :for={segment <- row.segments}
+                class="absolute inset-y-0 z-20 opacity-90"
+                style={segment.style}
+              >
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp piano_roll_rows(note_matrix) when is_list(note_matrix) do
+    rows_by_note = Map.new(note_matrix, fn row -> {Map.get(row, :midi_note), row} end)
+
+    for midi_note <- 108..21//-1 do
+      case Map.get(rows_by_note, midi_note) do
+        nil ->
+          {note_name, octave} = PerformanceAssembler.note_name(midi_note)
+          %{midi_note: midi_note, label: "#{note_name}#{octave}", segments: []}
+
+        row ->
+          row
+      end
+    end
+  end
+
+  defp piano_roll_active_bounds(note_matrix) when is_list(note_matrix) do
+    played_notes =
+      note_matrix
+      |> Enum.filter(fn row ->
+        is_integer(Map.get(row, :midi_note)) and
+          is_list(Map.get(row, :segments)) and
+          Map.get(row, :segments) != []
+      end)
+      |> Enum.map(&Map.get(&1, :midi_note))
+
+    case played_notes do
+      [] ->
+        nil
+
+      _ ->
+        %{min: Enum.min(played_notes), max: Enum.max(played_notes)}
+    end
+  end
+
+  defp piano_roll_white_key?(midi_note) when is_integer(midi_note), do: not piano_roll_black_key?(midi_note)
+  defp piano_roll_white_key?(_), do: false
+
+  defp piano_roll_black_key?(midi_note) when is_integer(midi_note), do: rem(midi_note, 12) in [1, 3, 6, 8, 10]
+  defp piano_roll_black_key?(_), do: false
+
+  defp piano_roll_key_label(%{midi_note: midi_note, label: label}) when is_integer(midi_note) do
+    show_label? = rem(midi_note, 12) == 0 or midi_note in [21, 108]
+    if(show_label?, do: label, else: "")
+  end
+
+  defp piano_roll_key_label(_row), do: ""
 
   defp note_matrix_chart(assigns) do
     ~H"""

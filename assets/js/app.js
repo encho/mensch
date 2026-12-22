@@ -131,6 +131,85 @@ const hooks = {
       }
     },
   },
+
+  PianoRollAutoScroll: {
+    mounted() {
+      this.scheduleScroll(true);
+    },
+
+    updated() {
+      this.scheduleScroll(false);
+    },
+
+    scheduleScroll(force) {
+      if (this.pendingFrame) {
+        cancelAnimationFrame(this.pendingFrame);
+      }
+
+      this.pendingFrame = requestAnimationFrame(() => {
+        this.pendingFrame = null;
+        this.scrollToActiveRange(force);
+      });
+    },
+
+    destroyed() {
+      if (this.pendingFrame) {
+        cancelAnimationFrame(this.pendingFrame);
+        this.pendingFrame = null;
+      }
+    },
+
+    scrollToActiveRange(force) {
+      const minMidi = Number.parseInt(this.el.dataset.activeMinMidi, 10);
+      const maxMidi = Number.parseInt(this.el.dataset.activeMaxMidi, 10);
+
+      if (Number.isNaN(minMidi) || Number.isNaN(maxMidi)) {
+        return;
+      }
+
+      const minRow = this.el.querySelector(
+        `[data-piano-roll-row='true'][data-piano-roll-target='matrix'][data-midi='${minMidi}']`,
+      );
+      const maxRow = this.el.querySelector(
+        `[data-piano-roll-row='true'][data-piano-roll-target='matrix'][data-midi='${maxMidi}']`,
+      );
+
+      if (!minRow || !maxRow) {
+        return;
+      }
+
+      const containerRect = this.el.getBoundingClientRect();
+      const minRect = minRow.getBoundingClientRect();
+      const maxRect = maxRow.getBoundingClientRect();
+
+      const minTop = minRect.top - containerRect.top + this.el.scrollTop;
+      const maxTop = maxRect.top - containerRect.top + this.el.scrollTop;
+
+      const top = Math.min(minTop, maxTop);
+      const bottom = Math.max(minTop + minRect.height, maxTop + maxRect.height);
+
+      const rangeHeight = bottom - top;
+      const viewportHeight = this.el.clientHeight;
+      const rangeCenter = top + rangeHeight / 2;
+
+      let targetScrollTop = rangeCenter - viewportHeight / 2;
+
+      if (rangeHeight <= viewportHeight) {
+        const minAllowedTop = bottom - viewportHeight;
+        const maxAllowedTop = top;
+        targetScrollTop = Math.min(Math.max(targetScrollTop, minAllowedTop), maxAllowedTop);
+      }
+
+      const maxScrollTop = Math.max(this.el.scrollHeight - viewportHeight, 0);
+      targetScrollTop = Math.min(Math.max(targetScrollTop, 0), maxScrollTop);
+
+      if (!force && Math.abs(this.el.scrollTop - targetScrollTop) < 1) {
+        return;
+      }
+
+      this.el.scrollTo({ top: targetScrollTop, behavior: force ? "auto" : "smooth" });
+    },
+  },
 };
 
 const liveSocket = new LiveSocket("/live", Socket, {
