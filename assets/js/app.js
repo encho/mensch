@@ -103,6 +103,34 @@ const hooks = {
       }
     },
   },
+
+  MatrixPadContextMenu: {
+    mounted() {
+      this.handleContextMenu = (event) => {
+        const matrixPadElement = event.target.closest("[data-matrix-pad-id]");
+
+        if (!matrixPadElement) {
+          return;
+        }
+
+        event.preventDefault();
+
+        this.pushEvent("open_group_matrix_pad_context_menu", {
+          x: Math.max(0, Math.round(event.clientX)),
+          y: Math.max(0, Math.round(event.clientY)),
+          matrix_id: matrixPadElement.dataset.matrixPadId,
+        });
+      };
+
+      this.el.addEventListener("contextmenu", this.handleContextMenu);
+    },
+
+    destroyed() {
+      if (this.handleContextMenu) {
+        this.el.removeEventListener("contextmenu", this.handleContextMenu);
+      }
+    },
+  },
 };
 
 const liveSocket = new LiveSocket("/live", Socket, {

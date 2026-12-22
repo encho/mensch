@@ -1,6 +1,6 @@
 %{
   id: "chord_matrix_2026_12_21_20_52_41_2965",
-  name: "Matrix 2026-12-21 20:52:41",
+  name: "cush maj. ionian",
   version: 9,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 4,
@@ -513,5 +513,5 @@
     }
   },
   inserted_at: "2026-12-21T20:52:41Z",
-  updated_at: "2026-12-21T20:52:41Z"
+  updated_at: "2026-12-21T21:49:18Z"
 }

@@ -3,81 +3,24 @@
   name: "C Major Diatonic Set",
   version: 1,
   description: "A C Major Diatonic performance set.",
-  manual_acceptances: %{
-    "chord_matrix_2026_12_06_20_02_44_4" => %{
-      "0:0" => %{
-        source: %{scope: :pad, column: 0, row: 0},
-        accepted_at: "2026-12-21T14:08:25Z",
-        leader_essence: {:c, :maj, nil}
-      },
-      "3:0" => %{
-        source: %{scope: :pad, column: 0, row: 3},
-        accepted_at: "2026-12-21T14:29:38Z",
-        leader_essence: {:e, :min11, nil}
-      },
-      "scope:column:8" => %{
-        source: %{index: 8, scope: :column},
-        accepted_at: "2026-12-21T14:29:25Z"
-      },
-      "scope:row:4" => %{source: %{index: 4, scope: :row}, accepted_at: "2026-12-21T14:29:18Z"}
-    },
-    "chord_matrix_2026_12_21_12_40_01_808" => %{
-      "2:0" => %{
-        source: %{index: 2, scope: :row},
-        accepted_at: "2026-12-21T14:30:35Z",
-        leader_essence: {:d, :maj11, nil}
-      },
-      "2:1" => %{
-        source: %{index: 2, scope: :row},
-        accepted_at: "2026-12-21T14:30:35Z",
-        leader_essence: {:e, :min11, nil}
-      },
-      "2:2" => %{
-        source: %{index: 2, scope: :row},
-        accepted_at: "2026-12-21T14:30:35Z",
-        leader_essence: {:f_sharp, :min7_add11, nil}
-      },
-      "2:3" => %{
-        source: %{index: 2, scope: :row},
-        accepted_at: "2026-12-21T14:30:35Z",
-        leader_essence: {:g, :maj11, nil}
-      },
-      "2:4" => %{
-        source: %{index: 2, scope: :row},
-        accepted_at: "2026-12-21T14:30:35Z",
-        leader_essence: {:a, :dom11, nil}
-      },
-      "2:5" => %{
-        source: %{index: 2, scope: :row},
-        accepted_at: "2026-12-21T14:30:35Z",
-        leader_essence: {:b, :min11, nil}
-      },
-      "2:6" => %{
-        source: %{index: 2, scope: :row},
-        accepted_at: "2026-12-21T14:30:35Z",
-        leader_essence: {:c_sharp, :min7_add11, nil}
-      },
-      "missing:row:3" => %{
-        source: %{index: 3, scope: {:missing, :row}},
-        accepted_at: "2026-12-21T14:30:21Z"
-      },
-      "scope:row:2" => %{source: %{index: 2, scope: :row}, accepted_at: "2026-12-21T14:30:35Z"}
-    }
-  },
-  matrix_ids: ["chord_matrix_2026_11_29_15_21_48_6", "chord_matrix_2026_12_06_20_02_44_4",
-   "chord_matrix_2026_12_21_12_40_01_808", "chord_matrix_2026_12_21_17_07_05_1518",
-   "chord_matrix_2026_12_21_20_44_22_2872", "chord_matrix_2026_12_21_20_52_41_2965",
-   "chord_matrix_2026_12_21_20_58_45_2988", "chord_matrix_2026_12_21_21_12_38_4",
-   "chord_matrix_2026_12_21_21_30_52_71", "chord_matrix_2026_12_21_21_34_58_72"],
+  manual_acceptances: %{},
+  matrix_ids: [
+    "chord_matrix_2026_12_21_20_44_22_2872",
+    "chord_matrix_2026_12_21_20_52_41_2965",
+    "chord_matrix_2026_12_21_20_58_45_2988",
+    "chord_matrix_2026_12_21_21_12_38_4",
+    "chord_matrix_2026_12_21_21_30_52_71",
+    "chord_matrix_2026_12_21_21_34_58_72",
+    "chord_matrix_2026_12_21_21_43_09_98"
+  ],
   group_play_mode: true,
   preset_default_pad_sound_mbeats: 2000,
   preset_default_pad_total_duration_mbeats: 4000,
   validity: %{
-    status: :invalid,
-    invalid_matrix_ids: ["chord_matrix_2026_12_06_20_02_44_4",
-     "chord_matrix_2026_12_21_12_40_01_808", "chord_matrix_2026_12_21_17_07_05_1518"],
+    status: :valid,
+    invalid_matrix_ids: [],
     accepted_matrix_ids: [],
-    checked_at: "2026-12-21T21:34:58Z"
+    checked_at: "2026-12-21T21:48:13Z"
   },
   presets: [
     %{
@@ -141,8 +84,8 @@
       pad_total_duration_mbeats: 4000
     }
   ],
-  leader_matrix_id: "chord_matrix_2026_11_29_15_21_48_6",
+  leader_matrix_id: "chord_matrix_2026_12_21_20_44_22_2872",
   active_preset_id: "preset_default",
   inserted_at: "2026-12-06T15:46:10Z",
-  updated_at: "2026-12-21T21:34:58Z"
+  updated_at: "2026-12-22T11:06:27Z"
 }

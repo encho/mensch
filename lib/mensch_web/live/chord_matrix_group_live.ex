@@ -56,6 +56,10 @@ defmodule MenschWeb.ChordMatrixGroupLive do
      |> assign(:preset_pad_context_menu_y, 0)
      |> assign(:preset_pad_context_preset_id, nil)
      |> assign(:show_preset_pad_color_options, false)
+     |> assign(:show_matrix_pad_context_menu, false)
+     |> assign(:matrix_pad_context_menu_x, 0)
+     |> assign(:matrix_pad_context_menu_y, 0)
+     |> assign(:matrix_pad_context_matrix_id, nil)
      |> assign(:show_delete_matrix_modal, false)
      |> assign(:pending_delete_matrix_id, nil)
      |> assign(
@@ -185,7 +189,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
          ) do
       {:ok, %{mode: mode, matrix: matrix}} ->
         with {:ok, _renamed_matrix} <-
-               ChordMatrices.update_name(matrix.id, generated_matrix_name()) do
+               ChordMatrices.update_name(matrix.id, generated_matrix_name()),
+             {:ok, _group} <-
+               ChordMatrixFolders.set_group_leader(socket.assigns.group.id, matrix.id) do
           message = if mode == :leader, do: "Leader matrix created", else: "Leader cloned"
 
           {:noreply,
@@ -213,7 +219,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     {:noreply,
      socket
      |> refresh_group_page_data(normalized_matrix_id)
-     |> maybe_patch_selected_matrix_param(normalized_matrix_id)}
+     |> maybe_patch_selected_matrix_param(normalized_matrix_id)
+     |> close_matrix_pad_context_menu()}
   end
 
   @impl true
@@ -228,7 +235,8 @@ defmodule MenschWeb.ChordMatrixGroupLive do
     {:noreply,
      socket
      |> refresh_group_page_data(normalized_matrix_id)
-     |> maybe_patch_selected_matrix_param(normalized_matrix_id)}
+     |> maybe_patch_selected_matrix_param(normalized_matrix_id)
+     |> close_matrix_pad_context_menu()}
   end
 
   @impl true
@@ -749,6 +757,65 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   @impl true
   def handle_event("close_group_presets_table_modal", _params, socket) do
     {:noreply, assign(socket, :show_group_presets_table_modal, false)}
+  end
+
+  @impl true
+  def handle_event(
+        "open_group_matrix_pad_context_menu",
+        %{"x" => x, "y" => y, "matrix_id" => matrix_id},
+        socket
+      ) do
+    with {:ok, pos_x} <- parse_non_negative_integer(x),
+         {:ok, pos_y} <- parse_non_negative_integer(y),
+         true <- Enum.any?(socket.assigns.matrices, &(&1.id == matrix_id)) do
+      {:noreply,
+       socket
+       |> assign(:show_matrix_pad_context_menu, true)
+       |> assign(:matrix_pad_context_menu_x, pos_x)
+       |> assign(:matrix_pad_context_menu_y, pos_y)
+       |> assign(:matrix_pad_context_matrix_id, matrix_id)}
+    else
+      _ -> {:noreply, close_matrix_pad_context_menu(socket)}
+    end
+  end
+
+  @impl true
+  def handle_event("close_group_matrix_pad_context_menu", _params, socket) do
+    {:noreply, close_matrix_pad_context_menu(socket)}
+  end
+
+  @impl true
+  def handle_event("make_group_matrix_leader", _params, socket) do
+    with matrix_id when is_binary(matrix_id) <- socket.assigns.matrix_pad_context_matrix_id,
+         true <- Enum.any?(socket.assigns.matrices, &(&1.id == matrix_id)),
+         {:ok, _group} <- ChordMatrixFolders.set_group_leader(socket.assigns.group.id, matrix_id) do
+      active_matrix_id = socket.assigns.selected_matrix_id
+
+      {:noreply,
+       socket
+       |> refresh_group_page_data(active_matrix_id)
+       |> maybe_patch_selected_matrix_param(active_matrix_id)
+       |> close_matrix_pad_context_menu()
+       |> put_flash(:info, "Leader updated")}
+    else
+      false ->
+        {:noreply,
+         socket
+         |> close_matrix_pad_context_menu()
+         |> put_flash(:error, "Invalid matrix selection")}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> close_matrix_pad_context_menu()
+         |> put_flash(:error, "Failed to update leader: #{inspect(reason)}")}
+
+      _ ->
+        {:noreply,
+         socket
+         |> close_matrix_pad_context_menu()
+         |> put_flash(:error, "Select a matrix first")}
+    end
   end
 
   @impl true
@@ -2255,13 +2322,10 @@ defmodule MenschWeb.ChordMatrixGroupLive do
             class="space-y-4"
           >
             <div class="space-y-3">
-              <p class="font-mono text-[10px] uppercase tracking-[0.12em] text-emerald-200/90">
-                Preset Workspace
-              </p>
               <div class="space-y-3">
                 <div class="flex items-center justify-between gap-2">
-                  <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                    Group Presets
+                  <h3 class="font-mono text-[10px] uppercase tracking-[0.12em] text-emerald-200/90">
+                    Performance Presets
                   </h3>
 
                   <button
@@ -2277,9 +2341,6 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                 </div>
 
                 <div class="space-y-2">
-                  <p class="font-mono text-[10px] uppercase tracking-[0.12em] text-zinc-400">
-                    Preset Pads
-                  </p>
                   <div
                     id="group-preset-pad-context-layer"
                     phx-hook="PresetPadContextMenu"
@@ -2307,9 +2368,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                         class="absolute right-1 top-1 inline-block h-2.5 w-2.5 rounded-full border border-emerald-100/70 bg-emerald-300"
                       ></span>
 
-                      <span class="flex h-full w-full items-center justify-center whitespace-normal break-words px-1 text-center font-mono text-xs font-semibold leading-tight">
+                      <.pad_label>
                         {preset.name}
-                      </span>
+                      </.pad_label>
                     </button>
 
                     <button
@@ -2330,10 +2391,14 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
             <div class="space-y-2">
               <p class="font-mono text-[10px] uppercase tracking-[0.12em] text-cyan-200/90">
-                Chord Matrix Selection
+                Chord Matrices
               </p>
 
-              <div class="flex flex-wrap gap-2">
+              <div
+                id="group-matrix-pad-context-layer"
+                phx-hook="MatrixPadContextMenu"
+                class="flex flex-wrap gap-2"
+              >
                 <div class="contents">
                   <button
                     :for={matrix <- @matrices}
@@ -2341,6 +2406,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                     type="button"
                     phx-click="select_matrix_quick"
                     phx-value-matrix_id={matrix.id}
+                    data-matrix-pad-id={matrix.id}
                     class={[
                       "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
                       if(@selected_matrix_id == matrix.id,
@@ -2354,9 +2420,9 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                       "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
                       matrix_validity_indicator_class(@group, matrix.id)
                     ]}></span>
-                    <span class="mt-5 block w-full truncate font-mono text-sm font-semibold normal-case tracking-normal">
+                    <.pad_label>
                       {matrix.name}
-                    </span>
+                    </.pad_label>
                   </button>
 
                   <button
@@ -2376,7 +2442,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/50 p-2.5">
                 <div class="flex items-center justify-between gap-2">
                   <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
-                    Active Matrix
+                    {selected_matrix(@matrices, @selected_matrix_id).name}
                   </p>
                   <button
                     id="open-delete-matrix-modal"
@@ -3483,6 +3549,36 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               </div>
             <% end %>
 
+            <%= if @show_matrix_pad_context_menu do %>
+              <div
+                id="matrix-pad-context-menu-overlay"
+                class="fixed inset-0 z-40"
+                phx-click="close_group_matrix_pad_context_menu"
+              >
+              </div>
+
+              <div
+                id="matrix-pad-context-menu"
+                class="fixed z-50 min-w-[15rem] rounded-sm border border-zinc-600 bg-zinc-900/95 p-1.5 shadow-2xl"
+                style={"left: #{@matrix_pad_context_menu_x}px; top: #{@matrix_pad_context_menu_y}px;"}
+              >
+                <p class="px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                  Chord Matrix
+                </p>
+
+                <button
+                  id="matrix-pad-context-make-leader"
+                  type="button"
+                  phx-click="make_group_matrix_leader"
+                  disabled={@group.leader_matrix_id == @matrix_pad_context_matrix_id}
+                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <span>Make Leader</span>
+                  <.icon name="hero-star" class="size-3" />
+                </button>
+              </div>
+            <% end %>
+
             <%= if @show_edit_preset_modal do %>
               <div
                 id="group-preset-edit-modal"
@@ -4001,6 +4097,10 @@ defmodule MenschWeb.ChordMatrixGroupLive do
               Enum.any?(matrix_records, &(&1.id == selected_matrix_id)) ->
             selected_matrix_id
 
+          is_binary(group.leader_matrix_id) and
+              Enum.any?(matrix_records, &(&1.id == group.leader_matrix_id)) ->
+            group.leader_matrix_id
+
           matrix_records != [] ->
             Enum.at(matrix_records, 0).id
 
@@ -4453,21 +4553,18 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   end
 
   defp matrix_validity_indicator_class(group, matrix_id) do
-    case group.validity.status do
-      :unknown ->
-        "bg-zinc-500"
+    cond do
+      group.leader_matrix_id == matrix_id ->
+        "border border-emerald-300 bg-emerald-300"
 
-      _ ->
-        cond do
-          matrix_id in Map.get(group.validity, :invalid_matrix_ids, []) ->
-            "bg-rose-400"
+      matrix_id in Map.get(group.validity, :invalid_matrix_ids, []) ->
+        "border border-rose-400 bg-transparent"
 
-          matrix_id in Map.get(group.validity, :accepted_matrix_ids, []) ->
-            "bg-amber-300"
+      matrix_id in Map.get(group.validity, :accepted_matrix_ids, []) ->
+        "border border-amber-300 bg-transparent"
 
-          true ->
-            "bg-emerald-300"
-        end
+      true ->
+        "border border-emerald-300 bg-transparent"
     end
   end
 
@@ -5005,6 +5102,12 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
   defp selection_present?(selected_pad, selected_row, selected_column) do
     is_tuple(selected_pad) or is_integer(selected_row) or is_integer(selected_column)
+  end
+
+  defp close_matrix_pad_context_menu(socket) do
+    socket
+    |> assign(:show_matrix_pad_context_menu, false)
+    |> assign(:matrix_pad_context_matrix_id, nil)
   end
 
   defp maybe_select_scope_from_context_menu(socket, params) when is_map(params) do

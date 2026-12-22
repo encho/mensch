@@ -86,6 +86,7 @@ defmodule MenschWeb do
       import Phoenix.HTML
       # Core UI components
       import MenschWeb.CoreComponents
+      import MenschWeb.TypographyComponents
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS

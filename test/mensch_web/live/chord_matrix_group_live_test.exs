@@ -199,13 +199,10 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
                %{}
              )
 
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+    {:ok, view, _html} =
+      live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
     refute has_element?(view, "#group-all-nonconforming-pads-panel")
-
-    view
-    |> element("#group-matrix-tab-#{follower_record.id}")
-    |> render_click()
 
     assert has_element?(view, "#group-pad-nonconforming-hint-0-0", "Cmaj7")
     assert has_element?(view, "#open-matrix-invalidity-modal", "Invalid")
@@ -237,12 +234,47 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     |> render_click()
 
     assert_patch(view, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
+    assert {:ok, persisted_group} = ChordMatrixFolders.fetch_group(group.id)
+    assert persisted_group.leader_matrix_id == leader_record.id
+
+    {:ok, default_reloaded_view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+    assert has_element?(default_reloaded_view, "#group-matrix-name-input-#{leader_record.id}")
 
     {:ok, reloaded_view, _html} =
       live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
-    assert has_element?(reloaded_view, "#group-pad-nonconforming-hint-0-0", "Cmaj7")
-    assert has_element?(reloaded_view, "#open-matrix-invalidity-modal", "Invalid")
+    assert has_element?(reloaded_view, "#group-matrix-name-input-#{follower_record.id}")
+  end
+
+  test "can make a matrix leader from matrix pad context menu", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Matrix Leader Menu")
+
+    assert {:ok, %{matrix: leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, %{matrix: follower_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    # Default active matrix is the current leader on initial load.
+    assert has_element?(view, "#group-matrix-name-input-#{leader_record.id}")
+
+    render_hook(view, "open_group_matrix_pad_context_menu", %{
+      "x" => "140",
+      "y" => "140",
+      "matrix_id" => follower_record.id
+    })
+
+    assert has_element?(view, "#matrix-pad-context-menu")
+
+    view
+    |> element("#matrix-pad-context-make-leader")
+    |> render_click()
+
+    assert {:ok, group_after_make_leader} = ChordMatrixFolders.fetch_group(group.id)
+    assert group_after_make_leader.leader_matrix_id == follower_record.id
+    assert has_element?(view, "#group-matrix-name-input-#{leader_record.id}")
   end
 
   test "lists missing rows in active invalidity modal", %{conn: conn} do
@@ -256,11 +288,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
 
     assert {:ok, _follower_after_remove} = ChordMatrices.remove_row(follower_record.id, 1)
 
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-
-    view
-    |> element("#group-matrix-tab-#{follower_record.id}")
-    |> render_click()
+    {:ok, view, _html} =
+      live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
     view
     |> element("#open-matrix-invalidity-modal")
@@ -284,11 +313,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert {:ok, _follower_after_remove_column} =
              ChordMatrices.remove_column(follower_record.id, 1)
 
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-
-    view
-    |> element("#group-matrix-tab-#{follower_record.id}")
-    |> render_click()
+    {:ok, view, _html} =
+      live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
     assert has_element?(view, "#group-row-header-ghost-1")
     assert has_element?(view, "#group-column-header-ghost-1")
@@ -337,11 +363,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert {:ok, _follower_after_column} =
              ChordMatrices.insert_column_right(follower_record.id, 1)
 
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-
-    view
-    |> element("#group-matrix-tab-#{follower_record.id}")
-    |> render_click()
+    {:ok, view, _html} =
+      live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
     view
     |> element("#open-matrix-invalidity-modal")
@@ -381,11 +404,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
                %{}
              )
 
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-
-    view
-    |> element("#group-matrix-tab-#{follower_record.id}")
-    |> render_click()
+    {:ok, view, _html} =
+      live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
     view
     |> element("#group-pad-0-0")
@@ -458,11 +478,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
                %{}
              )
 
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-
-    view
-    |> element("#group-matrix-tab-#{follower_record.id}")
-    |> render_click()
+    {:ok, view, _html} =
+      live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
     view
     |> element("#group-row-header-0")
@@ -507,11 +524,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert {:ok, _follower_after_extra_row} =
              ChordMatrices.insert_row_after(follower_record.id, 0)
 
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-
-    view
-    |> element("#group-matrix-tab-#{follower_record.id}")
-    |> render_click()
+    {:ok, view, _html} =
+      live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
     view
     |> element("#open-matrix-invalidity-modal")
@@ -550,11 +564,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
 
     assert {:ok, _follower_after_remove} = ChordMatrices.remove_row(follower_record.id, 1)
 
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-
-    view
-    |> element("#group-matrix-tab-#{follower_record.id}")
-    |> render_click()
+    {:ok, view, _html} =
+      live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
     assert has_element?(view, "#group-row-header-ghost-1")
 
@@ -606,11 +617,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
                %{}
              )
 
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-
-    view
-    |> element("#group-matrix-tab-#{follower_record.id}")
-    |> render_click()
+    {:ok, view, _html} =
+      live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
     view
     |> element("#group-pad-0-1")
@@ -656,11 +664,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
                %{}
              )
 
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-
-    view
-    |> element("#group-matrix-tab-#{follower_record.id}")
-    |> render_click()
+    {:ok, view, _html} =
+      live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
     view
     |> element("#group-pad-0-0")
@@ -713,11 +718,8 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
                %{}
              )
 
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-
-    view
-    |> element("#group-matrix-tab-#{follower_record.id}")
-    |> render_click()
+    {:ok, view, _html} =
+      live(conn, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
 
     view
     |> element("#group-pad-1-0")
@@ -817,7 +819,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert {:ok, group_after_settings} = ChordMatrixFolders.fetch_group(group.id)
     assert group_after_settings.description == "Group presets for set C"
 
-    assert has_element?(view, "h3", "Group Presets")
+    assert has_element?(view, "h3", "Performance Presets")
     refute has_element?(view, "h3", "Sample Presets")
 
     view
