@@ -17,7 +17,7 @@ defmodule MenschWeb.TypographyComponents do
   def pad_label(assigns) do
     ~H"""
     <span class={[
-      "flex h-full w-full items-center justify-center whitespace-normal wrap-break-word px-1 text-center font-mono text-xs font-semibold leading-tight",
+      "flex h-full w-full items-center justify-center whitespace-normal wrap-break-word px-1 text-center font-mono text-[10px] font-semibold leading-tight",
       @class
     ]}>
       {render_slot(@inner_block)}

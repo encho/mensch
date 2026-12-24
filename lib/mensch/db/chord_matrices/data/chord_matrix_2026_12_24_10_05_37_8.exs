@@ -1,6 +1,6 @@
 %{
   id: "chord_matrix_2026_12_24_10_05_37_8",
-  name: "Matrix 2026-12-24 10:05:37",
+  name: "Triads",
   version: 9,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 2,
@@ -35,6 +35,28 @@
     ],
     active_preset_id: "preset_default",
     assignments: %{
+      {0, 0} => %Mensch.Harmony.ChordMatrix.Pad{
+        chord_spec: %Mensch.Harmony.ChordSpec{
+          harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
+            root: :c,
+            quality: :maj,
+            foreign_bass: nil
+          },
+          octave: 2,
+          inversion: 0,
+          voicing: %Mensch.Harmony.ChordSpec.Voicing{
+            type: :close,
+            center_note: 48,
+            range_min: nil,
+            range_max: nil,
+            voice_count: nil,
+            doubling: :auto,
+            inversion_resolution_mode: :per_step_centered
+          },
+          min_voice_count: 3,
+          foreign_bass: nil
+        }
+      },
       {0, 1} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
           harmonic_identity: %Mensch.Harmony.ChordSpec.HarmonicIdentity{
@@ -222,7 +244,7 @@
           inversion: 0,
           voicing: %Mensch.Harmony.ChordSpec.Voicing{
             type: :close,
-            center_note: 60,
+            center_note: 72,
             range_min: nil,
             range_max: nil,
             voice_count: nil,
@@ -244,7 +266,7 @@
           inversion: 0,
           voicing: %Mensch.Harmony.ChordSpec.Voicing{
             type: :close,
-            center_note: 60,
+            center_note: 72,
             range_min: nil,
             range_max: nil,
             voice_count: nil,
@@ -266,7 +288,7 @@
           inversion: 0,
           voicing: %Mensch.Harmony.ChordSpec.Voicing{
             type: :close,
-            center_note: 60,
+            center_note: 72,
             range_min: nil,
             range_max: nil,
             voice_count: nil,
@@ -288,7 +310,7 @@
           inversion: 0,
           voicing: %Mensch.Harmony.ChordSpec.Voicing{
             type: :close,
-            center_note: 60,
+            center_note: 72,
             range_min: nil,
             range_max: nil,
             voice_count: nil,
@@ -310,7 +332,7 @@
           inversion: 0,
           voicing: %Mensch.Harmony.ChordSpec.Voicing{
             type: :close,
-            center_note: 60,
+            center_note: 72,
             range_min: nil,
             range_max: nil,
             voice_count: nil,
@@ -324,5 +346,5 @@
     }
   },
   inserted_at: "2026-12-24T10:05:37Z",
-  updated_at: "2026-12-24T10:58:00Z"
+  updated_at: "2026-12-24T11:14:27Z"
 }

@@ -2558,67 +2558,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
             <div class="flex flex-col gap-6 xl:flex-row">
               <div class="space-y-2 xl:basis-[62%] xl:max-w-[62%] xl:flex-none">
                 <div class="space-y-5">
-                  <div class="space-y-2">
-                    <div class="flex items-center gap-2">
-                      <.heading3>
-                        Performance Presets
-                      </.heading3>
-
-                      <.small_white_table_button
-                        id="open-group-presets-table-modal"
-                        phx-click="open_group_presets_table_modal"
-                        title="Open Group Presets Table"
-                      />
-                    </div>
-
-                    <div class="space-y-2">
-                      <div
-                        id="group-preset-pad-context-layer"
-                        phx-hook="PresetPadContextMenu"
-                        class="flex flex-wrap gap-2"
-                      >
-                        <button
-                          :for={preset <- @group.presets}
-                          id={"group-preset-pad-#{preset.id}"}
-                          type="button"
-                          phx-click="activate_group_preset"
-                          phx-value-preset_id={preset.id}
-                          data-preset-pad-id={preset.id}
-                          class={[
-                            "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
-                            preset_pad_color_classes(preset),
-                            if(@group.active_preset_id == preset.id,
-                              do: "ring-2 ring-emerald-300/80",
-                              else: "hover:-translate-y-0.5"
-                            )
-                          ]}
-                          style={preset_pad_color_style(preset)}
-                        >
-                          <span
-                            :if={@group.active_preset_id == preset.id}
-                            class="absolute right-1 top-1 inline-block h-2.5 w-2.5 rounded-full border border-emerald-100/70 bg-emerald-300"
-                          ></span>
-
-                          <.pad_label>
-                            {preset.name}
-                          </.pad_label>
-                        </button>
-
-                        <button
-                          id="group-open-add-preset-modal"
-                          type="button"
-                          phx-click="open_add_group_preset_modal"
-                          class="h-24 w-24 rounded-sm border border-dashed border-emerald-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[10px] uppercase tracking-wide text-emerald-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-emerald-300 hover:text-emerald-50"
-                        >
-                          <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
-                            <span class="text-base leading-none">+</span>
-                            <span>New Preset</span>
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
                   <div class="space-y-3">
                     <div class="flex items-center gap-2">
                       <.heading3>
@@ -2692,12 +2631,12 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                             phx-value-set_id={set.id}
                             data-matrix-pad-id={matrix.id}
                             class={[
-                              "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
+                              "relative h-[4.25rem] w-[4.25rem] overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
                               if(@selected_matrix_id == matrix.id,
                                 do:
                                   "border-cyan-200 bg-cyan-950/55 text-cyan-100 ring-2 ring-cyan-300/70",
                                 else:
-                                  "border-zinc-700/80 bg-zinc-900/65 text-zinc-300 hover:-translate-y-0.5 hover:border-cyan-500/70 hover:text-cyan-200"
+                                  "border-cyan-500/70 bg-zinc-900/65 text-zinc-300 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-200"
                               )
                             ]}
                           >
@@ -2716,7 +2655,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                             type="button"
                             phx-click="create_group_matrix"
                             phx-value-set_id={set.id}
-                            class="h-24 w-24 rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[11px] uppercase tracking-wide text-cyan-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-50"
+                            class="h-[4.25rem] w-[4.25rem] rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[9px] uppercase tracking-wide text-cyan-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-50"
                           >
                             <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
                               <span class="text-base leading-none">+</span>
@@ -2730,7 +2669,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                         id="group-set-new"
                         type="button"
                         phx-click="create_group_set"
-                        class="w-full rounded-sm border border-dashed border-emerald-500/70 bg-zinc-900/65 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wide text-emerald-100 transition-colors duration-150 hover:border-emerald-300 hover:text-emerald-50"
+                        class="w-full rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wide text-cyan-100 transition-colors duration-150 hover:border-cyan-300 hover:text-cyan-50"
                       >
                         + New Set
                       </button>
@@ -3305,7 +3244,69 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                 </div>
               </div>
 
-              <div class="space-y-2 xl:basis-[38%] xl:max-w-[38%] xl:flex-none">
+              <div class="space-y-3 xl:basis-[38%] xl:max-w-[38%] xl:flex-none">
+                <div class="space-y-2">
+                  <div class="flex items-center gap-2">
+                    <.heading3>
+                      Performance Presets
+                    </.heading3>
+
+                    <.small_white_table_button
+                      id="open-group-presets-table-modal"
+                      phx-click="open_group_presets_table_modal"
+                      title="Open Group Presets Table"
+                    />
+                  </div>
+
+                  <div class="space-y-2">
+                    <div
+                      id="group-preset-pad-context-layer"
+                      phx-hook="PresetPadContextMenu"
+                      class="flex flex-wrap gap-2"
+                    >
+                      <button
+                        :for={preset <- @group.presets}
+                        id={"group-preset-pad-#{preset.id}"}
+                        type="button"
+                        phx-click="activate_group_preset"
+                        phx-value-preset_id={preset.id}
+                        data-preset-pad-id={preset.id}
+                        class={[
+                          "relative h-[4.25rem] w-[4.25rem] overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
+                          preset_pad_color_classes(preset),
+                          if(@group.active_preset_id == preset.id,
+                            do: "ring-2 ring-emerald-300/80",
+                            else:
+                              "!border-emerald-500/70 hover:-translate-y-0.5 hover:!border-emerald-300"
+                          )
+                        ]}
+                        style={preset_pad_color_style(preset)}
+                      >
+                        <span
+                          :if={@group.active_preset_id == preset.id}
+                          class="absolute right-1 top-1 inline-block h-2.5 w-2.5 rounded-full border border-emerald-100/70 bg-emerald-300"
+                        ></span>
+
+                        <.pad_label>
+                          {preset.name}
+                        </.pad_label>
+                      </button>
+
+                      <button
+                        id="group-open-add-preset-modal"
+                        type="button"
+                        phx-click="open_add_group_preset_modal"
+                        class="h-[4.25rem] w-[4.25rem] rounded-sm border border-dashed border-emerald-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[8px] uppercase tracking-wide text-emerald-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-emerald-300 hover:text-emerald-50"
+                      >
+                        <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
+                          <span class="text-base leading-none">+</span>
+                          <span>New Preset</span>
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
                 <.note_matrix_keyboard_overview
                   note_matrix={@note_matrix}
                   keyboard_source={@keyboard_source}
