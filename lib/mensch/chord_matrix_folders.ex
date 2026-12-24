@@ -1554,21 +1554,40 @@ defmodule Mensch.ChordMatrixFolders do
     with {:ok, group} <- fetch_folder(group_id),
          {:ok, normalized_preset_id} <- parse_required_string(preset_id),
          {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id) do
+      matrix_set_id =
+        opts[:set_id] || opts["set_id"] || Map.get(group, :active_set_id)
+
+      preset_set_id =
+        opts[:preset_set_id] || opts["preset_set_id"] || Map.get(group, :active_preset_set_id)
+
+      matrix_ids =
+        group
+        |> set_by_id(matrix_set_id)
+        |> Map.get(:matrix_ids, [])
+
+      preset_set = preset_set_by_id(group, preset_set_id)
+
+      presets =
+        case preset_set do
+          %{presets: set_presets} when is_list(set_presets) -> set_presets
+          _ -> []
+        end
+
       cond do
-        matrix_id not in active_set_matrix_ids(group) ->
+        not is_map(set_by_id(group, matrix_set_id)) ->
+          {:error, :set_not_found}
+
+        not is_map(preset_set) ->
+          {:error, :preset_set_not_found}
+
+        matrix_id not in matrix_ids ->
           {:error, :matrix_not_in_group}
 
         Mensch.SampleDb.has_sample_for_chord_matrix_preset?(matrix_id, normalized_preset_id) ->
           {:error, :sample_exists}
 
         true ->
-          active_presets =
-            case active_preset_set(group) do
-              %{presets: presets} when is_list(presets) -> presets
-              _ -> []
-            end
-
-          case Enum.find(active_presets, &(&1.id == normalized_preset_id)) do
+          case Enum.find(presets, &(&1.id == normalized_preset_id)) do
             nil ->
               {:error, :preset_not_found}
 
@@ -1578,6 +1597,8 @@ defmodule Mensch.ChordMatrixFolders do
                 |> Map.put(:preset_id, normalized_preset_id)
                 |> Map.put(:preset, preset)
                 |> Map.put(:group_id, group_id)
+                |> Map.put(:set_id, matrix_set_id)
+                |> Map.put(:preset_set_id, preset_set_id)
 
               Mensch.ChordMatrixSampleExporter.export_to_sample_db(matrix_record, export_opts)
           end
@@ -1589,6 +1610,18 @@ defmodule Mensch.ChordMatrixFolders do
 
   def export_group_matrix_preset_sample(_group_id, _matrix_id, _preset_id, _opts),
     do: {:error, :invalid_params}
+
+  defp set_by_id(group, set_id) when is_map(group) and is_binary(set_id) do
+    Enum.find(Map.get(group, :sets, []), &(&1.id == set_id))
+  end
+
+  defp set_by_id(_group, _set_id), do: nil
+
+  defp preset_set_by_id(group, set_id) when is_map(group) and is_binary(set_id) do
+    Enum.find(Map.get(group, :preset_sets, []), &(&1.id == set_id))
+  end
+
+  defp preset_set_by_id(_group, _set_id), do: nil
 
   @spec nonconforming_pads_against_leader(String.t(), ChordMatrix.t()) ::
           {:ok, MapSet.t({non_neg_integer(), non_neg_integer()})} | {:error, term()}

@@ -42,6 +42,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
      |> assign(:matrix_records_by_id, %{})
      |> assign(:matrices, [])
      |> assign(:samples, [])
+     |> assign(:samples_by_cell, %{})
      |> assign(:selected_matrix_id, nil)
      |> assign(:selected_pad, {0, 0})
      |> assign(:selected_row, nil)
@@ -2763,14 +2764,22 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   @impl true
   def handle_event(
         "create_sample_cell",
-        %{"matrix_id" => matrix_id, "preset_id" => preset_id},
+        %{"matrix_id" => matrix_id, "preset_id" => preset_id} = params,
         socket
       ) do
+    export_opts =
+      params
+      |> Map.take(["set_id", "preset_set_id"])
+      |> Enum.reduce(%{}, fn
+        {key, value}, acc when is_binary(value) and value != "" -> Map.put(acc, key, value)
+        _entry, acc -> acc
+      end)
+
     case ChordMatrixFolders.export_group_matrix_preset_sample(
            socket.assigns.group.id,
            matrix_id,
            preset_id,
-           %{}
+           export_opts
          ) do
       {:ok, result} ->
         {:noreply,
@@ -3865,71 +3874,145 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                     </button>
                   </div>
 
-                  <div class="mt-3 overflow-x-auto">
-                    <table class="w-full min-w-[860px] text-left font-mono text-[11px] text-zinc-200">
+                  <div class="mt-3 max-h-[72vh] max-w-[95vw] overflow-auto rounded-sm border border-zinc-700/70">
+                    <% total_preset_columns =
+                      @preset_sets_with_presets
+                      |> Enum.map(&(Map.get(&1, :preset_records, []) |> length()))
+                      |> Enum.sum() %>
+
+                    <table class="w-max min-w-full text-left font-mono text-[11px] text-zinc-200">
                       <thead>
-                        <tr class="border-b border-zinc-700/70 text-zinc-400">
-                          <th class="px-2 py-1.5 font-normal">Matrix</th>
+                        <tr class="border-b border-zinc-700/70 text-zinc-300">
+                          <th class="sticky left-0 z-30 min-w-[15rem] bg-zinc-900/95 px-2 py-1.5 font-normal">
+                            Matrix Set / Matrix
+                          </th>
                           <th
                             :for={
-                              preset <-
-                                active_preset_set_presets(@group, @active_preset_set_id)
+                              {preset_set, preset_set_index} <-
+                                Enum.with_index(@preset_sets_with_presets)
                             }
-                            class="px-2 py-1.5 font-normal"
+                            colspan={length(Map.get(preset_set, :preset_records, []))}
+                            class={[
+                              "px-2 py-1.5 text-center font-semibold uppercase tracking-wide",
+                              if(rem(preset_set_index, 2) == 0,
+                                do: "bg-cyan-900/25 text-cyan-100",
+                                else: "bg-emerald-900/25 text-emerald-100"
+                              )
+                            ]}
                           >
-                            {preset.name}
+                            {preset_set.name}
+                            <span class="ml-1 text-[10px] opacity-75">
+                              ({length(Map.get(preset_set, :preset_records, []))})
+                            </span>
                           </th>
                         </tr>
-                      </thead>
-                      <tbody>
-                        <tr
-                          :for={matrix <- @matrices}
-                          id={"sample-grid-row-#{matrix.id}"}
-                          class="border-b border-zinc-700/40 last:border-b-0"
-                        >
-                          <td class="px-2 py-1.5 text-zinc-300">{matrix.name}</td>
-                          <td
-                            :for={
-                              preset <-
-                                active_preset_set_presets(@group, @active_preset_set_id)
-                            }
-                            class="px-2 py-1.5 align-top"
-                          >
-                            <%= case sample_for_cell(@samples, matrix.id, preset.id) do %>
-                              <% nil -> %>
-                                <button
-                                  id={"sample-grid-create-#{matrix.id}-#{preset.id}"}
-                                  type="button"
-                                  phx-click="create_sample_cell"
-                                  phx-value-matrix_id={matrix.id}
-                                  phx-value-preset_id={preset.id}
-                                  class="rounded-sm border border-emerald-600/80 bg-emerald-900/20 px-2 py-1 font-mono text-[10px] text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                                >
-                                  Create
-                                </button>
-                              <% sample -> %>
-                                <div class="flex flex-wrap gap-1.5">
-                                  <.link
-                                    id={"sample-grid-open-#{matrix.id}-#{preset.id}"}
-                                    navigate={~p"/chord-matrix/#{matrix.id}/samples/#{sample.id}"}
-                                    class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                                  >
-                                    Open
-                                  </.link>
-                                  <button
-                                    id={"sample-grid-delete-#{matrix.id}-#{preset.id}"}
-                                    type="button"
-                                    phx-click="delete_sample_cell"
-                                    phx-value-matrix_id={matrix.id}
-                                    phx-value-preset_id={preset.id}
-                                    class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                                  >
-                                    Delete
-                                  </button>
-                                </div>
-                            <% end %>
-                          </td>
+
+                        <tr class="border-b border-zinc-700/70 text-zinc-400">
+                          <th class="sticky left-0 z-30 bg-zinc-900/95 px-2 py-1.5 font-normal">
+                            Matrix
+                          </th>
+                          <%= for {preset_set, preset_set_index} <- Enum.with_index(@preset_sets_with_presets) do %>
+                            <th
+                              :for={preset <- Map.get(preset_set, :preset_records, [])}
+                              class={[
+                                "min-w-[7rem] px-2 py-1.5 font-normal",
+                                if(rem(preset_set_index, 2) == 0,
+                                  do: "bg-cyan-950/20",
+                                  else: "bg-emerald-950/20"
+                                )
+                              ]}
+                            >
+                              {preset.name}
+                            </th>
+                          <% end %>
                         </tr>
+                      </thead>
+
+                      <tbody>
+                        <%= if total_preset_columns == 0 do %>
+                          <tr>
+                            <td class="px-2 py-2 text-zinc-400">No presets available</td>
+                          </tr>
+                        <% else %>
+                          <%= for set <- @sets_with_matrices do %>
+                            <tr
+                              id={"sample-grid-set-row-#{set.id}"}
+                              class="border-t border-zinc-700/80 bg-zinc-950/50"
+                            >
+                              <td class="sticky left-0 z-20 bg-zinc-950/95 px-2 py-1.5 text-[10px] uppercase tracking-wide text-zinc-300">
+                                {set.name}
+                                <span class="ml-1 text-zinc-500">({length(set_matrix_records(set))})</span>
+                              </td>
+                              <td
+                                colspan={total_preset_columns}
+                                class="px-2 py-1.5 text-[10px] text-zinc-500"
+                              >
+                                {set.description}
+                              </td>
+                            </tr>
+
+                            <tr
+                              :for={matrix <- set_matrix_records(set)}
+                              id={"sample-grid-row-#{set.id}-#{matrix.id}"}
+                              class="border-b border-zinc-700/40 last:border-b-0"
+                            >
+                              <td class="sticky left-0 z-20 bg-zinc-900/95 px-2 py-1.5 text-zinc-300">
+                                {matrix.name}
+                              </td>
+
+                              <%= for {preset_set, preset_set_index} <- Enum.with_index(@preset_sets_with_presets) do %>
+                                <td
+                                  :for={preset <- Map.get(preset_set, :preset_records, [])}
+                                  class={[
+                                    "px-2 py-1.5 align-top",
+                                    if(rem(preset_set_index, 2) == 0,
+                                      do: "bg-cyan-950/10",
+                                      else: "bg-emerald-950/10"
+                                    )
+                                  ]}
+                                >
+                                  <%= case sample_for_cell(@samples_by_cell, matrix.id, preset.id) do %>
+                                    <% nil -> %>
+                                      <button
+                                        id={"sample-grid-create-#{set.id}-#{preset_set.id}-#{matrix.id}-#{preset.id}"}
+                                        type="button"
+                                        phx-click="create_sample_cell"
+                                        phx-value-matrix_id={matrix.id}
+                                        phx-value-preset_id={preset.id}
+                                        phx-value-set_id={set.id}
+                                        phx-value-preset_set_id={preset_set.id}
+                                        class="rounded-sm border border-emerald-600/80 bg-emerald-900/20 px-2 py-1 font-mono text-[10px] text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                                      >
+                                        Create
+                                      </button>
+                                    <% sample -> %>
+                                      <div class="flex flex-wrap gap-1.5">
+                                        <.link
+                                          id={"sample-grid-open-#{set.id}-#{preset_set.id}-#{matrix.id}-#{preset.id}"}
+                                          navigate={
+                                            ~p"/chord-matrix/#{matrix.id}/samples/#{sample.id}"
+                                          }
+                                          class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                                        >
+                                          Open
+                                        </.link>
+                                        <button
+                                          id={"sample-grid-delete-#{set.id}-#{preset_set.id}-#{matrix.id}-#{preset.id}"}
+                                          type="button"
+                                          phx-click="delete_sample_cell"
+                                          phx-value-matrix_id={matrix.id}
+                                          phx-value-preset_id={preset.id}
+                                          class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                                        >
+                                          Delete
+                                        </button>
+                                      </div>
+                                  <% end %>
+                                </td>
+                              <% end %>
+                            </tr>
+                          <% end %>
+                        <% end %>
                       </tbody>
                     </table>
                   </div>

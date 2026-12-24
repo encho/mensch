@@ -64,8 +64,13 @@ defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
         end
 
       samples =
-        matrix_records
+        all_matrix_records
         |> Enum.flat_map(fn matrix -> SampleDb.list_samples_for_chord_matrix(matrix.id) end)
+
+      samples_by_cell =
+        Map.new(samples, fn sample ->
+          {{sample.chord_matrix_id, sample.chord_matrix_preset_id}, sample}
+        end)
 
       {nonconforming_by_matrix_id, accepted_overrides_by_matrix_id} =
         nonconforming_expectation_maps_by_matrix_id(matrix_records)
@@ -84,6 +89,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
          matrices: matrix_records,
          selected_matrix_id: selected_id,
          samples: samples,
+         samples_by_cell: samples_by_cell,
          selected_pad: {0, 0},
          selected_row: nil,
          selected_column: nil,
@@ -187,6 +193,12 @@ defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
 
   def leader_dimensions_for_selected_matrix(_group, _matrices, _selected_id),
     do: {:error, :leader_missing}
+
+  def sample_for_cell(samples, matrix_id, preset_id)
+
+  def sample_for_cell(samples, matrix_id, preset_id) when is_map(samples) do
+    Map.get(samples, {matrix_id, preset_id})
+  end
 
   def sample_for_cell(samples, matrix_id, preset_id) do
     Enum.find(

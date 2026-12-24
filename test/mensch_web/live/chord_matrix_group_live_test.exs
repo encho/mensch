@@ -1216,6 +1216,8 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert render(view) =~ "Alt Updated"
 
     assert {:ok, edited_group} = ChordMatrixFolders.fetch_group(group.id)
+    matrix_set_id = edited_group.active_set_id
+    preset_set_id = edited_group.active_preset_set_id
 
     edited_preset =
       edited_group
@@ -1234,15 +1236,23 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert has_element?(view, "#sample-presets-modal")
 
     view
-    |> element("#sample-grid-create-#{matrix_record.id}-#{added_preset.id}")
+    |> element(
+      "#sample-grid-create-#{matrix_set_id}-#{preset_set_id}-#{matrix_record.id}-#{added_preset.id}"
+    )
     |> render_click()
 
     assert render(view) =~ "Sample created"
 
-    assert has_element?(view, "#sample-grid-open-#{matrix_record.id}-#{added_preset.id}", "Open")
+    assert has_element?(
+             view,
+             "#sample-grid-open-#{matrix_set_id}-#{preset_set_id}-#{matrix_record.id}-#{added_preset.id}",
+             "Open"
+           )
 
     view
-    |> element("#sample-grid-delete-#{matrix_record.id}-#{added_preset.id}")
+    |> element(
+      "#sample-grid-delete-#{matrix_set_id}-#{preset_set_id}-#{matrix_record.id}-#{added_preset.id}"
+    )
     |> render_click()
 
     assert render(view) =~ "Deleted 1 sample(s)"
