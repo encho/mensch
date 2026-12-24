@@ -1446,11 +1446,10 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
 
     default_set = Enum.find(after_edit.preset_sets, &(&1.id != created_set.id))
     assert is_map(default_set)
+    default_set_preset_id = default_set.presets |> List.first() |> Map.fetch!(:id)
 
     view
-    |> element(
-      "button[phx-click='activate_group_preset_set'][phx-value-set_id='#{default_set.id}']"
-    )
+    |> element("#group-preset-pad-#{default_set.id}-#{default_set_preset_id}")
     |> render_click()
 
     assert {:ok, after_activate} = ChordMatrixFolders.fetch_group(group.id)

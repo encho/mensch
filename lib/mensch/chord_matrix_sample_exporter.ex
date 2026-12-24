@@ -86,7 +86,27 @@ defmodule Mensch.ChordMatrixSampleExporter do
         end
       end)
 
-    id = generated_id(name, Map.get(record, :id))
+    id = generated_id(record, preset, opts)
+
+    matrix_name =
+      case Map.get(record, :name) do
+        value when is_binary(value) ->
+          trimmed = String.trim(value)
+          if trimmed == "", do: "Chord Matrix", else: trimmed
+
+        _ ->
+          "Chord Matrix"
+      end
+
+    preset_name =
+      case Map.get(preset, :name) do
+        value when is_binary(value) ->
+          trimmed = String.trim(value)
+          if trimmed == "", do: Map.get(preset, :id, "preset"), else: trimmed
+
+        _ ->
+          Map.get(preset, :id, "preset")
+      end
 
     SampleDefinition.new!(%{
       id: id,
@@ -104,6 +124,8 @@ defmodule Mensch.ChordMatrixSampleExporter do
         chord_matrix_group_id: export_group_id(opts),
         chord_matrix_id: Map.get(record, :id),
         chord_matrix_preset_id: preset.id,
+        chord_matrix_name: matrix_name,
+        chord_matrix_preset_name: preset_name,
         pad_sound_mbeats: pad_sound_mbeats,
         slice_silence_mbeats: slice_silence_mbeats,
         slice_mbeats: slice_mbeats,
@@ -220,7 +242,7 @@ defmodule Mensch.ChordMatrixSampleExporter do
     end
   end
 
-  defp export_group_id(opts) when is_map(opts) do
+  defp export_group_id(opts) do
     case opts[:group_id] || opts["group_id"] do
       value when is_binary(value) ->
         trimmed = String.trim(value)
@@ -231,8 +253,6 @@ defmodule Mensch.ChordMatrixSampleExporter do
     end
   end
 
-  defp export_group_id(_opts), do: nil
-
   defp preset_slice_mbeats(preset, chord_matrix) do
     case preset[:pad_total_duration_mbeats] || preset["pad_total_duration_mbeats"] do
       value when is_integer(value) and value > 0 -> value
@@ -240,19 +260,27 @@ defmodule Mensch.ChordMatrixSampleExporter do
     end
   end
 
-  defp generated_id(name, record_id) do
-    base =
-      name
-      |> String.downcase()
-      |> String.replace(~r/[^a-z0-9]+/u, "-")
-      |> String.trim("-")
+  defp generated_id(record, preset, opts)
+       when is_map(record) and is_map(preset) and is_map(opts) do
+    group_id =
+      case export_group_id(opts) do
+        id when is_binary(id) and id != "" -> id
+        _ -> "nogroup"
+      end
 
-    suffix = System.unique_integer([:positive, :monotonic])
+    matrix_id =
+      case Map.get(record, :id) do
+        id when is_binary(id) and id != "" -> id
+        _ -> "nomatrix"
+      end
 
-    case record_id do
-      id when is_binary(id) and id != "" -> "#{base}-#{id}-#{suffix}"
-      _ -> "#{base}-#{suffix}"
-    end
+    preset_id =
+      case Map.get(preset, :id) do
+        id when is_binary(id) and id != "" -> id
+        _ -> "nopreset"
+      end
+
+    "#{group_id}_#{matrix_id}_#{preset_id}"
   end
 
   defp derived_sample_name(record, preset) do

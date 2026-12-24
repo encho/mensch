@@ -3628,15 +3628,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
                             <button
                               type="button"
-                              phx-click="activate_group_preset_set"
-                              phx-value-set_id={preset_set.id}
-                              class="rounded-sm border border-cyan-500/70 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-cyan-100 transition-colors duration-150 hover:border-cyan-300"
-                            >
-                              Use
-                            </button>
-
-                            <button
-                              type="button"
                               phx-click="open_edit_group_preset_set_modal"
                               phx-value-set_id={preset_set.id}
                               class="rounded-sm border border-zinc-700/80 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-200 transition-colors duration-150 hover:border-zinc-500"

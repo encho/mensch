@@ -1,6 +1,7 @@
 defmodule MenschWeb.ExportController do
   use MenschWeb, :controller
 
+  alias Mensch.ChordMatrixFolders
   alias Mensch.MidiFile
   alias Mensch.PerformanceAssembler
   alias Mensch.SampleDb
@@ -14,7 +15,7 @@ defmodule MenschWeb.ExportController do
         )
 
       report = MidiFile.mpe_report(performance)
-      filename = "#{sample_slug(sample.name)}-mpe-events.txt"
+      filename = "#{download_sample_base_name(sample)}-mpe-events.txt"
 
       send_download(conn, {:binary, report}, filename: filename, content_type: "text/plain")
     else
@@ -35,7 +36,7 @@ defmodule MenschWeb.ExportController do
           trim_end_tick: SampleDb.sample_total_length_mbeats(sample)
         )
 
-      filename = "#{sample_slug(sample.name)}-bitwig-mpe.mid"
+      filename = "#{download_sample_midi_base_name(sample)}.mid"
 
       send_download(conn, {:binary, midi_bytes}, filename: filename, content_type: "audio/midi")
     else
@@ -52,10 +53,77 @@ defmodule MenschWeb.ExportController do
 
   defp sample_by_index(_index), do: :error
 
-  defp sample_slug(name) do
-    name
-    |> String.downcase()
-    |> String.replace(~r/[^a-z0-9]+/, "-")
-    |> String.trim("-")
+  defp download_sample_midi_base_name(sample) when is_map(sample) do
+    {group_name, matrix_name, preset_name} =
+      case Map.get(sample, :blueprint_meta) do
+        %{} = meta ->
+          group_id = fetch_meta_string(meta, :chord_matrix_group_id, "")
+
+          {
+            resolve_group_name(group_id),
+            fetch_meta_string(meta, :chord_matrix_name, "chord_matrix"),
+            fetch_meta_string(meta, :chord_matrix_preset_name, "preset")
+          }
+
+        _ ->
+          {"group", "chord_matrix", "preset"}
+      end
+
+    "#{filename_component(group_name)}-#{filename_component(matrix_name)}-#{filename_component(preset_name)}"
+  end
+
+  defp download_sample_base_name(sample) when is_map(sample) do
+    {matrix_name, preset_name} =
+      case Map.get(sample, :blueprint_meta) do
+        %{} = meta ->
+          {
+            fetch_meta_string(meta, :chord_matrix_name, "chord_matrix"),
+            fetch_meta_string(meta, :chord_matrix_preset_name, "preset")
+          }
+
+        _ ->
+          {"chord_matrix", "preset"}
+      end
+
+    "#{filename_component(matrix_name)}-#{filename_component(preset_name)}"
+  end
+
+  defp resolve_group_name(group_id) when is_binary(group_id) do
+    normalized = String.trim(group_id)
+
+    if normalized == "" do
+      "group"
+    else
+      case ChordMatrixFolders.fetch_group(normalized) do
+        {:ok, %{name: name}} when is_binary(name) and name != "" -> name
+        _ -> normalized
+      end
+    end
+  end
+
+  defp resolve_group_name(_group_id), do: "group"
+
+  defp fetch_meta_string(meta, key, fallback) when is_map(meta) and is_atom(key) do
+    value = Map.get(meta, key) || Map.get(meta, Atom.to_string(key))
+
+    case value do
+      val when is_binary(val) ->
+        trimmed = String.trim(val)
+        if trimmed == "", do: fallback, else: trimmed
+
+      _ ->
+        fallback
+    end
+  end
+
+  defp filename_component(value) when is_binary(value) do
+    value
+    |> String.trim()
+    |> String.replace(~r/\s+/u, "_")
+    |> String.replace(~r/[^A-Za-z0-9_\-]+/u, "")
+    |> case do
+      "" -> "sample"
+      sanitized -> sanitized
+    end
   end
 end
