@@ -91,6 +91,7 @@ const hooks = {
           x: Math.max(0, Math.round(event.clientX)),
           y: Math.max(0, Math.round(event.clientY)),
           preset_id: presetPadElement.dataset.presetPadId,
+          set_id: presetPadElement.dataset.presetSetId,
         });
       };
 

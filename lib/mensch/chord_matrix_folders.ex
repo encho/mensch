@@ -28,6 +28,22 @@ defmodule Mensch.ChordMatrixFolders do
           updated_at: String.t()
         }
 
+  @type preset_set_record :: %{
+          id: String.t(),
+          name: String.t(),
+          description: String.t(),
+          presets: [map()],
+          leader_preset_id: String.t() | nil,
+          active_preset_id: String.t() | nil,
+          validity: %{
+            status: :unknown | :valid | :invalid,
+            checked_at: String.t() | nil,
+            invalid_preset_ids: [String.t()]
+          },
+          inserted_at: String.t(),
+          updated_at: String.t()
+        }
+
   @type folder_record :: %{
           version: pos_integer(),
           id: String.t(),
@@ -36,8 +52,8 @@ defmodule Mensch.ChordMatrixFolders do
           group_play_mode: boolean(),
           sets: [set_record()],
           active_set_id: String.t() | nil,
-          presets: [map()],
-          active_preset_id: String.t(),
+          preset_sets: [preset_set_record()],
+          active_preset_set_id: String.t() | nil,
           preset_default_pad_sound_mbeats: pos_integer(),
           preset_default_pad_total_duration_mbeats: pos_integer(),
           validity: %{
@@ -81,14 +97,7 @@ defmodule Mensch.ChordMatrixFolders do
         {:ok, %{} = record} ->
           case normalize_loaded_folder(id, record) do
             {:ok, normalized} ->
-              if needs_preset_migration?(record) do
-                case write_term_file(path, normalized) do
-                  :ok -> {:ok, normalized}
-                  {:error, reason} -> {:error, reason}
-                end
-              else
-                {:ok, normalized}
-              end
+              {:ok, normalized}
 
             other ->
               other
@@ -114,6 +123,8 @@ defmodule Mensch.ChordMatrixFolders do
       id = unique_id()
       now = now_iso8601()
       default_set = default_set("Set 1", now)
+      default_preset = default_preset()
+      default_preset_set = default_preset_set("Set 1", now, [default_preset])
 
       folder = %{
         version: @current_version,
@@ -123,8 +134,8 @@ defmodule Mensch.ChordMatrixFolders do
         group_play_mode: true,
         sets: [default_set],
         active_set_id: default_set.id,
-        presets: [default_preset()],
-        active_preset_id: "preset_default",
+        preset_sets: [default_preset_set],
+        active_preset_set_id: default_preset_set.id,
         preset_default_pad_sound_mbeats: 4000,
         preset_default_pad_total_duration_mbeats: 4000,
         validity: default_validity(),
@@ -489,6 +500,178 @@ defmodule Mensch.ChordMatrixFolders do
   end
 
   def delete_group_set(_group_id, _set_id), do: {:error, :invalid_params}
+
+  @spec create_group_preset_set(String.t(), String.t() | nil, String.t() | nil) ::
+          {:ok, folder_record()} | {:error, term()}
+  def create_group_preset_set(group_id, name \\ nil, description \\ "")
+
+  def create_group_preset_set(group_id, name, description) when is_binary(group_id) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, normalized_description} <- parse_optional_string(description) do
+      set_name =
+        case name do
+          value when is_binary(value) ->
+            trimmed = String.trim(value)
+            if trimmed == "", do: next_preset_set_name(group), else: trimmed
+
+          _ ->
+            next_preset_set_name(group)
+        end
+
+      now = now_iso8601()
+      new_preset_set = default_preset_set(set_name, now, [default_preset()])
+      new_preset_set = Map.put(new_preset_set, :description, normalized_description)
+
+      updated =
+        group
+        |> Map.put(:preset_sets, group.preset_sets ++ [new_preset_set])
+        |> Map.put(:active_preset_set_id, new_preset_set.id)
+        |> Map.put(:updated_at, now)
+
+      persist_folder(updated)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def create_group_preset_set(_group_id, _name, _description), do: {:error, :invalid_params}
+
+  @spec set_group_active_preset_set(String.t(), String.t()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def set_group_active_preset_set(group_id, preset_set_id)
+      when is_binary(group_id) and is_binary(preset_set_id) do
+    with {:ok, group} <- fetch_folder(group_id),
+         true <- Enum.any?(group.preset_sets, &(&1.id == preset_set_id)) do
+      updated =
+        group
+        |> Map.put(:active_preset_set_id, preset_set_id)
+        |> Map.put(:updated_at, now_iso8601())
+
+      persist_folder(updated)
+    else
+      false -> {:error, :preset_set_not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def set_group_active_preset_set(_group_id, _preset_set_id), do: {:error, :invalid_params}
+
+  @spec update_group_preset_set(String.t(), String.t(), String.t(), String.t()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def update_group_preset_set(group_id, preset_set_id, name, description)
+      when is_binary(group_id) and is_binary(preset_set_id) and is_binary(name) and
+             is_binary(description) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, normalized_name} <- parse_required_string(name),
+         {:ok, normalized_description} <- parse_optional_string(description),
+         true <- Enum.any?(group.preset_sets, &(&1.id == preset_set_id)) do
+      now = now_iso8601()
+
+      preset_sets =
+        Enum.map(group.preset_sets, fn preset_set ->
+          if preset_set.id == preset_set_id do
+            %{
+              preset_set
+              | name: normalized_name,
+                description: normalized_description,
+                updated_at: now
+            }
+          else
+            preset_set
+          end
+        end)
+
+      updated =
+        group
+        |> Map.put(:preset_sets, preset_sets)
+        |> Map.put(:active_preset_set_id, group.active_preset_set_id || preset_set_id)
+        |> Map.put(:updated_at, now)
+
+      persist_folder(updated)
+    else
+      false -> {:error, :preset_set_not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def update_group_preset_set(_group_id, _preset_set_id, _name, _description),
+    do: {:error, :invalid_params}
+
+  @spec delete_group_preset_set(String.t(), String.t()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def delete_group_preset_set(group_id, preset_set_id)
+      when is_binary(group_id) and is_binary(preset_set_id) do
+    normalized_set_id = String.trim(preset_set_id)
+
+    with :ok <- if(normalized_set_id != "", do: :ok, else: {:error, :invalid_params}),
+         {:ok, group} <- fetch_folder(group_id),
+         :ok <-
+           if(length(group.preset_sets) > 1, do: :ok, else: {:error, :minimum_preset_sets}),
+         %{} = set_to_delete <- Enum.find(group.preset_sets, &(&1.id == normalized_set_id)),
+         :ok <- ensure_preset_set_unlocked(group, set_to_delete) do
+      remaining_sets = Enum.reject(group.preset_sets, &(&1.id == normalized_set_id))
+
+      next_active_set_id =
+        if group.active_preset_set_id == normalized_set_id do
+          remaining_sets |> List.first() |> Map.get(:id)
+        else
+          group.active_preset_set_id
+        end
+
+      updated =
+        group
+        |> Map.put(:preset_sets, remaining_sets)
+        |> Map.put(:active_preset_set_id, next_active_set_id)
+        |> Map.put(:updated_at, now_iso8601())
+
+      persist_folder(updated)
+    else
+      nil -> {:error, :preset_set_not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def delete_group_preset_set(_group_id, _preset_set_id), do: {:error, :invalid_params}
+
+  @spec set_group_preset_leader(String.t(), String.t()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def set_group_preset_leader(group_id, preset_id)
+      when is_binary(group_id) and is_binary(preset_id) do
+    with {:ok, group} <- fetch_folder(group_id),
+         %{id: active_preset_set_id, presets: presets} <- active_preset_set(group),
+         {:ok, normalized_preset_id} <- parse_required_string(preset_id),
+         true <- Enum.any?(presets, &(&1.id == normalized_preset_id)) do
+      now = now_iso8601()
+      validity = calculate_preset_set_validity(presets, normalized_preset_id)
+
+      updated_preset_sets =
+        Enum.map(group.preset_sets, fn preset_set ->
+          if preset_set.id == active_preset_set_id do
+            %{
+              preset_set
+              | leader_preset_id: normalized_preset_id,
+                validity: validity,
+                updated_at: now
+            }
+          else
+            preset_set
+          end
+        end)
+
+      updated =
+        group
+        |> Map.put(:preset_sets, updated_preset_sets)
+        |> Map.put(:updated_at, now)
+
+      persist_folder(updated)
+    else
+      false -> {:error, :preset_not_found}
+      nil -> {:error, :preset_set_not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def set_group_preset_leader(_group_id, _preset_id), do: {:error, :invalid_params}
 
   @spec update_group_play_mode(String.t(), boolean()) :: {:ok, folder_record()} | {:error, term()}
   def update_group_play_mode(group_id, enabled)
@@ -947,11 +1130,16 @@ defmodule Mensch.ChordMatrixFolders do
 
   @spec active_preset(folder_record()) :: {:ok, map()} | {:error, term()}
   def active_preset(%{} = group) do
-    preset_id = Map.get(group, :active_preset_id)
+    case active_preset_set(group) do
+      %{presets: presets, active_preset_id: preset_id}
+      when is_list(presets) and is_binary(preset_id) ->
+        case Enum.find(presets, &(&1.id == preset_id)) do
+          nil -> {:error, :preset_not_found}
+          preset -> {:ok, preset}
+        end
 
-    case Enum.find(Map.get(group, :presets, []), &(&1.id == preset_id)) do
-      nil -> {:error, :preset_not_found}
-      preset -> {:ok, preset}
+      _ ->
+        {:error, :preset_not_found}
     end
   end
 
@@ -961,27 +1149,166 @@ defmodule Mensch.ChordMatrixFolders do
   def activate_group_preset(group_id, preset_id)
       when is_binary(group_id) and is_binary(preset_id) do
     with {:ok, group} <- fetch_folder(group_id),
+         %{id: active_preset_set_id, presets: presets} <- active_preset_set(group),
          {:ok, normalized_preset_id} <- parse_required_string(preset_id),
-         true <- Enum.any?(group.presets, &(&1.id == normalized_preset_id)) do
-      updated = %{group | active_preset_id: normalized_preset_id, updated_at: now_iso8601()}
+         true <- Enum.any?(presets, &(&1.id == normalized_preset_id)) do
+      now = now_iso8601()
+
+      updated_preset_sets =
+        Enum.map(group.preset_sets, fn preset_set ->
+          if preset_set.id == active_preset_set_id do
+            %{preset_set | active_preset_id: normalized_preset_id, updated_at: now}
+          else
+            preset_set
+          end
+        end)
+
+      updated =
+        group
+        |> Map.put(:preset_sets, updated_preset_sets)
+        |> Map.put(:updated_at, now)
+
       persist_folder(updated)
     else
       false -> {:error, :preset_not_found}
+      nil -> {:error, :preset_not_found}
       {:error, reason} -> {:error, reason}
     end
   end
 
   def activate_group_preset(_group_id, _preset_id), do: {:error, :invalid_params}
 
+  @spec replace_group_preset_data(String.t(), String.t(), String.t(), String.t(), String.t()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def replace_group_preset_data(
+        group_id,
+        target_preset_id,
+        source_preset_id,
+        target_preset_set_id,
+        source_preset_set_id
+      )
+      when is_binary(group_id) and is_binary(target_preset_id) and is_binary(source_preset_id) and
+             is_binary(target_preset_set_id) and is_binary(source_preset_set_id) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, normalized_target_preset_id} <- parse_required_string(target_preset_id),
+         {:ok, normalized_source_preset_id} <- parse_required_string(source_preset_id),
+         {:ok, normalized_target_set_id} <- parse_required_string(target_preset_set_id),
+         {:ok, normalized_source_set_id} <- parse_required_string(source_preset_set_id),
+         false <-
+           normalized_target_preset_id == normalized_source_preset_id and
+             normalized_target_set_id == normalized_source_set_id,
+         %{} = target_preset_set <-
+           Enum.find(group.preset_sets, &(&1.id == normalized_target_set_id)),
+         %{} = source_preset_set <-
+           Enum.find(group.preset_sets, &(&1.id == normalized_source_set_id)),
+         %{} = source_preset <-
+           Enum.find(
+             Map.get(source_preset_set, :presets, []),
+             &(&1.id == normalized_source_preset_id)
+           ),
+         true <-
+           Enum.any?(
+             Map.get(target_preset_set, :presets, []),
+             &(&1.id == normalized_target_preset_id)
+           ),
+         false <- preset_locked_by_samples?(group, normalized_target_preset_id) do
+      replacement = %{source_preset | id: normalized_target_preset_id}
+
+      updated_target_presets =
+        Enum.map(Map.get(target_preset_set, :presets, []), fn preset ->
+          if preset.id == normalized_target_preset_id, do: replacement, else: preset
+        end)
+
+      leader_preset_id =
+        normalize_leader_preset_id(
+          updated_target_presets,
+          Map.get(target_preset_set, :leader_preset_id)
+        )
+
+      active_preset_id =
+        resolve_active_preset_id(
+          updated_target_presets,
+          Map.get(target_preset_set, :active_preset_id)
+        )
+
+      validity = calculate_preset_set_validity(updated_target_presets, leader_preset_id)
+      now = now_iso8601()
+
+      updated_preset_sets =
+        Enum.map(group.preset_sets, fn preset_set ->
+          if preset_set.id == normalized_target_set_id do
+            %{
+              preset_set
+              | presets: updated_target_presets,
+                leader_preset_id: leader_preset_id,
+                active_preset_id: active_preset_id,
+                validity: validity,
+                updated_at: now
+            }
+          else
+            preset_set
+          end
+        end)
+
+      updated =
+        group
+        |> Map.put(:preset_sets, updated_preset_sets)
+        |> Map.put(:updated_at, now)
+
+      persist_folder(updated)
+    else
+      false -> {:error, :invalid_params}
+      nil -> {:error, :preset_not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def replace_group_preset_data(
+        _group_id,
+        _target_preset_id,
+        _source_preset_id,
+        _target_preset_set_id,
+        _source_preset_set_id
+      ),
+      do: {:error, :invalid_params}
+
   @spec add_group_preset(String.t(), map()) :: {:ok, folder_record()} | {:error, term()}
   def add_group_preset(group_id, attrs) when is_binary(group_id) and is_map(attrs) do
     with {:ok, group} <- fetch_folder(group_id),
          {:ok, preset} <- normalize_preset(attrs),
-         false <- Enum.any?(group.presets, &(&1.id == preset.id)) do
-      updated = %{group | presets: group.presets ++ [preset], updated_at: now_iso8601()}
+         %{id: active_preset_set_id, presets: active_presets} <- active_preset_set(group),
+         false <- Enum.any?(active_presets, &(&1.id == preset.id)) do
+      now = now_iso8601()
+      updated_presets = active_presets ++ [preset]
+      leader_preset_id = normalize_leader_preset_id(updated_presets, nil)
+      active_preset_id = resolve_active_preset_id(updated_presets, preset.id)
+      validity = calculate_preset_set_validity(updated_presets, leader_preset_id)
+
+      updated_preset_sets =
+        Enum.map(group.preset_sets, fn preset_set ->
+          if preset_set.id == active_preset_set_id do
+            %{
+              preset_set
+              | presets: updated_presets,
+                leader_preset_id: leader_preset_id,
+                active_preset_id: active_preset_id,
+                validity: validity,
+                updated_at: now
+            }
+          else
+            preset_set
+          end
+        end)
+
+      updated =
+        group
+        |> Map.put(:preset_sets, updated_preset_sets)
+        |> Map.put(:updated_at, now)
+
       persist_folder(updated)
     else
       true -> {:error, :preset_id_taken}
+      nil -> {:error, :preset_not_found}
       {:error, reason} -> {:error, reason}
     end
   end
@@ -993,9 +1320,10 @@ defmodule Mensch.ChordMatrixFolders do
   def update_group_preset(group_id, preset_id, attrs)
       when is_binary(group_id) and is_binary(preset_id) and is_map(attrs) do
     with {:ok, group} <- fetch_folder(group_id),
+         %{id: active_preset_set_id, presets: active_presets} <- active_preset_set(group),
          {:ok, normalized_preset_id} <- parse_required_string(preset_id) do
       cond do
-        not Enum.any?(group.presets, &(&1.id == normalized_preset_id)) ->
+        not Enum.any?(active_presets, &(&1.id == normalized_preset_id)) ->
           {:error, :preset_not_found}
 
         preset_locked_by_samples?(group, normalized_preset_id) ->
@@ -1008,16 +1336,53 @@ defmodule Mensch.ChordMatrixFolders do
                    |> Map.put(:id, normalized_preset_id)
                    |> Map.put("id", normalized_preset_id)
                  ) do
-            updated_presets =
-              Enum.map(group.presets, fn preset ->
+            updated_active_presets =
+              Enum.map(active_presets, fn preset ->
                 if preset.id == normalized_preset_id, do: replacement, else: preset
               end)
 
-            updated = %{group | presets: updated_presets, updated_at: now_iso8601()}
+            now = now_iso8601()
+
+            leader_preset_id =
+              normalize_leader_preset_id(
+                updated_active_presets,
+                Map.get(active_preset_set(group), :leader_preset_id)
+              )
+
+            active_preset_id =
+              resolve_active_preset_id(
+                updated_active_presets,
+                Map.get(active_preset_set(group), :active_preset_id)
+              )
+
+            validity = calculate_preset_set_validity(updated_active_presets, leader_preset_id)
+
+            updated_presets_sets =
+              Enum.map(group.preset_sets, fn preset_set ->
+                if preset_set.id == active_preset_set_id do
+                  %{
+                    preset_set
+                    | presets: updated_active_presets,
+                      leader_preset_id: leader_preset_id,
+                      active_preset_id: active_preset_id,
+                      validity: validity,
+                      updated_at: now
+                  }
+                else
+                  preset_set
+                end
+              end)
+
+            updated =
+              group
+              |> Map.put(:preset_sets, updated_presets_sets)
+              |> Map.put(:updated_at, now)
+
             persist_folder(updated)
           end
       end
     else
+      nil -> {:error, :preset_not_found}
       {:error, reason} -> {:error, reason}
     end
   end
@@ -1029,20 +1394,37 @@ defmodule Mensch.ChordMatrixFolders do
   def update_group_preset_color(group_id, preset_id, color)
       when is_binary(group_id) and is_binary(preset_id) do
     with {:ok, group} <- fetch_folder(group_id),
+         %{id: active_preset_set_id, presets: active_presets} <- active_preset_set(group),
          {:ok, normalized_preset_id} <- parse_required_string(preset_id),
          {:ok, normalized_color} <- normalize_optional_preset_color(color),
-         true <- Enum.any?(group.presets, &(&1.id == normalized_preset_id)) do
-      updated_presets =
-        Enum.map(group.presets, fn preset ->
+         true <- Enum.any?(active_presets, &(&1.id == normalized_preset_id)) do
+      updated_active_presets =
+        Enum.map(active_presets, fn preset ->
           if preset.id == normalized_preset_id,
             do: Map.put(preset, :color, normalized_color),
             else: preset
         end)
 
-      updated = %{group | presets: updated_presets, updated_at: now_iso8601()}
+      now = now_iso8601()
+
+      updated_preset_sets =
+        Enum.map(group.preset_sets, fn preset_set ->
+          if preset_set.id == active_preset_set_id do
+            %{preset_set | presets: updated_active_presets, updated_at: now}
+          else
+            preset_set
+          end
+        end)
+
+      updated =
+        group
+        |> Map.put(:preset_sets, updated_preset_sets)
+        |> Map.put(:updated_at, now)
+
       persist_folder(updated)
     else
       false -> {:error, :preset_not_found}
+      nil -> {:error, :preset_not_found}
       {:error, reason} -> {:error, reason}
     end
   end
@@ -1053,36 +1435,69 @@ defmodule Mensch.ChordMatrixFolders do
   def delete_group_preset(group_id, preset_id)
       when is_binary(group_id) and is_binary(preset_id) do
     with {:ok, group} <- fetch_folder(group_id),
+         %{id: active_preset_set_id, presets: active_presets} <- active_preset_set(group),
          {:ok, normalized_preset_id} <- parse_required_string(preset_id) do
       cond do
-        not Enum.any?(group.presets, &(&1.id == normalized_preset_id)) ->
+        not Enum.any?(active_presets, &(&1.id == normalized_preset_id)) ->
           {:error, :preset_not_found}
 
-        length(group.presets) <= 1 ->
+        length(active_presets) <= 1 ->
           {:error, :minimum_presets}
 
         preset_locked_by_samples?(group, normalized_preset_id) ->
           {:error, :preset_locked_by_sample}
 
         true ->
-          updated_presets = Enum.reject(group.presets, &(&1.id == normalized_preset_id))
+          updated_active_presets = Enum.reject(active_presets, &(&1.id == normalized_preset_id))
+
+          current_active_set = active_preset_set(group)
 
           next_active_preset_id =
-            if group.active_preset_id == normalized_preset_id do
-              Enum.at(updated_presets, 0).id
-            else
-              group.active_preset_id
-            end
+            resolve_active_preset_id(
+              updated_active_presets,
+              if(current_active_set.active_preset_id == normalized_preset_id,
+                do: nil,
+                else: current_active_set.active_preset_id
+              )
+            )
+
+          leader_preset_id =
+            normalize_leader_preset_id(
+              updated_active_presets,
+              if(current_active_set.leader_preset_id == normalized_preset_id,
+                do: nil,
+                else: current_active_set.leader_preset_id
+              )
+            )
+
+          validity = calculate_preset_set_validity(updated_active_presets, leader_preset_id)
+          now = now_iso8601()
+
+          updated_preset_sets =
+            Enum.map(group.preset_sets, fn preset_set ->
+              if preset_set.id == active_preset_set_id do
+                %{
+                  preset_set
+                  | presets: updated_active_presets,
+                    leader_preset_id: leader_preset_id,
+                    active_preset_id: next_active_preset_id,
+                    validity: validity,
+                    updated_at: now
+                }
+              else
+                preset_set
+              end
+            end)
 
           updated =
             group
-            |> Map.put(:presets, updated_presets)
-            |> Map.put(:active_preset_id, next_active_preset_id)
-            |> Map.put(:updated_at, now_iso8601())
+            |> Map.put(:preset_sets, updated_preset_sets)
+            |> Map.put(:updated_at, now)
 
           persist_folder(updated)
       end
     else
+      nil -> {:error, :preset_not_found}
       {:error, reason} -> {:error, reason}
     end
   end
@@ -1106,7 +1521,13 @@ defmodule Mensch.ChordMatrixFolders do
           {:error, :sample_exists}
 
         true ->
-          case Enum.find(group.presets, &(&1.id == normalized_preset_id)) do
+          active_presets =
+            case active_preset_set(group) do
+              %{presets: presets} when is_list(presets) -> presets
+              _ -> []
+            end
+
+          case Enum.find(active_presets, &(&1.id == normalized_preset_id)) do
             nil ->
               {:error, :preset_not_found}
 
@@ -1326,8 +1747,11 @@ defmodule Mensch.ChordMatrixFolders do
          {:ok, group_play_mode} <- fetch_optional_group_play_mode(record),
          {:ok, sets} <- fetch_required_sets(record),
          active_set_id <- resolve_active_set_id(sets, Map.get(record, :active_set_id)),
-         {:ok, presets, active_preset_id} <-
-           fetch_optional_presets(record, sets |> Enum.flat_map(& &1.matrix_ids) |> Enum.uniq()),
+         {:ok, preset_sets, active_preset_set_id} <-
+           fetch_optional_preset_sets(
+             record,
+             sets |> Enum.flat_map(& &1.matrix_ids) |> Enum.uniq()
+           ),
          {:ok, preset_defaults} <- fetch_optional_preset_defaults(record),
          {:ok, inserted_at} <- fetch_required_field(record, :inserted_at),
          true <- is_binary(inserted_at),
@@ -1341,8 +1765,8 @@ defmodule Mensch.ChordMatrixFolders do
         group_play_mode: group_play_mode,
         sets: sets,
         active_set_id: active_set_id,
-        presets: presets,
-        active_preset_id: active_preset_id,
+        preset_sets: preset_sets,
+        active_preset_set_id: active_preset_set_id,
         preset_default_pad_sound_mbeats: preset_defaults.sound,
         preset_default_pad_total_duration_mbeats: preset_defaults.total,
         validity: default_validity(),
@@ -1464,19 +1888,22 @@ defmodule Mensch.ChordMatrixFolders do
     end
   end
 
-  defp fetch_optional_presets(record, matrix_ids) when is_map(record) and is_list(matrix_ids) do
-    case {Map.get(record, :presets), Map.get(record, :active_preset_id)} do
-      {presets, active_preset_id} when is_list(presets) and is_binary(active_preset_id) ->
-        with {:ok, normalized_presets} <- normalize_preset_list(presets),
-             true <- Enum.any?(normalized_presets, &(&1.id == String.trim(active_preset_id))) do
-          {:ok, normalized_presets, String.trim(active_preset_id)}
+  defp fetch_optional_preset_sets(record, _matrix_ids)
+       when is_map(record) do
+    case {Map.get(record, :preset_sets), Map.get(record, :active_preset_set_id)} do
+      {preset_sets, active_preset_set_id}
+      when is_list(preset_sets) and is_binary(active_preset_set_id) ->
+        with {:ok, normalized_preset_sets} <- normalize_preset_set_list(preset_sets),
+             true <-
+               Enum.any?(normalized_preset_sets, &(&1.id == String.trim(active_preset_set_id))) do
+          {:ok, normalized_preset_sets, String.trim(active_preset_set_id)}
         else
           false -> {:error, :invalid_folder_format}
           {:error, reason} -> {:error, reason}
         end
 
       _ ->
-        migrated_presets(matrix_ids)
+        {:error, :invalid_folder_format}
     end
   end
 
@@ -1565,6 +1992,81 @@ defmodule Mensch.ChordMatrixFolders do
     Enum.find(Map.get(group, :sets, []), &(&1.id == set_id))
   end
 
+  defp active_preset_set(%{} = group) do
+    set_id =
+      resolve_active_preset_set_id(
+        Map.get(group, :preset_sets, []),
+        Map.get(group, :active_preset_set_id)
+      )
+
+    Enum.find(Map.get(group, :preset_sets, []), &(&1.id == set_id))
+  end
+
+  defp resolve_active_preset_set_id(preset_sets, stored_set_id) when is_list(preset_sets) do
+    cond do
+      is_binary(stored_set_id) and Enum.any?(preset_sets, &(&1.id == stored_set_id)) ->
+        stored_set_id
+
+      true ->
+        preset_sets |> List.first() |> Map.get(:id)
+    end
+  end
+
+  defp resolve_active_preset_id(presets, stored_preset_id) when is_list(presets) do
+    cond do
+      is_binary(stored_preset_id) and Enum.any?(presets, &(&1.id == stored_preset_id)) ->
+        stored_preset_id
+
+      true ->
+        presets |> List.first() |> Map.get(:id)
+    end
+  end
+
+  defp normalize_leader_preset_id(presets, leader_preset_id) when is_list(presets) do
+    preset_ids = Enum.map(presets, & &1.id)
+
+    cond do
+      preset_ids == [] ->
+        nil
+
+      is_binary(leader_preset_id) and String.trim(leader_preset_id) in preset_ids ->
+        String.trim(leader_preset_id)
+
+      true ->
+        List.first(preset_ids)
+    end
+  end
+
+  defp calculate_preset_set_validity([], _leader_preset_id) do
+    %{status: :unknown, checked_at: nil, invalid_preset_ids: []}
+  end
+
+  defp calculate_preset_set_validity(presets, leader_preset_id) when is_list(presets) do
+    leader_id = normalize_leader_preset_id(presets, leader_preset_id)
+    now = now_iso8601()
+
+    case Enum.find(presets, &(&1.id == leader_id)) do
+      %{pad_total_duration_mbeats: leader_total} when is_integer(leader_total) ->
+        invalid_preset_ids =
+          presets
+          |> Enum.reject(&(&1.id == leader_id))
+          |> Enum.filter(fn preset ->
+            not is_integer(preset.pad_total_duration_mbeats) or
+              preset.pad_total_duration_mbeats != leader_total
+          end)
+          |> Enum.map(& &1.id)
+
+        if invalid_preset_ids == [] do
+          %{status: :valid, checked_at: now, invalid_preset_ids: []}
+        else
+          %{status: :invalid, checked_at: now, invalid_preset_ids: invalid_preset_ids}
+        end
+
+      _ ->
+        %{status: :unknown, checked_at: now, invalid_preset_ids: []}
+    end
+  end
+
   defp active_set_matrix_ids(%{} = group) do
     case active_set(group) do
       %{matrix_ids: matrix_ids} when is_list(matrix_ids) -> matrix_ids
@@ -1615,6 +2117,10 @@ defmodule Mensch.ChordMatrixFolders do
     "Set #{length(Map.get(group, :sets, [])) + 1}"
   end
 
+  defp next_preset_set_name(group) do
+    "Set #{length(Map.get(group, :preset_sets, [])) + 1}"
+  end
+
   defp all_group_matrix_ids(group) when is_map(group) do
     group
     |> Map.get(:sets, [])
@@ -1636,43 +2142,49 @@ defmodule Mensch.ChordMatrixFolders do
     }
   end
 
-  defp migrated_presets([leader_id | _rest]) when is_binary(leader_id) do
-    case ChordMatrices.fetch_chord_matrix(leader_id) do
-      {:ok, leader_record} ->
-        presets =
-          leader_record.chord_matrix.presets
-          |> Enum.map(fn preset ->
-            %{
-              id: preset.id,
-              name: preset.name,
-              machine: preset.machine,
-              color: Map.get(preset, :color),
-              pad_sound_mbeats: preset.pad_sound_mbeats,
-              pad_total_duration_mbeats: leader_record.chord_matrix.pad_total_duration_mbeats
-            }
-          end)
+  defp default_preset_set(name, now, presets) when is_list(presets) do
+    leader_preset_id = normalize_leader_preset_id(presets, nil)
+    active_preset_id = resolve_active_preset_id(presets, leader_preset_id)
 
-        {:ok, presets, leader_record.chord_matrix.active_preset_id}
-
-      {:error, _reason} ->
-        default = default_preset()
-        {:ok, [default], default.id}
-    end
+    %{
+      id: "preset_set_#{System.unique_integer([:positive])}",
+      name: name,
+      description: "",
+      presets: presets,
+      leader_preset_id: leader_preset_id,
+      active_preset_id: active_preset_id,
+      validity: calculate_preset_set_validity(presets, leader_preset_id),
+      inserted_at: now,
+      updated_at: now
+    }
   end
 
-  defp migrated_presets([]) do
+  defp default_preset_set(name, now, _presets) do
     default = default_preset()
-    {:ok, [default], default.id}
+    default_preset_set(name, now, [default])
   end
 
   defp persist_folder(%{} = folder) do
+    active_preset_set_id =
+      resolve_active_preset_set_id(
+        Map.get(folder, :preset_sets, []),
+        Map.get(folder, :active_preset_set_id)
+      )
+
     normalized =
       folder
       |> Map.put(:active_set_id, resolve_active_set_id(folder.sets, folder.active_set_id))
+      |> Map.put(:active_preset_set_id, active_preset_set_id)
 
     stored =
       normalized
-      |> Map.drop([:matrix_ids, :leader_matrix_id, :manual_acceptances])
+      |> Map.drop([
+        :matrix_ids,
+        :leader_matrix_id,
+        :manual_acceptances,
+        :presets,
+        :active_preset_id
+      ])
 
     with :ok <- write_term_file(folder_path(normalized.id), stored) do
       {:ok, normalized}
@@ -1729,6 +2241,84 @@ defmodule Mensch.ChordMatrixFolders do
     end
   end
 
+  defp normalize_preset_set_list(preset_sets) when is_list(preset_sets) do
+    with {:ok, normalized} <-
+           Enum.reduce_while(preset_sets, {:ok, []}, fn preset_set, {:ok, acc} ->
+             case normalize_preset_set(preset_set) do
+               {:ok, normalized_preset_set} -> {:cont, {:ok, acc ++ [normalized_preset_set]}}
+               {:error, reason} -> {:halt, {:error, reason}}
+             end
+           end),
+         true <- normalized != [],
+         true <- Enum.uniq(Enum.map(normalized, & &1.id)) == Enum.map(normalized, & &1.id) do
+      {:ok, normalized}
+    else
+      false -> {:error, :invalid_preset}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp normalize_preset_set(%{} = attrs) do
+    id = attrs[:id] || attrs["id"]
+    name = attrs[:name] || attrs["name"]
+    description = attrs[:description] || attrs["description"] || ""
+    presets = attrs[:presets] || attrs["presets"] || []
+    leader_preset_id = attrs[:leader_preset_id] || attrs["leader_preset_id"]
+    active_preset_id = attrs[:active_preset_id] || attrs["active_preset_id"]
+    validity = attrs[:validity] || attrs["validity"]
+    inserted_at = attrs[:inserted_at] || attrs["inserted_at"] || now_iso8601()
+    updated_at = attrs[:updated_at] || attrs["updated_at"] || inserted_at
+
+    with {:ok, normalized_id} <- parse_required_string(to_string(id || "")),
+         {:ok, normalized_name} <- parse_required_string(to_string(name || "")),
+         {:ok, normalized_description} <- parse_optional_string(to_string(description)),
+         {:ok, normalized_presets} <- normalize_preset_list(presets),
+         leader_id <- normalize_leader_preset_id(normalized_presets, leader_preset_id),
+         active_id <- resolve_active_preset_id(normalized_presets, active_preset_id || leader_id),
+         {:ok, normalized_validity} <-
+           normalize_preset_set_validity(
+             validity || calculate_preset_set_validity(normalized_presets, leader_id)
+           ),
+         true <- is_binary(inserted_at),
+         true <- is_binary(updated_at) do
+      {:ok,
+       %{
+         id: normalized_id,
+         name: normalized_name,
+         description: normalized_description,
+         presets: normalized_presets,
+         leader_preset_id: leader_id,
+         active_preset_id: active_id,
+         validity: normalized_validity,
+         inserted_at: inserted_at,
+         updated_at: updated_at
+       }}
+    else
+      false -> {:error, :invalid_preset}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp normalize_preset_set(_attrs), do: {:error, :invalid_preset}
+
+  defp normalize_preset_set_validity(validity) when is_map(validity) do
+    case validity do
+      %{status: status, checked_at: checked_at, invalid_preset_ids: invalid_preset_ids}
+      when status in [:unknown, :valid, :invalid] and
+             (is_nil(checked_at) or is_binary(checked_at)) and is_list(invalid_preset_ids) ->
+        if Enum.all?(invalid_preset_ids, &is_binary/1) do
+          {:ok, %{status: status, checked_at: checked_at, invalid_preset_ids: invalid_preset_ids}}
+        else
+          {:error, :invalid_preset}
+        end
+
+      _ ->
+        {:error, :invalid_preset}
+    end
+  end
+
+  defp normalize_preset_set_validity(_validity), do: {:error, :invalid_preset}
+
   defp normalize_preset(%{} = attrs) do
     id = attrs[:id] || attrs["id"]
     name = attrs[:name] || attrs["name"]
@@ -1769,11 +2359,6 @@ defmodule Mensch.ChordMatrixFolders do
     Enum.uniq(ids) == ids
   end
 
-  defp needs_preset_migration?(record) when is_map(record) do
-    not (Map.has_key?(record, :presets) and Map.has_key?(record, :active_preset_id) and
-           Map.has_key?(record, :description) and Map.has_key?(record, :group_play_mode))
-  end
-
   defp normalize_optional_preset_color(nil), do: {:ok, nil}
 
   defp normalize_optional_preset_color(value) when is_binary(value) do
@@ -1788,6 +2373,14 @@ defmodule Mensch.ChordMatrixFolders do
     Enum.any?(all_group_matrix_ids(group), fn matrix_id ->
       Mensch.SampleDb.has_sample_for_chord_matrix_preset?(matrix_id, preset_id)
     end)
+  end
+
+  defp ensure_preset_set_unlocked(group, preset_set) when is_map(group) and is_map(preset_set) do
+    if Enum.any?(Map.get(preset_set, :presets, []), &preset_locked_by_samples?(group, &1.id)) do
+      {:error, :preset_set_locked_by_sample}
+    else
+      :ok
+    end
   end
 
   defp normalize_leader_matrix_id(matrix_ids, leader_matrix_id) when is_list(matrix_ids) do

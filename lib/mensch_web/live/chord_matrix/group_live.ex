@@ -36,7 +36,9 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
      |> assign(:midi_status, Mensch.Midi.Connection.status())
      |> assign(:group, nil)
      |> assign(:active_set_id, nil)
+     |> assign(:active_preset_set_id, nil)
      |> assign(:sets_with_matrices, [])
+     |> assign(:preset_sets_with_presets, [])
      |> assign(:matrix_records_by_id, %{})
      |> assign(:matrices, [])
      |> assign(:samples, [])
@@ -56,12 +58,15 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
      |> assign(:preset_pad_context_menu_x, 0)
      |> assign(:preset_pad_context_menu_y, 0)
      |> assign(:preset_pad_context_preset_id, nil)
+     |> assign(:preset_pad_context_set_id, nil)
      |> assign(:show_preset_pad_color_options, false)
      |> assign(:show_matrix_pad_context_menu, false)
      |> assign(:matrix_pad_context_menu_x, 0)
      |> assign(:matrix_pad_context_menu_y, 0)
      |> assign(:matrix_pad_context_matrix_id, nil)
      |> assign(:copied_matrix_id, nil)
+     |> assign(:copied_preset_id, nil)
+     |> assign(:copied_preset_set_id, nil)
      |> assign(:show_edit_matrix_name_modal, false)
      |> assign(:editing_matrix_name_id, nil)
      |> assign(:edit_matrix_name_form, edit_matrix_name_form("", ""))
@@ -75,6 +80,14 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
      |> assign(:pending_delete_matrix_id, nil)
      |> assign(:show_delete_set_modal, false)
      |> assign(:pending_delete_set_id, nil)
+     |> assign(:show_edit_preset_set_modal, false)
+     |> assign(:editing_preset_set_id, nil)
+     |> assign(
+       :edit_preset_set_form,
+       to_form(%{"set_id" => "", "name" => "", "description" => ""}, as: :preset_set)
+     )
+     |> assign(:show_delete_preset_set_modal, false)
+     |> assign(:pending_delete_preset_set_id, nil)
      |> assign(
        :matrix_settings_form,
        matrix_settings_form(%{
@@ -401,6 +414,147 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
          |> assign(:show_delete_set_modal, false)
          |> assign(:pending_delete_set_id, nil)
          |> put_flash(:error, "No set selected for deletion")}
+    end
+  end
+
+  @impl true
+  def handle_event("create_group_preset_set", _params, socket) do
+    case ChordMatrixFolders.create_group_preset_set(socket.assigns.group.id, nil, "") do
+      {:ok, group} ->
+        {:noreply,
+         socket
+         |> refresh_group_page_data(
+           socket.assigns.selected_matrix_id,
+           socket.assigns.active_set_id
+         )
+         |> assign(:active_preset_set_id, group.active_preset_set_id)
+         |> put_flash(:info, "New preset set created")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to create preset set: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("activate_group_preset_set", %{"set_id" => set_id}, socket) do
+    normalized_set_id = normalize_matrix_id_param(set_id)
+
+    case ChordMatrixFolders.set_group_active_preset_set(
+           socket.assigns.group.id,
+           normalized_set_id
+         ) do
+      {:ok, _group} ->
+        {:noreply,
+         socket
+         |> refresh_group_page_data(
+           socket.assigns.selected_matrix_id,
+           socket.assigns.active_set_id
+         )
+         |> assign(:active_preset_set_id, normalized_set_id)}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to activate preset set: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("open_edit_group_preset_set_modal", %{"set_id" => set_id}, socket) do
+    normalized_set_id = normalize_matrix_id_param(set_id)
+
+    case Enum.find(socket.assigns.group.preset_sets, &(&1.id == normalized_set_id)) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Preset set not found")}
+
+      preset_set ->
+        form =
+          to_form(
+            %{
+              "set_id" => preset_set.id,
+              "name" => preset_set.name,
+              "description" => preset_set.description || ""
+            },
+            as: :preset_set
+          )
+
+        {:noreply,
+         socket
+         |> assign(:show_edit_preset_set_modal, true)
+         |> assign(:editing_preset_set_id, preset_set.id)
+         |> assign(:edit_preset_set_form, form)}
+    end
+  end
+
+  @impl true
+  def handle_event("close_edit_group_preset_set_modal", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_edit_preset_set_modal, false)
+     |> assign(:editing_preset_set_id, nil)}
+  end
+
+  @impl true
+  def handle_event("save_edit_group_preset_set_modal", %{"preset_set" => params}, socket) do
+    set_id = normalize_matrix_id_param(Map.get(params, "set_id"))
+    name = Map.get(params, "name", "")
+    description = Map.get(params, "description", "")
+
+    case ChordMatrixFolders.update_group_preset_set(
+           socket.assigns.group.id,
+           set_id,
+           name,
+           description
+         ) do
+      {:ok, _group} ->
+        {:noreply,
+         socket
+         |> assign(:show_edit_preset_set_modal, false)
+         |> assign(:editing_preset_set_id, nil)
+         |> refresh_group_page_data(
+           socket.assigns.selected_matrix_id,
+           socket.assigns.active_set_id
+         )
+         |> put_flash(:info, "Preset set updated")}
+
+      {:error, reason} ->
+        form = to_form(params, as: :preset_set)
+
+        {:noreply,
+         socket
+         |> assign(:edit_preset_set_form, form)
+         |> put_flash(:error, "Failed to update preset set: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("open_delete_group_preset_set_modal", %{"set_id" => set_id}, socket) do
+    normalized_set_id = normalize_matrix_id_param(set_id)
+
+    {:noreply,
+     socket
+     |> assign(:show_delete_preset_set_modal, true)
+     |> assign(:pending_delete_preset_set_id, normalized_set_id)}
+  end
+
+  @impl true
+  def handle_event("close_delete_group_preset_set_modal", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_delete_preset_set_modal, false)
+     |> assign(:pending_delete_preset_set_id, nil)}
+  end
+
+  @impl true
+  def handle_event("confirm_delete_group_preset_set", _params, socket) do
+    case socket.assigns.pending_delete_preset_set_id do
+      set_id when is_binary(set_id) and set_id != "" ->
+        {:noreply, do_delete_group_preset_set(socket, set_id)}
+
+      _ ->
+        {:noreply,
+         socket
+         |> assign(:show_delete_preset_set_modal, false)
+         |> assign(:pending_delete_preset_set_id, nil)
+         |> put_flash(:error, "No preset set selected for deletion")}
     end
   end
 
@@ -1109,21 +1263,157 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   @impl true
   def handle_event(
         "open_group_preset_pad_context_menu",
-        %{"x" => x, "y" => y, "preset_id" => preset_id},
+        %{"x" => x, "y" => y, "preset_id" => preset_id} = params,
         socket
       ) do
+    requested_set_id =
+      params
+      |> Map.get("set_id")
+      |> normalize_matrix_id_param(socket.assigns.active_preset_set_id)
+
+    set_activation_result =
+      case requested_set_id do
+        nil -> {:ok, socket.assigns.group}
+        set_id -> ChordMatrixFolders.set_group_active_preset_set(socket.assigns.group.id, set_id)
+      end
+
     with {:ok, pos_x} <- parse_non_negative_integer(x),
          {:ok, pos_y} <- parse_non_negative_integer(y),
-         true <- Enum.any?(socket.assigns.group.presets, &(&1.id == preset_id)) do
+         {:ok, _group} <- set_activation_result,
+         {:ok, refreshed_group} <- ChordMatrixFolders.fetch_group(socket.assigns.group.id),
+         resolved_set_id <- requested_set_id || refreshed_group.active_preset_set_id,
+         true <-
+           Enum.any?(
+             active_preset_set_presets(refreshed_group, resolved_set_id),
+             &(&1.id == preset_id)
+           ) do
       {:noreply,
        socket
+       |> refresh_group_page_data(socket.assigns.selected_matrix_id, socket.assigns.active_set_id)
        |> assign(:show_preset_pad_context_menu, true)
        |> assign(:preset_pad_context_menu_x, pos_x)
        |> assign(:preset_pad_context_menu_y, pos_y)
        |> assign(:preset_pad_context_preset_id, preset_id)
+       |> assign(:preset_pad_context_set_id, resolved_set_id)
        |> assign(:show_preset_pad_color_options, false)}
     else
-      _ -> {:noreply, assign(socket, :show_preset_pad_context_menu, false)}
+      _ -> {:noreply, close_preset_pad_context_menu(socket)}
+    end
+  end
+
+  @impl true
+  def handle_event("copy_group_preset_data", _params, socket) do
+    case {socket.assigns.preset_pad_context_preset_id, socket.assigns.preset_pad_context_set_id} do
+      {preset_id, set_id}
+      when is_binary(preset_id) and preset_id != "" and is_binary(set_id) and set_id != "" ->
+        {:noreply,
+         socket
+         |> assign(:copied_preset_id, preset_id)
+         |> assign(:copied_preset_set_id, set_id)
+         |> close_preset_pad_context_menu()
+         |> put_flash(:info, "Preset copied")}
+
+      _ ->
+        {:noreply,
+         socket
+         |> close_preset_pad_context_menu()
+         |> put_flash(:error, "Select a preset first")}
+    end
+  end
+
+  @impl true
+  def handle_event("paste_group_preset_data", _params, socket) do
+    target_preset_id = socket.assigns.preset_pad_context_preset_id
+    target_set_id = socket.assigns.preset_pad_context_set_id
+    source_preset_id = socket.assigns.copied_preset_id
+    source_set_id = socket.assigns.copied_preset_set_id
+
+    cond do
+      not (is_binary(target_preset_id) and target_preset_id != "") ->
+        {:noreply,
+         socket
+         |> close_preset_pad_context_menu()
+         |> put_flash(:error, "Select a target preset first")}
+
+      not (is_binary(target_set_id) and target_set_id != "") ->
+        {:noreply,
+         socket
+         |> close_preset_pad_context_menu()
+         |> put_flash(:error, "Target preset set is missing")}
+
+      not (is_binary(source_preset_id) and source_preset_id != "") ->
+        {:noreply,
+         socket
+         |> close_preset_pad_context_menu()
+         |> put_flash(:error, "Copy a preset first")}
+
+      not (is_binary(source_set_id) and source_set_id != "") ->
+        {:noreply,
+         socket
+         |> close_preset_pad_context_menu()
+         |> put_flash(:error, "Copied preset set is missing")}
+
+      source_preset_id == target_preset_id and source_set_id == target_set_id ->
+        {:noreply,
+         socket
+         |> close_preset_pad_context_menu()
+         |> put_flash(:error, "Source and target presets are the same")}
+
+      true ->
+        case ChordMatrixFolders.replace_group_preset_data(
+               socket.assigns.group.id,
+               target_preset_id,
+               source_preset_id,
+               target_set_id,
+               source_set_id
+             ) do
+          {:ok, _group} ->
+            {:noreply,
+             socket
+             |> refresh_group_page_data(
+               socket.assigns.selected_matrix_id,
+               socket.assigns.active_set_id
+             )
+             |> close_preset_pad_context_menu()
+             |> put_flash(:info, "Preset pasted")}
+
+          {:error, :preset_locked_by_sample} ->
+            {:noreply,
+             socket
+             |> close_preset_pad_context_menu()
+             |> put_flash(:error, "Target preset is locked because samples exist")}
+
+          {:error, reason} ->
+            {:noreply,
+             socket
+             |> close_preset_pad_context_menu()
+             |> put_flash(:error, "Failed to paste preset: #{inspect(reason)}")}
+        end
+    end
+  end
+
+  @impl true
+  def handle_event("make_group_preset_leader", _params, socket) do
+    with preset_id when is_binary(preset_id) <- socket.assigns.preset_pad_context_preset_id,
+         {:ok, _group} <-
+           ChordMatrixFolders.set_group_preset_leader(socket.assigns.group.id, preset_id) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(socket.assigns.selected_matrix_id, socket.assigns.active_set_id)
+       |> close_preset_pad_context_menu()
+       |> put_flash(:info, "Preset leader updated")}
+    else
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> close_preset_pad_context_menu()
+         |> put_flash(:error, "Failed to update preset leader: #{inspect(reason)}")}
+
+      _ ->
+        {:noreply,
+         socket
+         |> close_preset_pad_context_menu()
+         |> put_flash(:error, "Select a preset first")}
     end
   end
 
@@ -2068,14 +2358,27 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   @impl true
-  def handle_event("activate_group_preset", %{"preset_id" => preset_id}, socket) do
-    case ChordMatrixFolders.activate_group_preset(socket.assigns.group.id, preset_id) do
-      {:ok, _group} ->
-        {:noreply,
-         socket
-         |> refresh_group_page_data(socket.assigns.selected_matrix_id)
-         |> put_flash(:info, "Preset activated")}
+  def handle_event("activate_group_preset", %{"preset_id" => preset_id} = params, socket) do
+    requested_set_id =
+      params
+      |> Map.get("set_id")
+      |> normalize_matrix_id_param(socket.assigns.active_preset_set_id)
 
+    set_activation_result =
+      case requested_set_id do
+        nil -> {:ok, socket.assigns.group}
+        set_id -> ChordMatrixFolders.set_group_active_preset_set(socket.assigns.group.id, set_id)
+      end
+
+    with {:ok, _group} <- set_activation_result,
+         {:ok, _group} <-
+           ChordMatrixFolders.activate_group_preset(socket.assigns.group.id, preset_id) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(socket.assigns.selected_matrix_id, socket.assigns.active_set_id)
+       |> assign(:active_preset_set_id, requested_set_id || socket.assigns.active_preset_set_id)
+       |> put_flash(:info, "Preset activated")}
+    else
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, "Failed to activate preset: #{inspect(reason)}")}
     end
@@ -2183,30 +2486,51 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   @impl true
-  def handle_event("open_add_group_preset_modal", _params, socket) do
+  def handle_event("open_add_group_preset_modal", params, socket) do
+    requested_set_id =
+      params
+      |> Map.get("set_id")
+      |> normalize_matrix_id_param(socket.assigns.active_preset_set_id)
+
+    set_activation_result =
+      case requested_set_id do
+        nil -> {:ok, socket.assigns.group}
+        set_id -> ChordMatrixFolders.set_group_active_preset_set(socket.assigns.group.id, set_id)
+      end
+
     machine_settings = normalize_machine_settings(SampleBlueprint.default_blueprint_id(), %{})
     suggested_name = generated_preset_name()
 
-    {:noreply,
-     socket
-     |> assign(:show_edit_preset_modal, true)
-     |> assign(:editing_preset_id, nil)
-     |> assign(
-       :edit_preset_form,
-       edit_preset_form(
-         suggested_name,
-         selected_group_preset_pad_sound_mbeats(socket),
-         selected_group_preset_pad_total_mbeats(socket),
-         SampleBlueprint.default_blueprint_id()
+    with {:ok, _group} <- set_activation_result do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(socket.assigns.selected_matrix_id, socket.assigns.active_set_id)
+       |> assign(:active_preset_set_id, requested_set_id || socket.assigns.active_preset_set_id)
+       |> assign(:show_edit_preset_modal, true)
+       |> assign(:editing_preset_id, nil)
+       |> assign(
+         :edit_preset_form,
+         edit_preset_form(
+           suggested_name,
+           selected_group_preset_pad_sound_mbeats(socket),
+           selected_group_preset_pad_total_mbeats(socket),
+           SampleBlueprint.default_blueprint_id()
+         )
        )
-     )
-     |> assign(:edit_preset_machine_settings, machine_settings)
-     |> assign(:edit_preset_machine_schema, machine_settings_schema(machine_settings))}
+       |> assign(:edit_preset_machine_settings, machine_settings)
+       |> assign(:edit_preset_machine_schema, machine_settings_schema(machine_settings))}
+    else
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to open preset editor: #{inspect(reason)}")}
+    end
   end
 
   @impl true
   def handle_event("open_edit_group_preset_modal", %{"preset_id" => preset_id}, socket) do
-    case Enum.find(socket.assigns.group.presets, &(&1.id == preset_id)) do
+    case Enum.find(
+           active_preset_set_presets(socket.assigns.group, socket.assigns.active_preset_set_id),
+           &(&1.id == preset_id)
+         ) do
       nil ->
         {:noreply,
          socket
@@ -2299,7 +2623,13 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     case socket.assigns.editing_preset_id do
       preset_id when is_binary(preset_id) ->
         locked_blueprint_id = socket.assigns.edit_preset_machine_settings["blueprint_id"]
-        existing_preset = Enum.find(socket.assigns.group.presets, &(&1.id == preset_id))
+
+        existing_preset =
+          Enum.find(
+            active_preset_set_presets(socket.assigns.group, socket.assigns.active_preset_set_id),
+            &(&1.id == preset_id)
+          )
+
         preset_color = if(existing_preset, do: Map.get(existing_preset, :color), else: nil)
 
         with {:ok, attrs} <-
@@ -3262,46 +3592,125 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                     <div
                       id="group-preset-pad-context-layer"
                       phx-hook="PresetPadContextMenu"
-                      class="flex flex-wrap gap-2"
+                      class="space-y-3"
                     >
-                      <button
-                        :for={preset <- @group.presets}
-                        id={"group-preset-pad-#{preset.id}"}
-                        type="button"
-                        phx-click="activate_group_preset"
-                        phx-value-preset_id={preset.id}
-                        data-preset-pad-id={preset.id}
-                        class={[
-                          "relative h-[4.25rem] w-[4.25rem] overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
-                          preset_pad_color_classes(preset),
-                          if(@group.active_preset_id == preset.id,
-                            do: "ring-2 ring-emerald-300/80",
-                            else:
-                              "!border-emerald-500/70 hover:-translate-y-0.5 hover:!border-emerald-300"
-                          )
-                        ]}
-                        style={preset_pad_color_style(preset)}
+                      <div
+                        :for={preset_set <- @preset_sets_with_presets}
+                        id={"group-preset-set-row-#{preset_set.id}"}
+                        class="space-y-2"
                       >
-                        <span
-                          :if={@group.active_preset_id == preset.id}
-                          class="absolute right-1 top-1 inline-block h-2.5 w-2.5 rounded-full border border-emerald-100/70 bg-emerald-300"
-                        ></span>
+                        <div class="flex items-center justify-between gap-2 rounded-sm border border-zinc-700/60 bg-zinc-900/45 px-2 py-1.5">
+                          <div class="min-w-0">
+                            <p class="truncate font-mono text-[11px] uppercase tracking-wide text-zinc-200">
+                              {preset_set.name}
+                            </p>
+                            <p class="truncate font-mono text-[10px] text-zinc-400">
+                              {preset_set.description}
+                            </p>
+                          </div>
 
-                        <.pad_label>
-                          {preset.name}
-                        </.pad_label>
-                      </button>
+                          <div class="flex items-center gap-1.5">
+                            <span class={[
+                              "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
+                              preset_set_validity_badge_class(preset_set)
+                            ]}>
+                              {preset_set_validity_label(preset_set)}
+                            </span>
+
+                            <button
+                              type="button"
+                              phx-click="activate_group_preset_set"
+                              phx-value-set_id={preset_set.id}
+                              class="rounded-sm border border-cyan-500/70 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-cyan-100 transition-colors duration-150 hover:border-cyan-300"
+                            >
+                              Use
+                            </button>
+
+                            <button
+                              type="button"
+                              phx-click="open_edit_group_preset_set_modal"
+                              phx-value-set_id={preset_set.id}
+                              class="rounded-sm border border-zinc-700/80 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-200 transition-colors duration-150 hover:border-zinc-500"
+                            >
+                              Edit
+                            </button>
+
+                            <button
+                              id={"delete-group-preset-set-#{preset_set.id}"}
+                              type="button"
+                              phx-click="open_delete_group_preset_set_modal"
+                              phx-value-set_id={preset_set.id}
+                              class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
+                              disabled={length(@group.preset_sets) <= 1}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+
+                        <div class="flex flex-wrap gap-2">
+                          <button
+                            :for={preset <- Map.get(preset_set, :preset_records, [])}
+                            id={
+                              if @active_preset_set_id == preset_set.id,
+                                do: "group-preset-pad-#{preset.id}",
+                                else: "group-preset-pad-#{preset_set.id}-#{preset.id}"
+                            }
+                            type="button"
+                            phx-click="activate_group_preset"
+                            phx-value-preset_id={preset.id}
+                            phx-value-set_id={preset_set.id}
+                            data-preset-pad-id={preset.id}
+                            data-preset-set-id={preset_set.id}
+                            class={[
+                              "relative h-[4.25rem] w-[4.25rem] overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
+                              preset_pad_color_classes(preset),
+                              if(
+                                Map.get(preset_set, :active_preset_id) == preset.id and
+                                  @active_preset_set_id == preset_set.id,
+                                do: "ring-2 ring-emerald-300/80",
+                                else:
+                                  "!border-emerald-500/70 hover:-translate-y-0.5 hover:!border-emerald-300"
+                              )
+                            ]}
+                            style={preset_pad_color_style(preset)}
+                          >
+                            <span class={[
+                              "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
+                              preset_status_dot_class(preset_set, preset.id)
+                            ]}></span>
+
+                            <.pad_label>
+                              {preset.name}
+                            </.pad_label>
+                          </button>
+
+                          <button
+                            id={
+                              if @active_preset_set_id == preset_set.id,
+                                do: "group-open-add-preset-modal",
+                                else: "group-open-add-preset-modal-#{preset_set.id}"
+                            }
+                            type="button"
+                            phx-click="open_add_group_preset_modal"
+                            phx-value-set_id={preset_set.id}
+                            class="h-[4.25rem] w-[4.25rem] rounded-sm border border-dashed border-emerald-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[8px] uppercase tracking-wide text-emerald-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-emerald-300 hover:text-emerald-50"
+                          >
+                            <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
+                              <span class="text-base leading-none">+</span>
+                              <span>New Preset</span>
+                            </span>
+                          </button>
+                        </div>
+                      </div>
 
                       <button
-                        id="group-open-add-preset-modal"
+                        id="group-preset-set-new"
                         type="button"
-                        phx-click="open_add_group_preset_modal"
-                        class="h-[4.25rem] w-[4.25rem] rounded-sm border border-dashed border-emerald-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[8px] uppercase tracking-wide text-emerald-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-emerald-300 hover:text-emerald-50"
+                        phx-click="create_group_preset_set"
+                        class="w-full rounded-sm border border-dashed border-emerald-500/70 bg-zinc-900/65 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wide text-emerald-100 transition-colors duration-150 hover:border-emerald-300 hover:text-emerald-50"
                       >
-                        <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
-                          <span class="text-base leading-none">+</span>
-                          <span>New Preset</span>
-                        </span>
+                        + New Preset Set
                       </button>
                     </div>
                   </div>
@@ -3461,7 +3870,13 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       <thead>
                         <tr class="border-b border-zinc-700/70 text-zinc-400">
                           <th class="px-2 py-1.5 font-normal">Matrix</th>
-                          <th :for={preset <- @group.presets} class="px-2 py-1.5 font-normal">
+                          <th
+                            :for={
+                              preset <-
+                                active_preset_set_presets(@group, @active_preset_set_id)
+                            }
+                            class="px-2 py-1.5 font-normal"
+                          >
                             {preset.name}
                           </th>
                         </tr>
@@ -3473,7 +3888,13 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                           class="border-b border-zinc-700/40 last:border-b-0"
                         >
                           <td class="px-2 py-1.5 text-zinc-300">{matrix.name}</td>
-                          <td :for={preset <- @group.presets} class="px-2 py-1.5 align-top">
+                          <td
+                            :for={
+                              preset <-
+                                active_preset_set_presets(@group, @active_preset_set_id)
+                            }
+                            class="px-2 py-1.5 align-top"
+                          >
                             <%= case sample_for_cell(@samples, matrix.id, preset.id) do %>
                               <% nil -> %>
                                 <button
@@ -3554,7 +3975,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       </thead>
                       <tbody>
                         <tr
-                          :for={preset <- @group.presets}
+                          :for={preset <- active_preset_set_presets(@group, @active_preset_set_id)}
                           id={"group-preset-row-#{preset.id}"}
                           class="border-b border-zinc-700/40 last:border-b-0"
                         >
@@ -3564,18 +3985,29 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                               type="button"
                               phx-click="activate_group_preset"
                               phx-value-preset_id={preset.id}
-                              disabled={@group.active_preset_id == preset.id}
+                              disabled={
+                                active_preset_set_active_preset_id(@group, @active_preset_set_id) ==
+                                  preset.id
+                              }
                               class={[
                                 "inline-flex w-20 justify-center rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide transition-colors duration-150",
-                                if(@group.active_preset_id == preset.id,
+                                if(
+                                  active_preset_set_active_preset_id(
+                                    @group,
+                                    @active_preset_set_id
+                                  ) == preset.id,
                                   do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200",
                                   else:
                                     "border-zinc-700/80 bg-zinc-900/70 text-zinc-300 hover:border-zinc-500"
                                 ),
-                                @group.active_preset_id == preset.id && "cursor-default"
+                                active_preset_set_active_preset_id(@group, @active_preset_set_id) ==
+                                  preset.id && "cursor-default"
                               ]}
                             >
-                              {if @group.active_preset_id == preset.id, do: "Active", else: "Inactive"}
+                              {if active_preset_set_active_preset_id(@group, @active_preset_set_id) ==
+                                    preset.id,
+                                  do: "Active",
+                                  else: "Inactive"}
                             </button>
                           </td>
                           <td class="px-2 py-1.5">{preset.name}</td>
@@ -3682,14 +4114,53 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                 </p>
 
                 <button
+                  id="preset-pad-context-copy"
+                  type="button"
+                  phx-click="copy_group_preset_data"
+                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                >
+                  <span>Copy Preset Data</span>
+                  <.icon name="hero-document-duplicate" class="size-3" />
+                </button>
+
+                <button
+                  id="preset-pad-context-paste"
+                  type="button"
+                  phx-click="paste_group_preset_data"
+                  disabled={
+                    not (is_binary(@copied_preset_id) and @copied_preset_id != "" and
+                           is_binary(@copied_preset_set_id) and @copied_preset_set_id != "")
+                  }
+                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <span>Paste Preset Data</span>
+                  <.icon name="hero-clipboard-document-check" class="size-3" />
+                </button>
+
+                <button
                   id="preset-pad-context-activate"
                   type="button"
                   phx-click="activate_group_preset"
                   phx-value-preset_id={@preset_pad_context_preset_id}
+                  phx-value-set_id={@preset_pad_context_set_id}
                   class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500"
                 >
                   <span>Activate Preset</span>
                   <.icon name="hero-play" class="size-3" />
+                </button>
+
+                <button
+                  id="preset-pad-context-make-leader"
+                  type="button"
+                  phx-click="make_group_preset_leader"
+                  disabled={
+                    current_preset_set_leader_id(@group, @active_preset_set_id) ==
+                      @preset_pad_context_preset_id
+                  }
+                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <span>Make Leader</span>
+                  <.icon name="hero-star" class="size-3" />
                 </button>
 
                 <button
@@ -4158,6 +4629,104 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
               </div>
             <% end %>
 
+            <%= if @show_edit_preset_set_modal do %>
+              <div
+                id="group-preset-set-edit-modal"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+              >
+                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 class="font-mono text-sm text-zinc-100">Edit Preset Set</h4>
+                      <p class="mt-1 font-mono text-xs text-zinc-400">
+                        Update preset set name and description.
+                      </p>
+                    </div>
+
+                    <button
+                      id="group-preset-set-edit-modal-close"
+                      type="button"
+                      phx-click="close_edit_group_preset_set_modal"
+                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <.form
+                    for={@edit_preset_set_form}
+                    id="group-preset-set-edit-form"
+                    phx-submit="save_edit_group_preset_set_modal"
+                    class="mt-3 space-y-3"
+                  >
+                    <.input field={@edit_preset_set_form[:set_id]} type="hidden" />
+                    <.input
+                      field={@edit_preset_set_form[:name]}
+                      type="text"
+                      label="Preset Set Name"
+                      required
+                    />
+                    <.input
+                      field={@edit_preset_set_form[:description]}
+                      type="text"
+                      label="Preset Set Description"
+                    />
+
+                    <div class="flex items-center justify-end gap-2">
+                      <button
+                        id="group-preset-set-edit-cancel"
+                        type="button"
+                        phx-click="close_edit_group_preset_set_modal"
+                        class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        id="group-preset-set-edit-save"
+                        type="submit"
+                        class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                      >
+                        Save Preset Set
+                      </button>
+                    </div>
+                  </.form>
+                </div>
+              </div>
+            <% end %>
+
+            <%= if @show_delete_preset_set_modal do %>
+              <div
+                id="delete-preset-set-modal"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+              >
+                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <h4 class="font-mono text-sm text-zinc-100">Delete Preset Set</h4>
+                  <p class="mt-2 font-mono text-xs text-zinc-300">
+                    This will permanently delete the selected preset set. Continue?
+                  </p>
+
+                  <div class="mt-3 flex items-center justify-end gap-2">
+                    <button
+                      id="delete-preset-set-cancel"
+                      type="button"
+                      phx-click="close_delete_group_preset_set_modal"
+                      class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      id="delete-preset-set-confirm"
+                      type="button"
+                      phx-click="confirm_delete_group_preset_set"
+                      class="rounded-sm border border-rose-600/90 bg-rose-900/30 px-2.5 py-1.5 font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-400"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              </div>
+            <% end %>
+
             <%= if @bulk_assign_confirm do %>
               <div
                 id="bulk-assign-modal"
@@ -4536,6 +5105,76 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
   defp set_matrix_status_dot_class(_set, _matrix_id), do: "border border-zinc-500 bg-transparent"
 
+  defp preset_set_validity_label(%{validity: %{status: :valid}}), do: "Valid"
+  defp preset_set_validity_label(%{validity: %{status: :invalid}}), do: "Invalid"
+  defp preset_set_validity_label(_preset_set), do: "Unchecked"
+
+  defp preset_set_validity_badge_class(%{validity: %{status: :valid}}),
+    do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200"
+
+  defp preset_set_validity_badge_class(%{validity: %{status: :invalid}}),
+    do: "border-rose-700/80 bg-rose-900/20 text-rose-200"
+
+  defp preset_set_validity_badge_class(_preset_set),
+    do: "border-zinc-700/80 bg-zinc-900/70 text-zinc-300"
+
+  defp preset_status_dot_class(preset_set, preset_id)
+       when is_map(preset_set) and is_binary(preset_id) do
+    validity = Map.get(preset_set, :validity, %{})
+
+    cond do
+      Map.get(preset_set, :leader_preset_id) == preset_id ->
+        "border border-emerald-300 bg-emerald-300"
+
+      preset_id in Map.get(validity, :invalid_preset_ids, []) ->
+        "border border-rose-400 bg-transparent"
+
+      true ->
+        "border border-emerald-300 bg-transparent"
+    end
+  end
+
+  defp preset_status_dot_class(_preset_set, _preset_id),
+    do: "border border-zinc-500 bg-transparent"
+
+  defp current_preset_set_leader_id(group, active_preset_set_id)
+       when is_map(group) and is_binary(active_preset_set_id) do
+    case Enum.find(Map.get(group, :preset_sets, []), &(&1.id == active_preset_set_id)) do
+      %{leader_preset_id: leader_preset_id} when is_binary(leader_preset_id) -> leader_preset_id
+      _ -> nil
+    end
+  end
+
+  defp current_preset_set_leader_id(_group, _active_preset_set_id), do: nil
+
+  defp active_preset_set_record(group, active_preset_set_id)
+       when is_map(group) and is_binary(active_preset_set_id) do
+    case Enum.find(Map.get(group, :preset_sets, []), &(&1.id == active_preset_set_id)) do
+      nil -> List.first(Map.get(group, :preset_sets, []))
+      preset_set -> preset_set
+    end
+  end
+
+  defp active_preset_set_record(group, _active_preset_set_id) when is_map(group) do
+    List.first(Map.get(group, :preset_sets, []))
+  end
+
+  defp active_preset_set_record(_group, _active_preset_set_id), do: nil
+
+  defp active_preset_set_presets(group, active_preset_set_id) do
+    case active_preset_set_record(group, active_preset_set_id) do
+      %{presets: presets} when is_list(presets) -> presets
+      _ -> []
+    end
+  end
+
+  defp active_preset_set_active_preset_id(group, active_preset_set_id) do
+    case active_preset_set_record(group, active_preset_set_id) do
+      %{active_preset_id: active_preset_id} when is_binary(active_preset_id) -> active_preset_id
+      _ -> nil
+    end
+  end
+
   defp do_delete_group_matrix(socket, matrix_id) when is_binary(matrix_id) do
     next_selected_matrix_id =
       if socket.assigns.selected_matrix_id == matrix_id do
@@ -4593,6 +5232,45 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
         |> assign(:show_delete_set_modal, false)
         |> assign(:pending_delete_set_id, nil)
         |> put_flash(:error, "Failed to delete set: #{inspect(reason)}")
+    end
+  end
+
+  defp do_delete_group_preset_set(socket, set_id) when is_binary(set_id) do
+    case ChordMatrixFolders.delete_group_preset_set(socket.assigns.group.id, set_id) do
+      {:ok, group} ->
+        socket
+        |> assign(:show_delete_preset_set_modal, false)
+        |> assign(:pending_delete_preset_set_id, nil)
+        |> refresh_group_page_data(
+          socket.assigns.selected_matrix_id,
+          socket.assigns.active_set_id
+        )
+        |> assign(:active_preset_set_id, group.active_preset_set_id)
+        |> put_flash(:info, "Preset set deleted")
+
+      {:error, :minimum_preset_sets} ->
+        socket
+        |> assign(:show_delete_preset_set_modal, false)
+        |> assign(:pending_delete_preset_set_id, nil)
+        |> put_flash(:error, "At least one preset set is required")
+
+      {:error, :preset_set_locked_by_sample} ->
+        socket
+        |> assign(:show_delete_preset_set_modal, false)
+        |> assign(:pending_delete_preset_set_id, nil)
+        |> put_flash(:error, "Preset set is locked because samples exist")
+
+      {:error, :preset_set_not_found} ->
+        socket
+        |> assign(:show_delete_preset_set_modal, false)
+        |> assign(:pending_delete_preset_set_id, nil)
+        |> put_flash(:error, "Preset set not found")
+
+      {:error, reason} ->
+        socket
+        |> assign(:show_delete_preset_set_modal, false)
+        |> assign(:pending_delete_preset_set_id, nil)
+        |> put_flash(:error, "Failed to delete preset set: #{inspect(reason)}")
     end
   end
 

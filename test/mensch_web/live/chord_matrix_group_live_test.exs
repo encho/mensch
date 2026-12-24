@@ -1140,7 +1140,13 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert render(view) =~ "Alt"
 
     assert {:ok, refreshed_group} = ChordMatrixFolders.fetch_group(group.id)
-    added_preset = Enum.find(refreshed_group.presets, &(&1.name == "Alt"))
+
+    added_preset =
+      refreshed_group
+      |> active_preset_set_record()
+      |> Map.get(:presets, [])
+      |> Enum.find(&(&1.name == "Alt"))
+
     assert is_map(added_preset)
     assert added_preset.pad_total_duration_mbeats == 5000
 
@@ -1151,7 +1157,8 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     |> render_click()
 
     assert {:ok, activated_group} = ChordMatrixFolders.fetch_group(group.id)
-    assert activated_group.active_preset_id == added_preset.id
+
+    assert active_preset_set_record(activated_group).active_preset_id == added_preset.id
 
     render_hook(view, "open_group_preset_pad_context_menu", %{
       "x" => "180",
@@ -1172,7 +1179,13 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert render(view) =~ "Preset pad color updated"
 
     assert {:ok, recolored_group} = ChordMatrixFolders.fetch_group(group.id)
-    recolored_preset = Enum.find(recolored_group.presets, &(&1.id == added_preset.id))
+
+    recolored_preset =
+      recolored_group
+      |> active_preset_set_record()
+      |> Map.get(:presets, [])
+      |> Enum.find(&(&1.id == added_preset.id))
+
     assert recolored_preset.color == "teal"
 
     view
@@ -1203,7 +1216,13 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert render(view) =~ "Alt Updated"
 
     assert {:ok, edited_group} = ChordMatrixFolders.fetch_group(group.id)
-    edited_preset = Enum.find(edited_group.presets, &(&1.id == added_preset.id))
+
+    edited_preset =
+      edited_group
+      |> active_preset_set_record()
+      |> Map.get(:presets, [])
+      |> Enum.find(&(&1.id == added_preset.id))
+
     assert edited_preset.name == "Alt Updated"
     assert edited_preset.pad_sound_mbeats == 2500
     assert edited_preset.pad_total_duration_mbeats == 4500
@@ -1253,7 +1272,13 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     |> render_submit()
 
     assert {:ok, refreshed_group} = ChordMatrixFolders.fetch_group(group.id)
-    added_preset = Enum.find(refreshed_group.presets, &(&1.name == "Context Alt"))
+
+    added_preset =
+      refreshed_group
+      |> active_preset_set_record()
+      |> Map.get(:presets, [])
+      |> Enum.find(&(&1.name == "Context Alt"))
+
     assert is_map(added_preset)
 
     render_hook(view, "open_group_preset_pad_context_menu", %{
@@ -1288,6 +1313,201 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     refute has_element?(view, "#group-preset-pad-#{added_preset.id}")
   end
 
+  test "copies and pastes full preset data across preset sets via context menu", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Preset Copy Paste")
+
+    assert {:ok, initial_group} = ChordMatrixFolders.fetch_group(group.id)
+    initial_set = active_preset_set_record(initial_group)
+    initial_preset = Enum.find(initial_set.presets, &(&1.id == "preset_default"))
+    assert is_map(initial_preset)
+
+    source_attrs =
+      initial_preset
+      |> Map.put(:name, "Source Default Renamed")
+      |> Map.put(:pad_sound_mbeats, 2300)
+      |> Map.put(:pad_total_duration_mbeats, 4600)
+
+    assert {:ok, _group_after_update} =
+             ChordMatrixFolders.update_group_preset(group.id, "preset_default", source_attrs)
+
+    assert {:ok, _group_after_set_create} =
+             ChordMatrixFolders.create_group_preset_set(group.id, "Set 2", "")
+
+    assert {:ok, group_with_two_sets} = ChordMatrixFolders.fetch_group(group.id)
+
+    set_one = Enum.find(group_with_two_sets.preset_sets, &(&1.name == "Set 1"))
+    set_two = Enum.find(group_with_two_sets.preset_sets, &(&1.name == "Set 2"))
+    assert is_map(set_one)
+    assert is_map(set_two)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    render_hook(view, "open_group_preset_pad_context_menu", %{
+      "x" => "120",
+      "y" => "150",
+      "preset_id" => "preset_default",
+      "set_id" => set_one.id
+    })
+
+    view
+    |> element("#preset-pad-context-copy")
+    |> render_click()
+
+    render_hook(view, "open_group_preset_pad_context_menu", %{
+      "x" => "160",
+      "y" => "180",
+      "preset_id" => "preset_default",
+      "set_id" => set_two.id
+    })
+
+    view
+    |> element("#preset-pad-context-paste")
+    |> render_click()
+
+    assert render(view) =~ "Preset pasted"
+
+    assert {:ok, copied_group} = ChordMatrixFolders.fetch_group(group.id)
+
+    copied_set_one = Enum.find(copied_group.preset_sets, &(&1.id == set_one.id))
+    copied_set_two = Enum.find(copied_group.preset_sets, &(&1.id == set_two.id))
+
+    source_preset = Enum.find(copied_set_one.presets, &(&1.id == "preset_default"))
+    target_preset = Enum.find(copied_set_two.presets, &(&1.id == "preset_default"))
+
+    assert source_preset.name == "Source Default Renamed"
+    assert target_preset.name == source_preset.name
+    assert target_preset.machine == source_preset.machine
+    assert target_preset.pad_sound_mbeats == source_preset.pad_sound_mbeats
+    assert target_preset.pad_total_duration_mbeats == source_preset.pad_total_duration_mbeats
+  end
+
+  test "supports create edit activate and delete for preset sets", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Preset Sets")
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-preset-set-new")
+    |> render_click()
+
+    assert render(view) =~ "New preset set created"
+
+    assert {:ok, after_create} = ChordMatrixFolders.fetch_group(group.id)
+    assert length(after_create.preset_sets) == 2
+
+    created_set =
+      Enum.find(after_create.preset_sets, fn preset_set ->
+        preset_set.id == after_create.active_preset_set_id
+      end)
+
+    assert is_map(created_set)
+
+    view
+    |> element(
+      "button[phx-click='open_edit_group_preset_set_modal'][phx-value-set_id='#{created_set.id}']"
+    )
+    |> render_click()
+
+    assert has_element?(view, "#group-preset-set-edit-modal")
+
+    view
+    |> form("#group-preset-set-edit-form", %{
+      "preset_set" => %{
+        "set_id" => created_set.id,
+        "name" => "Set B",
+        "description" => "Performance variants"
+      }
+    })
+    |> render_submit()
+
+    assert render(view) =~ "Preset set updated"
+
+    assert {:ok, after_edit} = ChordMatrixFolders.fetch_group(group.id)
+
+    edited_set =
+      Enum.find(after_edit.preset_sets, fn preset_set ->
+        preset_set.id == created_set.id
+      end)
+
+    assert edited_set.name == "Set B"
+    assert edited_set.description == "Performance variants"
+
+    default_set = Enum.find(after_edit.preset_sets, &(&1.id != created_set.id))
+    assert is_map(default_set)
+
+    view
+    |> element(
+      "button[phx-click='activate_group_preset_set'][phx-value-set_id='#{default_set.id}']"
+    )
+    |> render_click()
+
+    assert {:ok, after_activate} = ChordMatrixFolders.fetch_group(group.id)
+    assert after_activate.active_preset_set_id == default_set.id
+
+    view
+    |> element("#delete-group-preset-set-#{created_set.id}")
+    |> render_click()
+
+    assert has_element?(view, "#delete-preset-set-modal")
+
+    view
+    |> element("#delete-preset-set-confirm")
+    |> render_click()
+
+    assert render(view) =~ "Preset set deleted"
+
+    assert {:ok, after_delete} = ChordMatrixFolders.fetch_group(group.id)
+    assert length(after_delete.preset_sets) == 1
+    assert Enum.all?(after_delete.preset_sets, &(&1.id != created_set.id))
+  end
+
+  test "preset set validity follows current leader total duration", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Preset Validity")
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-open-add-preset-modal")
+    |> render_click()
+
+    view
+    |> form("#group-edit-preset-form", %{
+      "preset_edit" => %{
+        "name" => "Long",
+        "pad_sound_mbeats" => "2000",
+        "pad_total_duration_mbeats" => "6000",
+        "blueprint_id" => "progression__alternating_wander__dv1"
+      }
+    })
+    |> render_submit()
+
+    assert {:ok, group_after_add} = ChordMatrixFolders.fetch_group(group.id)
+    active_set_after_add = active_preset_set_record(group_after_add)
+
+    added_preset = Enum.find(active_set_after_add.presets, &(&1.name == "Long"))
+    assert is_map(added_preset)
+    assert active_set_after_add.validity.status == :invalid
+    assert added_preset.id in active_set_after_add.validity.invalid_preset_ids
+
+    render_hook(view, "open_group_preset_pad_context_menu", %{
+      "x" => "180",
+      "y" => "220",
+      "preset_id" => added_preset.id,
+      "set_id" => active_set_after_add.id
+    })
+
+    view
+    |> element("#preset-pad-context-make-leader")
+    |> render_click()
+
+    assert {:ok, group_after_leader} = ChordMatrixFolders.fetch_group(group.id)
+    active_set_after_leader = active_preset_set_record(group_after_leader)
+
+    assert active_set_after_leader.leader_preset_id == added_preset.id
+    assert active_set_after_leader.validity.status == :invalid
+    assert "preset_default" in active_set_after_leader.validity.invalid_preset_ids
+  end
+
   defp chord(root, quality) do
     ChordSpec.new!(%{
       harmonic_identity: %{root: root, quality: quality},
@@ -1298,5 +1518,10 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
 
   defp active_set_record(group) do
     Enum.find(group.sets, &(&1.id == group.active_set_id)) || List.first(group.sets)
+  end
+
+  defp active_preset_set_record(group) do
+    Enum.find(group.preset_sets, &(&1.id == group.active_preset_set_id)) ||
+      List.first(group.preset_sets)
   end
 end

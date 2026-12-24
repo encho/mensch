@@ -102,13 +102,14 @@
        "chord_matrix_2026_12_24_10_38_30_182"],
       leader_matrix_id: "chord_matrix_2026_12_24_10_38_02_169",
       inserted_at: "2026-12-24T10:37:52Z",
-      updated_at: "2026-12-24T10:58:51Z",
+      updated_at: "2026-12-24T11:42:23Z",
       manual_acceptances: %{},
       validity: %{
-        status: :valid,
+        status: :invalid,
         accepted_matrix_ids: [],
-        checked_at: "2026-12-24T10:58:51Z",
-        invalid_matrix_ids: []
+        checked_at: "2026-12-24T11:42:23Z",
+        invalid_matrix_ids: ["chord_matrix_2026_12_24_10_38_25_179",
+         "chord_matrix_2026_12_24_10_38_30_182"]
       }
     },
     %{
@@ -129,43 +130,112 @@
     }
   ],
   group_play_mode: true,
-  presets: [
-    %{
-      id: "preset_default",
-      machine: %{
-        blueprint_id: "progression__alternating_wander__dv1",
-        additional_params: %{
-          "direction_mode" => "up",
-          "number_of_inversions" => "4",
-          "pressure_attack_mbeats" => "50.0"
-        }
-      },
-      name: "Arpeggio UP",
-      color: nil,
-      pad_sound_mbeats: 4000,
-      pad_total_duration_mbeats: 4000
-    },
-    %{
-      id: "steady_strum_1811",
-      machine: %{
-        blueprint_id: "progression__steady_strum__strum1",
-        additional_params: %{
-          "pressure_attack_mbeats" => "50.0",
-          "pressure_curve" => "triangle",
-          "velocity" => "62"
-        }
-      },
-      name: "Steady Strum",
-      color: nil,
-      pad_sound_mbeats: 8000,
-      pad_total_duration_mbeats: 16000
-    }
-  ],
-  active_preset_id: "steady_strum_1811",
   preset_default_pad_sound_mbeats: 4000,
   preset_default_pad_total_duration_mbeats: 8000,
   inserted_at: "2026-12-23T12:31:15Z",
-  updated_at: "2026-12-24T11:14:27Z",
+  updated_at: "2026-12-24T12:47:42Z",
   validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
-  active_set_id: "set_default"
+  active_set_id: "set_470082",
+  preset_sets: [
+    %{
+      id: "preset_set_212869",
+      name: "Set 1",
+      description: "",
+      presets: [
+        %{
+          id: "preset_default",
+          machine: %{
+            blueprint_id: "progression__alternating_wander__dv1",
+            additional_params: %{
+              "direction_mode" => "up",
+              "number_of_inversions" => "4",
+              "pressure_attack_mbeats" => "50.0"
+            }
+          },
+          name: "Arpeggio UP",
+          color: nil,
+          pad_sound_mbeats: 4000,
+          pad_total_duration_mbeats: 8000
+        },
+        %{
+          id: "steady_strum_1811",
+          machine: %{
+            blueprint_id: "progression__steady_strum__strum1",
+            additional_params: %{
+              "pressure_attack_mbeats" => "50.0",
+              "pressure_curve" => "triangle",
+              "velocity" => "62"
+            }
+          },
+          name: "Steady Strum",
+          color: nil,
+          pad_sound_mbeats: 4000,
+          pad_total_duration_mbeats: 8000
+        },
+        %{
+          id: "preset_c288_867",
+          machine: %{
+            blueprint_id: "progression__alternating_wander__dv1",
+            additional_params: %{
+              "direction_mode" => "down",
+              "number_of_inversions" => "4",
+              "pressure_attack_mbeats" => "50.0"
+            }
+          },
+          name: "Arpeggio DOWN",
+          color: nil,
+          pad_sound_mbeats: 4000,
+          pad_total_duration_mbeats: 8000
+        }
+      ],
+      active_preset_id: "preset_default",
+      inserted_at: "2026-12-24T11:27:19Z",
+      updated_at: "2026-12-24T12:47:41Z",
+      validity: %{status: :valid, checked_at: "2026-12-24T12:43:32Z", invalid_preset_ids: []},
+      leader_preset_id: "preset_default"
+    },
+    %{
+      id: "preset_set_1734978",
+      name: "Set 2",
+      description: "",
+      presets: [
+        %{
+          id: "preset_default",
+          machine: %{
+            blueprint_id: "progression__alternating_wander__dv1",
+            additional_params: %{
+              "direction_mode" => "alternate",
+              "number_of_inversions" => "12",
+              "pressure_attack_mbeats" => "50.0"
+            }
+          },
+          name: "Default",
+          color: nil,
+          pad_sound_mbeats: 8000,
+          pad_total_duration_mbeats: 16000
+        },
+        %{
+          id: "preset_11cc_846",
+          machine: %{
+            blueprint_id: "progression__steady_strum__strum1",
+            additional_params: %{
+              "pressure_attack_mbeats" => "50.0",
+              "pressure_curve" => "triangle",
+              "velocity" => "62"
+            }
+          },
+          name: "Steady Strum",
+          color: nil,
+          pad_sound_mbeats: 4000,
+          pad_total_duration_mbeats: 16000
+        }
+      ],
+      active_preset_id: "preset_default",
+      inserted_at: "2026-12-24T12:39:19Z",
+      updated_at: "2026-12-24T12:47:42Z",
+      validity: %{status: :valid, checked_at: "2026-12-24T12:47:13Z", invalid_preset_ids: []},
+      leader_preset_id: "preset_default"
+    }
+  ],
+  active_preset_set_id: "preset_set_1734978"
 }

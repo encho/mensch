@@ -9,6 +9,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive.UiState do
     socket
     |> Phoenix.Component.assign(:show_preset_pad_context_menu, false)
     |> Phoenix.Component.assign(:preset_pad_context_preset_id, nil)
+    |> Phoenix.Component.assign(:preset_pad_context_set_id, nil)
     |> Phoenix.Component.assign(:show_preset_pad_color_options, false)
   end
 

@@ -23,6 +23,13 @@ defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
       active_set = active_set(group)
       active_matrix_ids = Map.get(active_set, :matrix_ids, [])
       active_leader_matrix_id = Map.get(active_set, :leader_matrix_id)
+      active_preset_set = active_preset_set(group)
+      active_preset_set_id = Map.get(active_preset_set, :id)
+
+      preset_sets_with_presets =
+        Enum.map(Map.get(group, :preset_sets, []), fn preset_set ->
+          Map.put(preset_set, :preset_records, Map.get(preset_set, :presets, []))
+        end)
 
       matrix_records =
         active_matrix_ids
@@ -70,6 +77,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
        %{
          group: group,
          active_set_id: group.active_set_id,
+         active_preset_set_id: active_preset_set_id,
+         preset_sets_with_presets: preset_sets_with_presets,
          sets_with_matrices: sets_with_matrices,
          matrix_records_by_id: matrix_records_by_id,
          matrices: matrix_records,
@@ -222,6 +231,13 @@ defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
     case Enum.find(group.sets, &(&1.id == group.active_set_id)) do
       nil -> List.first(group.sets) || %{}
       set -> set
+    end
+  end
+
+  defp active_preset_set(%{} = group) do
+    case Enum.find(Map.get(group, :preset_sets, []), &(&1.id == group.active_preset_set_id)) do
+      nil -> List.first(Map.get(group, :preset_sets, [])) || %{}
+      preset_set -> preset_set
     end
   end
 
