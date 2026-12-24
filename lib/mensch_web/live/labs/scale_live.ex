@@ -1,4 +1,4 @@
-defmodule MenschWeb.ScaleLabLive do
+defmodule MenschWeb.Labs.ScaleLive do
   use MenschWeb, :live_view
 
   alias Mensch.Scale

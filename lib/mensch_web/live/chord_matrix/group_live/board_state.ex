@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordMatrixGroupLive.BoardState do
+defmodule MenschWeb.ChordMatrix.GroupLive.BoardState do
   def adjust_selection_after_insert(socket, operation, index, record) do
     {new_selected_row, new_selected_column} =
       case operation do

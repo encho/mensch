@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordMatrixGroupLive.NoteMatrix do
+defmodule MenschWeb.ChordMatrix.GroupLive.NoteMatrix do
   alias Mensch.PerformanceAssembler
   alias Mensch.SampleContext
 

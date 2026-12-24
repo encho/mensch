@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordMatrixGroupLive.PresetHelpers do
+defmodule MenschWeb.ChordMatrix.GroupLive.PresetHelpers do
   alias Mensch.SampleBlueprint
   alias Mensch.SampleDb
 

@@ -1,4 +1,4 @@
-defmodule MenschWeb.ScaleChordLabLive do
+defmodule MenschWeb.Labs.ScaleChordLive do
   use MenschWeb, :live_view
 
   alias Mensch.Scale
@@ -356,7 +356,7 @@ defmodule MenschWeb.ScaleChordLabLive do
                 >
                   <div class="flex items-center justify-between">
                     <p class="font-mono text-xs text-zinc-100">
-                      {idx + 1}. {harmonic_identity_label(match, @generated_chord)}
+                      {idx + 1} :: {harmonic_identity_label(match, @generated_chord)}
                     </p>
                     <p class="font-mono text-[11px] text-zinc-300">
                       Source {identity_source_label(match)}

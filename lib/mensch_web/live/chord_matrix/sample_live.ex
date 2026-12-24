@@ -1,8 +1,8 @@
-defmodule MenschWeb.HomeLive do
+defmodule MenschWeb.ChordMatrix.SampleLive do
   @moduledoc """
   Minimal UI: RENDER precomputes the full MPE performance for a
   hardcoded C4 maj7 chord (see `Mensch.PerformanceAssembler`), showing its pressure/
-  slide/bend curves as line charts. PLAY then dispatches that
+  slide/bend curves as line charts.PLAY then dispatches that
   precomputed data in real time to the connected MIDI output (e.g. an
   Osmose); STOP silences it immediately.
   """
@@ -19,8 +19,8 @@ defmodule MenschWeb.HomeLive do
   alias Mensch.SampleDb
   alias Mensch.SampleContext
   alias Mensch.TimelineContext
-  alias MenschWeb.HomeLive.DetailPanelComponent
-  alias MenschWeb.HomeLive.SampleEntryDetailsModalComponent
+  alias MenschWeb.ChordMatrix.SampleLive.DetailPanelComponent
+  alias MenschWeb.ChordMatrix.SampleLive.SampleEntryDetailsModalComponent
 
   @refresh_interval_ms 33
   @chart_colors ["#FF7A1A", "#2FD5C8", "#75B8FF", "#B188FF", "#9BF25A", "#FF5D8F"]
@@ -1724,7 +1724,7 @@ defmodule MenschWeb.HomeLive do
 
   # A piano-roll style matrix: one row per semitone between the lowest
   # and highest sounding note (highest pitch on top), so vertical
-  # spacing matches real chromatic distance. A row may contain multiple
+  # spacing matches real chromatic distance.A row may contain multiple
   # bars (same pitch reused later by another chord/channel).
   defp build_note_matrix(
          frames,

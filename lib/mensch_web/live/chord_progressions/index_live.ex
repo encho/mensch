@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordProgressionsLive do
+defmodule MenschWeb.ChordProgressions.IndexLive do
   use MenschWeb, :live_view
 
   alias Mensch.ChordProgressions

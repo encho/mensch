@@ -1,4 +1,4 @@
-defmodule MenschWeb.ScaleChordLabLiveTest do
+defmodule MenschWeb.Labs.ScaleChordLiveTest do
   use MenschWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
@@ -120,7 +120,7 @@ defmodule MenschWeb.ScaleChordLabLiveTest do
     html = render(view)
 
     assert has_element?(view, "#scale-chord-lab-resolved-identities")
-    assert html =~ "1. Cm7"
+    assert html =~ "1 :: Cm7"
   end
 
   test "thirteenth shape highlights extension tones in the next octave", %{conn: conn} do

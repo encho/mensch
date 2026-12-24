@@ -1,4 +1,4 @@
-defmodule MenschWeb.HomeLive.DetailPanelComponent do
+defmodule MenschWeb.ChordMatrix.SampleLive.DetailPanelComponent do
   use MenschWeb, :live_component
 
   @impl true

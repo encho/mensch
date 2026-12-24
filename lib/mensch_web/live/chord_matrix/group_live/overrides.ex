@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordMatrixGroupLive.Overrides do
+defmodule MenschWeb.ChordMatrix.GroupLive.Overrides do
   alias Mensch.ChordMatrixFolders
 
   def accept_selected_pad_override(group_id, selected_matrix_id, selected_pad) do

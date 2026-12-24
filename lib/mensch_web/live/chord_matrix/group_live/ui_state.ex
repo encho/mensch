@@ -1,9 +1,9 @@
-defmodule MenschWeb.ChordMatrixGroupLive.UiState do
+defmodule MenschWeb.ChordMatrix.GroupLive.UiState do
   alias Mensch.Harmony.ChordMatrix
   alias Mensch.Harmony.ChordSpec
-  alias MenschWeb.ChordMatrixGroupLive.Forms
-  alias MenschWeb.ChordMatrixGroupLive.PageData
-  alias MenschWeb.ChordMatrixGroupLive.Selection
+  alias MenschWeb.ChordMatrix.GroupLive.Forms
+  alias MenschWeb.ChordMatrix.GroupLive.PageData
+  alias MenschWeb.ChordMatrix.GroupLive.Selection
 
   def close_preset_pad_context_menu(socket) do
     socket

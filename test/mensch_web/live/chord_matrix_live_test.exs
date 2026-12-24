@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordMatrixLiveTest do
+defmodule MenschWeb.ChordMatrix.IndexLiveTest do
   use MenschWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest

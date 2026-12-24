@@ -75,7 +75,7 @@ defmodule MenschWeb.Layouts do
               id="global-bpm"
               min="1"
               value={@bpm}
-              class="w-10 appearance-none border-0 bg-transparent p-0 text-right font-mono text-white [appearance:textfield] focus:outline-none focus:ring-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              class="w-10 appearance-none border-0 bg-transparent p-0 text-right font-mono text-white [appearance:textfield] focus:outline-none focus:ring-0 [&.-webkit-inner-spin-button]:appearance-none [&.-webkit-outer-spin-button]:appearance-none"
             />
           </form>
           <div class="ui-gap-control flex items-center">

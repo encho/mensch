@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordLabLiveTest do
+defmodule MenschWeb.Labs.ChordLiveTest do
   use MenschWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest

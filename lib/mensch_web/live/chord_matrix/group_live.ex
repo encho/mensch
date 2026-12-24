@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordMatrixGroupLive do
+defmodule MenschWeb.ChordMatrix.GroupLive do
   use MenschWeb, :live_view
 
   alias Mensch.ChordMatrices
@@ -11,18 +11,18 @@ defmodule MenschWeb.ChordMatrixGroupLive do
   alias Mensch.SampleContext
   alias Mensch.SampleBlueprint
   alias Mensch.SampleDb
-  alias MenschWeb.ChordMatrixGroupLive.NoteMatrix
+  alias MenschWeb.ChordMatrix.GroupLive.NoteMatrix
 
-  import MenschWeb.ChordMatrixGroupLive.Components
-  import MenschWeb.ChordMatrixGroupLive.Assignment
-  import MenschWeb.ChordMatrixGroupLive.BoardState
-  import MenschWeb.ChordMatrixGroupLive.Forms
-  import MenschWeb.ChordMatrixGroupLive.MatrixOps
-  import MenschWeb.ChordMatrixGroupLive.Overrides
-  import MenschWeb.ChordMatrixGroupLive.PageData
-  import MenschWeb.ChordMatrixGroupLive.PresetHelpers
-  import MenschWeb.ChordMatrixGroupLive.Selection
-  import MenschWeb.ChordMatrixGroupLive.UiState
+  import MenschWeb.ChordMatrix.GroupLive.Components
+  import MenschWeb.ChordMatrix.GroupLive.Assignment
+  import MenschWeb.ChordMatrix.GroupLive.BoardState
+  import MenschWeb.ChordMatrix.GroupLive.Forms
+  import MenschWeb.ChordMatrix.GroupLive.MatrixOps
+  import MenschWeb.ChordMatrix.GroupLive.Overrides
+  import MenschWeb.ChordMatrix.GroupLive.PageData
+  import MenschWeb.ChordMatrix.GroupLive.PresetHelpers
+  import MenschWeb.ChordMatrix.GroupLive.Selection
+  import MenschWeb.ChordMatrix.GroupLive.UiState
 
   @default_rows 2
   @default_columns 8
@@ -3373,7 +3373,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                           <th class="px-2 py-1.5 font-normal">Name</th>
                           <th class="px-2 py-1.5 font-normal">Rows</th>
                           <th class="px-2 py-1.5 font-normal">Cols</th>
-                          <th class="px-2 py-1.5 font-normal">Nr. assigned pads</th>
+                          <th class="px-2 py-1.5 font-normal">Nr.assigned pads</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -3749,7 +3749,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                 <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
                   <h4 class="font-mono text-sm text-zinc-100">Delete Matrix</h4>
                   <p class="mt-2 font-mono text-xs text-zinc-300">
-                    This will permanently delete the selected matrix from this group. Continue?
+                    This will permanently delete the selected matrix from this group.Continue?
                   </p>
 
                   <div class="mt-3 flex items-center justify-end gap-2">
@@ -3917,7 +3917,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
                           Only the first {selection_assign_capacity(
                             selected_matrix(@matrices, @selected_matrix_id),
                             @selection_assign_scope
-                          )} chord(s) will be assigned. {selection_assign_overflow_count(
+                          )} chord(s) will be assigned.{selection_assign_overflow_count(
                             selected_matrix(@matrices, @selected_matrix_id),
                             @selection_assign_scope,
                             chord_options
@@ -4328,7 +4328,7 @@ defmodule MenschWeb.ChordMatrixGroupLive do
 
           message =
             if skipped_count > 0 do
-              "Assigned #{assigned_count} chord(s) to #{target_label}. Skipped #{skipped_count} trailing chord(s)."
+              "Assigned #{assigned_count} chord(s) to #{target_label}.Skipped #{skipped_count} trailing chord(s)."
             else
               "Assigned #{assigned_count} chord(s) to #{target_label}."
             end

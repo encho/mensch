@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordMatrixShowLive do
+defmodule MenschWeb.ChordMatrix.ShowLive do
   use MenschWeb, :live_view
 
   alias Mensch.ChordMatrices
@@ -1476,7 +1476,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
 
               <div class="mt-3 flex items-center justify-between gap-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2.5">
                 <p class="font-mono text-xs text-zinc-300">
-                  Matrix settings are summarized above. Open the editor to update name, timing, and duration.
+                  Matrix settings are summarized above.Open the editor to update name, timing, and duration.
                 </p>
 
                 <button
@@ -1999,7 +1999,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
                       :if={not @show_detail_mpe_data}
                       class="rounded-sm border border-zinc-700/60 bg-zinc-950/80 p-2 font-mono text-xs text-zinc-400"
                     >
-                      MPE charts are hidden. Toggle "Show MPE Charts" to display them.
+                      MPE charts are hidden.Toggle "Show MPE Charts" to display them.
                     </div>
 
                     <div
@@ -2319,7 +2319,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
                       }
                       class="rounded-sm border border-amber-600/70 bg-amber-900/20 px-2 py-1 font-mono text-[10px] text-amber-200"
                     >
-                      Only the first {selection_assign_capacity(@record, @selection_assign_scope)} chord(s) will be assigned. {selection_assign_overflow_count(
+                      Only the first {selection_assign_capacity(@record, @selection_assign_scope)} chord(s) will be assigned.{selection_assign_overflow_count(
                         @record,
                         @selection_assign_scope,
                         chord_options
@@ -2927,7 +2927,7 @@ defmodule MenschWeb.ChordMatrixShowLive do
 
         message =
           if skipped_count > 0 do
-            "Assigned #{assigned_count} chord(s) to #{target_label}. Skipped #{skipped_count} trailing chord(s)."
+            "Assigned #{assigned_count} chord(s) to #{target_label}.Skipped #{skipped_count} trailing chord(s)."
           else
             "Assigned #{assigned_count} chord(s) to #{target_label}."
           end

@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordMatrixLive do
+defmodule MenschWeb.ChordMatrix.IndexLive do
   use MenschWeb, :live_view
 
   alias Mensch.ChordMatrixFolders

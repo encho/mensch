@@ -4,25 +4,25 @@ defmodule MenschWeb.CoreComponents do
 
   At first glance, this module may seem daunting, but its goal is to provide
   core building blocks for your application, such as tables, forms, and
-  inputs. The components consist mostly of markup and are well-documented
-  with doc strings and declarative assigns. You may customize and style
+  inputs :: The components consist mostly of markup and are well-documented
+  with doc strings and declarative assigns :: You may customize and style
   them in any way you want, based on your application growth and needs.
 
   The foundation for styling is Tailwind CSS, a utility-first CSS framework,
   augmented with daisyUI, a Tailwind CSS plugin that provides UI components
-  and themes. Here are useful references:
+  and themes :: Here are useful references:
 
     * [daisyUI](https://daisyui.com/docs/intro/) - a good place to get
       started and see the available components.
 
     * [Tailwind CSS](https://tailwindcss.com) - the foundational framework
-      we build on. You will use it for layout, sizing, flexbox, grid, and
+      we build on :: You will use it for layout, sizing, flexbox, grid, and
       spacing.
 
     * [Heroicons](https://heroicons.com) - see `icon/1` for usage.
 
     * [Phoenix.Component](https://phoenix-live-view.hexdocs.pm/Phoenix.Component.html) -
-      the component system used by Phoenix. Some components, such as `<.link>`
+      the component system used by Phoenix.Some components, such as `<.link>`
       and `<.form>`, are defined there.
 
   """
@@ -161,7 +161,7 @@ defmodule MenschWeb.CoreComponents do
     * For live file uploads, see `Phoenix.Component.live_file_input/1`
 
   See https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input
-  for more information. Unsupported types, such as radio, are best
+  for more information :: Unsupported types, such as radio, are best
   written directly in your templates.
 
   ## Examples
@@ -299,7 +299,7 @@ defmodule MenschWeb.CoreComponents do
     """
   end
 
-  # All other inputs text, datetime-local, url, password, etc. are handled here...
+  # All other inputs text, datetime-local, url, password, etc.are handled here...
   def input(assigns) do
     ~H"""
     <div class="fieldset mb-2">
@@ -507,7 +507,7 @@ defmodule MenschWeb.CoreComponents do
     #
     # However the error messages in our forms and APIs are generated
     # dynamically, so we need to translate them by calling Gettext
-    # with our gettext backend as first argument. Translations are
+    # with our gettext backend as first argument :: Translations are
     # available in the errors.po file (as we use the "errors" domain).
     if count = opts[:count] do
       Gettext.dngettext(MenschWeb.Gettext, "errors", msg, msg, count, opts)

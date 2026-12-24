@@ -3,6 +3,17 @@
   name: "Laura",
   version: 1,
   description: "C major Diatonic Chords",
+  inserted_at: "2026-12-23T12:31:15Z",
+  updated_at: "2026-12-24T10:05:43Z",
+  validity: %{
+    status: :accepted,
+    accepted_matrix_ids: ["chord_matrix_2026_12_23_12_41_57_1820"],
+    checked_at: "2026-12-24T10:05:43Z",
+    invalid_matrix_ids: []
+  },
+  matrix_ids: ["chord_matrix_2026_12_23_12_31_38_1799", "chord_matrix_2026_12_23_12_41_57_1820",
+   "chord_matrix_2026_12_24_10_05_37_8"],
+  leader_matrix_id: "chord_matrix_2026_12_24_10_05_37_8",
   manual_acceptances: %{
     "chord_matrix_2026_12_23_12_41_57_1820" => %{
       "0:0" => %{
@@ -77,26 +88,16 @@
       }
     }
   },
-  matrix_ids: ["chord_matrix_2026_12_23_12_31_38_1799", "chord_matrix_2026_12_23_12_41_57_1820"],
-  group_play_mode: true,
-  preset_default_pad_sound_mbeats: 4000,
-  preset_default_pad_total_duration_mbeats: 8000,
-  validity: %{
-    status: :accepted,
-    invalid_matrix_ids: [],
-    accepted_matrix_ids: ["chord_matrix_2026_12_23_12_41_57_1820"],
-    checked_at: "2026-12-23T12:49:00Z"
-  },
   presets: [
     %{
       id: "preset_default",
       machine: %{
-        blueprint_id: "progression__alternating_wander__dv1",
         additional_params: %{
           "direction_mode" => "up",
           "number_of_inversions" => "6",
           "pressure_attack_mbeats" => "50.0"
-        }
+        },
+        blueprint_id: "progression__alternating_wander__dv1"
       },
       name: "Arpeggio UP",
       color: nil,
@@ -106,12 +107,12 @@
     %{
       id: "steady_strum_1811",
       machine: %{
-        blueprint_id: "progression__steady_strum__strum1",
         additional_params: %{
           "pressure_attack_mbeats" => "50.0",
           "pressure_curve" => "sine",
           "velocity" => "100"
-        }
+        },
+        blueprint_id: "progression__steady_strum__strum1"
       },
       name: "Steady Strum",
       color: nil,
@@ -119,8 +120,8 @@
       pad_total_duration_mbeats: 16000
     }
   ],
-  leader_matrix_id: "chord_matrix_2026_12_23_12_31_38_1799",
   active_preset_id: "preset_default",
-  inserted_at: "2026-12-23T12:31:15Z",
-  updated_at: "2026-12-23T12:51:56Z"
+  group_play_mode: true,
+  preset_default_pad_sound_mbeats: 4000,
+  preset_default_pad_total_duration_mbeats: 8000
 }

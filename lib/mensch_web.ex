@@ -13,7 +13,7 @@ defmodule MenschWeb do
   on imports, uses and aliases.
 
   Do NOT define functions inside the quoted expressions
-  below. Instead, define additional modules and import
+  below :: Instead, define additional modules and import
   those modules here.
   """
 

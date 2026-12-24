@@ -1,4 +1,4 @@
-defmodule MenschWeb.ProgressionLiveTest do
+defmodule MenschWeb.ChordProgressions.NewLiveTest do
   use MenschWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest

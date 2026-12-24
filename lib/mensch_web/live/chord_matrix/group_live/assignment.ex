@@ -1,8 +1,8 @@
-defmodule MenschWeb.ChordMatrixGroupLive.Assignment do
+defmodule MenschWeb.ChordMatrix.GroupLive.Assignment do
   alias Mensch.ChordProgressions
   alias Mensch.Harmony.ChordSpec
-  alias MenschWeb.ChordMatrixGroupLive.Forms
-  alias MenschWeb.ChordMatrixGroupLive.Selection
+  alias MenschWeb.ChordMatrix.GroupLive.Forms
+  alias MenschWeb.ChordMatrix.GroupLive.Selection
 
   def maybe_select_assign_chord_from_preview(socket, params, progression_id, chord_index)
       when is_map(params) and is_binary(progression_id) and is_integer(chord_index) do

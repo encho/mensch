@@ -13,9 +13,6 @@
    The heroicons installation itself is managed by your mix.exs */
 @plugin "../vendor/heroicons";
 
-/* daisyUI Tailwind Plugin. */
-@plugin "../vendor/heroicons";
-
 @plugin "daisyui/packages/bundle/daisyui" {
   themes: false;
 }

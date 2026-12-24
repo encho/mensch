@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordMatrixGroupLive.PageData do
+defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
   alias Mensch.ChordMatrices
   alias Mensch.ChordMatrixFolders
   alias Mensch.Harmony.ChordMatrix

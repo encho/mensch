@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordLabLive do
+defmodule MenschWeb.Labs.ChordLive do
   @moduledoc """
   Interactive sandbox for the new isolated harmony engine.
 

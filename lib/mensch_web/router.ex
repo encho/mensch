@@ -18,15 +18,15 @@ defmodule MenschWeb.Router do
     pipe_through :browser
 
     get "/", HomeRedirectController, :index
-    live "/chord-lab", ChordLabLive
-    live "/chord-progressions", ChordProgressionsLive
-    live "/chord-progressions/new", ProgressionLive
-    live "/chord-progressions/:id", ChordProgressionShowLive
-    live "/chord-matrix", ChordMatrixLive
-    live "/chord-matrix-groups/:group_id", ChordMatrixGroupLive
-    live "/chord-matrix/:id/samples/:sample_id", HomeLive
-    live "/scale-lab", ScaleLabLive
-    live "/scale-chord-lab", ScaleChordLabLive
+    live "/chord-lab", Labs.ChordLive
+    live "/chord-progressions", ChordProgressions.IndexLive
+    live "/chord-progressions/new", ChordProgressions.NewLive
+    live "/chord-progressions/:id", ChordProgressions.ShowLive
+    live "/chord-matrix", ChordMatrix.IndexLive
+    live "/chord-matrix-groups/:group_id", ChordMatrix.GroupLive
+    live "/chord-matrix/:id/samples/:sample_id", ChordMatrix.SampleLive
+    live "/scale-lab", Labs.ScaleLive
+    live "/scale-chord-lab", Labs.ScaleChordLive
     post "/panic-stop", SafetyController, :panic_stop
     get "/exports/sample/:index/bitwig-mpe.mid", ExportController, :bitwig_mpe_midi
     get "/exports/sample/:index/mpe-events.txt", ExportController, :mpe_report

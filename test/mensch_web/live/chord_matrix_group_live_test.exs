@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordMatrixGroupLiveTest do
+defmodule MenschWeb.ChordMatrix.GroupLiveTest do
   use MenschWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
@@ -317,7 +317,7 @@ defmodule MenschWeb.ChordMatrixGroupLiveTest do
     assert has_element?(view, "#group-matrices-table-modal")
     assert has_element?(view, "#group-matrix-row-#{matrix_record.id}")
     assert has_element?(view, "#group-matrix-row-#{matrix_record.id} td", "2")
-    assert render(view) =~ "Nr. assigned pads"
+    assert render(view) =~ "Nr.assigned pads"
     assert render(view) =~ "1"
   end
 

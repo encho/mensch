@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordMatrixGroupLive.MatrixOps do
+defmodule MenschWeb.ChordMatrix.GroupLive.MatrixOps do
   alias Mensch.ChordMatrices
 
   def append_rows_until_index(%{chord_matrix: chord_matrix} = record, target_row)

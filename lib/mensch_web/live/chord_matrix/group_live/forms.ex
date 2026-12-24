@@ -1,4 +1,4 @@
-defmodule MenschWeb.ChordMatrixGroupLive.Forms do
+defmodule MenschWeb.ChordMatrix.GroupLive.Forms do
   def parse_non_negative_integer(value) when is_integer(value) and value >= 0, do: {:ok, value}
 
   def parse_non_negative_integer(value) when is_binary(value) do

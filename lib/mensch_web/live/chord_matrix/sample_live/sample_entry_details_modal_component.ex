@@ -1,4 +1,4 @@
-defmodule MenschWeb.HomeLive.SampleEntryDetailsModalComponent do
+defmodule MenschWeb.ChordMatrix.SampleLive.SampleEntryDetailsModalComponent do
   use MenschWeb, :live_component
 
   alias Mensch.Harmony.ChordSpec

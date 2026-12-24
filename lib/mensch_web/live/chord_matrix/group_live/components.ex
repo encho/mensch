@@ -1,8 +1,8 @@
-defmodule MenschWeb.ChordMatrixGroupLive.Components do
+defmodule MenschWeb.ChordMatrix.GroupLive.Components do
   use MenschWeb, :html
 
   alias Mensch.PerformanceAssembler
-  alias MenschWeb.ChordMatrixGroupLive.NoteMatrix
+  alias MenschWeb.ChordMatrix.GroupLive.NoteMatrix
 
   attr :id, :string, default: nil
   attr :type, :string, default: "button"

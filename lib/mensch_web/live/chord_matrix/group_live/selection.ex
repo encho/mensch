@@ -1,5 +1,5 @@
-defmodule MenschWeb.ChordMatrixGroupLive.Selection do
-  alias MenschWeb.ChordMatrixGroupLive.PageData
+defmodule MenschWeb.ChordMatrix.GroupLive.Selection do
+  alias MenschWeb.ChordMatrix.GroupLive.PageData
 
   def axis_selection(selected_row, selected_column) do
     cond do
