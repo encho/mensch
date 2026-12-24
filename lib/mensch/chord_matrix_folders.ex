@@ -11,15 +11,31 @@ defmodule Mensch.ChordMatrixFolders do
   alias Mensch.Harmony.ChordSpec
   alias Mensch.SampleBlueprint
 
+  @type set_record :: %{
+          id: String.t(),
+          name: String.t(),
+          description: String.t(),
+          matrix_ids: [String.t()],
+          leader_matrix_id: String.t() | nil,
+          manual_acceptances: %{optional(String.t()) => %{optional(String.t()) => map()}},
+          validity: %{
+            status: :unknown | :valid | :accepted | :invalid,
+            checked_at: String.t() | nil,
+            invalid_matrix_ids: [String.t()],
+            accepted_matrix_ids: [String.t()]
+          },
+          inserted_at: String.t(),
+          updated_at: String.t()
+        }
+
   @type folder_record :: %{
           version: pos_integer(),
           id: String.t(),
           name: String.t(),
           description: String.t(),
           group_play_mode: boolean(),
-          matrix_ids: [String.t()],
-          leader_matrix_id: String.t() | nil,
-          manual_acceptances: %{optional(String.t()) => %{optional(String.t()) => map()}},
+          sets: [set_record()],
+          active_set_id: String.t() | nil,
           presets: [map()],
           active_preset_id: String.t(),
           preset_default_pad_sound_mbeats: pos_integer(),
@@ -97,6 +113,7 @@ defmodule Mensch.ChordMatrixFolders do
 
       id = unique_id()
       now = now_iso8601()
+      default_set = default_set("Set 1", now)
 
       folder = %{
         version: @current_version,
@@ -104,9 +121,8 @@ defmodule Mensch.ChordMatrixFolders do
         name: normalized_name,
         description: "",
         group_play_mode: true,
-        matrix_ids: [],
-        leader_matrix_id: nil,
-        manual_acceptances: %{},
+        sets: [default_set],
+        active_set_id: default_set.id,
         presets: [default_preset()],
         active_preset_id: "preset_default",
         preset_default_pad_sound_mbeats: 4000,
@@ -131,19 +147,37 @@ defmodule Mensch.ChordMatrixFolders do
     with {:ok, folder} <- fetch_folder(folder_id),
          {:ok, _matrix} <- ChordMatrices.fetch_chord_matrix(matrix_id),
          false <- matrix_in_any_folder?(matrix_id),
-         false <- matrix_id in folder.matrix_ids do
-      updated_matrix_ids = folder.matrix_ids ++ [matrix_id]
+         false <- matrix_id in active_set_matrix_ids(folder) do
+      updated_matrix_ids = active_set_matrix_ids(folder) ++ [matrix_id]
 
-      updated = %{
+      leader_matrix_id =
+        normalize_leader_matrix_id(updated_matrix_ids, active_set_leader_matrix_id(folder))
+
+      manual_acceptances =
+        prune_manual_acceptances(active_set_manual_acceptances(folder), updated_matrix_ids)
+
+      validity =
+        calculate_group_validity(%{
+          matrix_ids: updated_matrix_ids,
+          leader_matrix_id: leader_matrix_id,
+          manual_acceptances: manual_acceptances
+        })
+
+      now = now_iso8601()
+
+      updated =
         folder
-        | matrix_ids: updated_matrix_ids,
-          leader_matrix_id:
-            normalize_leader_matrix_id(updated_matrix_ids, folder.leader_matrix_id),
-          manual_acceptances:
-            prune_manual_acceptances(folder.manual_acceptances, updated_matrix_ids),
-          validity: calculate_group_validity(%{folder | matrix_ids: updated_matrix_ids}),
-          updated_at: now_iso8601()
-      }
+        |> update_active_set(fn set ->
+          %{
+            set
+            | matrix_ids: updated_matrix_ids,
+              leader_matrix_id: leader_matrix_id,
+              manual_acceptances: manual_acceptances,
+              validity: validity,
+              updated_at: now
+          }
+        end)
+        |> Map.put(:updated_at, now)
 
       persist_folder(updated)
     else
@@ -159,20 +193,38 @@ defmodule Mensch.ChordMatrixFolders do
   def remove_matrix_from_folder(folder_id, matrix_id)
       when is_binary(folder_id) and is_binary(matrix_id) do
     with {:ok, folder} <- fetch_folder(folder_id),
-         true <- matrix_id in folder.matrix_ids,
+         true <- matrix_id in active_set_matrix_ids(folder),
          :ok <- ChordMatrices.delete_chord_matrix(matrix_id) do
-      updated_matrix_ids = Enum.reject(folder.matrix_ids, &(&1 == matrix_id))
+      updated_matrix_ids = Enum.reject(active_set_matrix_ids(folder), &(&1 == matrix_id))
 
-      updated = %{
+      leader_matrix_id =
+        normalize_leader_matrix_id(updated_matrix_ids, active_set_leader_matrix_id(folder))
+
+      manual_acceptances =
+        prune_manual_acceptances(active_set_manual_acceptances(folder), updated_matrix_ids)
+
+      validity =
+        calculate_group_validity(%{
+          matrix_ids: updated_matrix_ids,
+          leader_matrix_id: leader_matrix_id,
+          manual_acceptances: manual_acceptances
+        })
+
+      now = now_iso8601()
+
+      updated =
         folder
-        | matrix_ids: updated_matrix_ids,
-          leader_matrix_id:
-            normalize_leader_matrix_id(updated_matrix_ids, folder.leader_matrix_id),
-          manual_acceptances:
-            prune_manual_acceptances(folder.manual_acceptances, updated_matrix_ids),
-          validity: calculate_group_validity(%{folder | matrix_ids: updated_matrix_ids}),
-          updated_at: now_iso8601()
-      }
+        |> update_active_set(fn set ->
+          %{
+            set
+            | matrix_ids: updated_matrix_ids,
+              leader_matrix_id: leader_matrix_id,
+              manual_acceptances: manual_acceptances,
+              validity: validity,
+              updated_at: now
+          }
+        end)
+        |> Map.put(:updated_at, now)
 
       persist_folder(updated)
     else
@@ -188,15 +240,26 @@ defmodule Mensch.ChordMatrixFolders do
       when is_binary(folder_id) and is_binary(matrix_id) do
     with {:ok, folder} <- fetch_folder(folder_id),
          {:ok, normalized_matrix_id} <- parse_required_string(matrix_id),
-         true <- normalized_matrix_id in folder.matrix_ids do
-      leader_matrix_id = normalize_leader_matrix_id(folder.matrix_ids, normalized_matrix_id)
+         true <- normalized_matrix_id in active_set_matrix_ids(folder) do
+      matrix_ids = active_set_matrix_ids(folder)
+      manual_acceptances = active_set_manual_acceptances(folder)
+      leader_matrix_id = normalize_leader_matrix_id(matrix_ids, normalized_matrix_id)
 
-      updated = %{
+      validity =
+        calculate_group_validity(%{
+          matrix_ids: matrix_ids,
+          leader_matrix_id: leader_matrix_id,
+          manual_acceptances: manual_acceptances
+        })
+
+      now = now_iso8601()
+
+      updated =
         folder
-        | leader_matrix_id: leader_matrix_id,
-          validity: calculate_group_validity(%{folder | leader_matrix_id: leader_matrix_id}),
-          updated_at: now_iso8601()
-      }
+        |> update_active_set(fn set ->
+          %{set | leader_matrix_id: leader_matrix_id, validity: validity, updated_at: now}
+        end)
+        |> Map.put(:updated_at, now)
 
       persist_folder(updated)
     else
@@ -216,20 +279,25 @@ defmodule Mensch.ChordMatrixFolders do
   @spec add_matrix_to_group(String.t(), String.t()) :: {:ok, folder_record()} | {:error, term()}
   def add_matrix_to_group(group_id, matrix_id), do: add_matrix_to_folder(group_id, matrix_id)
 
-  @spec create_matrix_for_group(String.t(), integer(), integer()) ::
+  @spec create_matrix_for_group(String.t(), integer(), integer(), String.t() | nil) ::
           {:ok, %{group: folder_record(), matrix: map(), mode: :leader | :clone}}
           | {:error, term()}
-  def create_matrix_for_group(group_id, default_rows, default_columns)
+  def create_matrix_for_group(group_id, default_rows, default_columns, set_id \\ nil)
+
+  def create_matrix_for_group(group_id, default_rows, default_columns, set_id)
       when is_binary(group_id) and is_integer(default_rows) and is_integer(default_columns) do
-    with {:ok, group} <- fetch_folder(group_id) do
-      if group.matrix_ids == [] do
+    with {:ok, group} <- fetch_group_for_matrix_creation(group_id, set_id) do
+      matrix_ids = active_set_matrix_ids(group)
+
+      if matrix_ids == [] do
         with {:ok, matrix_record} <-
                ChordMatrices.create_chord_matrix(default_rows, default_columns),
              {:ok, updated_group} <- add_matrix_to_group(group_id, matrix_record.id) do
           {:ok, %{group: updated_group, matrix: matrix_record, mode: :leader}}
         end
       else
-        leader_matrix_id = normalize_leader_matrix_id(group.matrix_ids, group.leader_matrix_id)
+        leader_matrix_id =
+          normalize_leader_matrix_id(matrix_ids, active_set_leader_matrix_id(group))
 
         with true <- is_binary(leader_matrix_id) and String.trim(leader_matrix_id) != "",
              {:ok, matrix_record} <- ChordMatrices.clone_chord_matrix(leader_matrix_id),
@@ -243,7 +311,7 @@ defmodule Mensch.ChordMatrixFolders do
     end
   end
 
-  def create_matrix_for_group(_group_id, _default_rows, _default_columns),
+  def create_matrix_for_group(_group_id, _default_rows, _default_columns, _set_id),
     do: {:error, :invalid_params}
 
   @spec remove_matrix_from_group(String.t(), String.t()) ::
@@ -257,7 +325,7 @@ defmodule Mensch.ChordMatrixFolders do
   @spec delete_group(String.t()) :: {:ok, folder_record()} | {:error, term()}
   def delete_group(group_id) when is_binary(group_id) do
     with {:ok, group} <- fetch_folder(group_id),
-         :ok <- delete_group_matrices(group.matrix_ids),
+         :ok <- delete_group_matrices(all_group_matrix_ids(group)),
          :ok <- File.rm(folder_path(group_id)) do
       {:ok, group}
     else
@@ -302,6 +370,126 @@ defmodule Mensch.ChordMatrixFolders do
 
   def update_group_description(_group_id, _description), do: {:error, :invalid_params}
 
+  @spec create_group_set(String.t(), String.t() | nil, String.t() | nil) ::
+          {:ok, folder_record()} | {:error, term()}
+  def create_group_set(group_id, name \\ nil, description \\ "")
+
+  def create_group_set(group_id, name, description) when is_binary(group_id) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, normalized_description} <- parse_optional_string(description) do
+      set_name =
+        case name do
+          value when is_binary(value) ->
+            trimmed = String.trim(value)
+            if trimmed == "", do: next_set_name(group), else: trimmed
+
+          _ ->
+            next_set_name(group)
+        end
+
+      now = now_iso8601()
+      new_set = default_set(set_name, now) |> Map.put(:description, normalized_description)
+
+      updated =
+        group
+        |> Map.put(:sets, group.sets ++ [new_set])
+        |> Map.put(:active_set_id, group.active_set_id || new_set.id)
+        |> Map.put(:updated_at, now)
+
+      persist_folder(updated)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def create_group_set(_group_id, _name, _description), do: {:error, :invalid_params}
+
+  @spec set_group_active_set(String.t(), String.t()) :: {:ok, folder_record()} | {:error, term()}
+  def set_group_active_set(group_id, set_id) when is_binary(group_id) and is_binary(set_id) do
+    with {:ok, group} <- fetch_folder(group_id),
+         true <- Enum.any?(group.sets, &(&1.id == set_id)) do
+      updated =
+        group
+        |> Map.put(:active_set_id, set_id)
+        |> Map.put(:updated_at, now_iso8601())
+
+      persist_folder(updated)
+    else
+      false -> {:error, :set_not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def set_group_active_set(_group_id, _set_id), do: {:error, :invalid_params}
+
+  @spec update_group_set(String.t(), String.t(), String.t(), String.t()) ::
+          {:ok, folder_record()} | {:error, term()}
+  def update_group_set(group_id, set_id, name, description)
+      when is_binary(group_id) and is_binary(set_id) and is_binary(name) and
+             is_binary(description) do
+    with {:ok, group} <- fetch_folder(group_id),
+         {:ok, normalized_name} <- parse_required_string(name),
+         {:ok, normalized_description} <- parse_optional_string(description),
+         true <- Enum.any?(group.sets, &(&1.id == set_id)) do
+      now = now_iso8601()
+
+      sets =
+        Enum.map(group.sets, fn set ->
+          if set.id == set_id do
+            %{set | name: normalized_name, description: normalized_description, updated_at: now}
+          else
+            set
+          end
+        end)
+
+      updated =
+        group
+        |> Map.put(:sets, sets)
+        |> Map.put(:active_set_id, group.active_set_id || set_id)
+        |> Map.put(:updated_at, now)
+
+      persist_folder(updated)
+    else
+      false -> {:error, :set_not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def update_group_set(_group_id, _set_id, _name, _description), do: {:error, :invalid_params}
+
+  @spec delete_group_set(String.t(), String.t()) :: {:ok, folder_record()} | {:error, term()}
+  def delete_group_set(group_id, set_id) when is_binary(group_id) and is_binary(set_id) do
+    normalized_set_id = String.trim(set_id)
+
+    with :ok <- if(normalized_set_id != "", do: :ok, else: {:error, :invalid_params}),
+         {:ok, group} <- fetch_folder(group_id),
+         :ok <- if(length(group.sets) > 1, do: :ok, else: {:error, :minimum_sets}),
+         %{} = set_to_delete <- Enum.find(group.sets, &(&1.id == normalized_set_id)),
+         :ok <- delete_group_matrices(Map.get(set_to_delete, :matrix_ids, [])) do
+      remaining_sets = Enum.reject(group.sets, &(&1.id == normalized_set_id))
+
+      next_active_set_id =
+        if group.active_set_id == normalized_set_id do
+          remaining_sets |> List.first() |> Map.get(:id)
+        else
+          group.active_set_id
+        end
+
+      updated =
+        group
+        |> Map.put(:sets, remaining_sets)
+        |> Map.put(:active_set_id, next_active_set_id)
+        |> Map.put(:updated_at, now_iso8601())
+
+      persist_folder(updated)
+    else
+      nil -> {:error, :set_not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def delete_group_set(_group_id, _set_id), do: {:error, :invalid_params}
+
   @spec update_group_play_mode(String.t(), boolean()) :: {:ok, folder_record()} | {:error, term()}
   def update_group_play_mode(group_id, enabled)
       when is_binary(group_id) and is_boolean(enabled) do
@@ -340,13 +528,23 @@ defmodule Mensch.ChordMatrixFolders do
   @spec recalculate_group_validity(String.t()) :: {:ok, folder_record()} | {:error, term()}
   def recalculate_group_validity(group_id) when is_binary(group_id) do
     with {:ok, group} <- fetch_folder(group_id) do
-      validity = calculate_group_validity(group)
+      matrix_ids = active_set_matrix_ids(group)
+      leader_matrix_id = active_set_leader_matrix_id(group)
+      manual_acceptances = active_set_manual_acceptances(group)
 
-      updated = %{
+      validity =
+        calculate_group_validity(%{
+          matrix_ids: matrix_ids,
+          leader_matrix_id: leader_matrix_id,
+          manual_acceptances: manual_acceptances
+        })
+
+      now = now_iso8601()
+
+      updated =
         group
-        | validity: validity,
-          updated_at: now_iso8601()
-      }
+        |> update_active_set(fn set -> %{set | validity: validity, updated_at: now} end)
+        |> Map.put(:updated_at, now)
 
       persist_folder(updated)
     end
@@ -375,8 +573,8 @@ defmodule Mensch.ChordMatrixFolders do
       when is_binary(group_id) and is_binary(matrix_id) and is_integer(row) and is_integer(column) and
              row >= 0 and column >= 0 do
     with {:ok, group} <- fetch_folder(group_id),
-         true <- matrix_id in group.matrix_ids,
-         leader_id when is_binary(leader_id) <- group.leader_matrix_id,
+         true <- matrix_id in active_set_matrix_ids(group),
+         leader_id when is_binary(leader_id) <- active_set_leader_matrix_id(group),
          true <- leader_id != matrix_id,
          {:ok, leader_record} <- ChordMatrices.fetch_chord_matrix(leader_id),
          {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id),
@@ -393,7 +591,7 @@ defmodule Mensch.ChordMatrixFolders do
         position_key = position_key(row, column)
 
         matrix_overrides =
-          group.manual_acceptances
+          active_set_manual_acceptances(group)
           |> Map.get(matrix_id, %{})
           |> Map.put(position_key, %{
             leader_essence: assignment_essence(leader_assignment),
@@ -401,14 +599,27 @@ defmodule Mensch.ChordMatrixFolders do
             accepted_at: now_iso8601()
           })
 
-        manual_acceptances = Map.put(group.manual_acceptances, matrix_id, matrix_overrides)
+        manual_acceptances =
+          Map.put(active_set_manual_acceptances(group), matrix_id, matrix_overrides)
 
-        updated = %{
+        matrix_ids = active_set_matrix_ids(group)
+        leader_matrix_id = active_set_leader_matrix_id(group)
+
+        validity =
+          calculate_group_validity(%{
+            matrix_ids: matrix_ids,
+            leader_matrix_id: leader_matrix_id,
+            manual_acceptances: manual_acceptances
+          })
+
+        now = now_iso8601()
+
+        updated =
           group
-          | manual_acceptances: manual_acceptances,
-            validity: calculate_group_validity(%{group | manual_acceptances: manual_acceptances}),
-            updated_at: now_iso8601()
-        }
+          |> update_active_set(fn set ->
+            %{set | manual_acceptances: manual_acceptances, validity: validity, updated_at: now}
+          end)
+          |> Map.put(:updated_at, now)
 
         persist_folder(updated)
       end
@@ -513,26 +724,39 @@ defmodule Mensch.ChordMatrixFolders do
       when is_binary(group_id) and is_binary(matrix_id) and is_integer(row) and is_integer(column) and
              row >= 0 and column >= 0 do
     with {:ok, group} <- fetch_folder(group_id),
-         true <- matrix_id in group.matrix_ids do
+         true <- matrix_id in active_set_matrix_ids(group) do
       key = position_key(row, column)
-      matrix_overrides = group.manual_acceptances |> Map.get(matrix_id, %{})
+      current_manual_acceptances = active_set_manual_acceptances(group)
+      matrix_overrides = current_manual_acceptances |> Map.get(matrix_id, %{})
 
       if Map.has_key?(matrix_overrides, key) do
         updated_matrix_overrides = Map.delete(matrix_overrides, key)
 
         manual_acceptances =
           if map_size(updated_matrix_overrides) == 0 do
-            Map.delete(group.manual_acceptances, matrix_id)
+            Map.delete(current_manual_acceptances, matrix_id)
           else
-            Map.put(group.manual_acceptances, matrix_id, updated_matrix_overrides)
+            Map.put(current_manual_acceptances, matrix_id, updated_matrix_overrides)
           end
 
-        updated = %{
+        matrix_ids = active_set_matrix_ids(group)
+        leader_matrix_id = active_set_leader_matrix_id(group)
+
+        validity =
+          calculate_group_validity(%{
+            matrix_ids: matrix_ids,
+            leader_matrix_id: leader_matrix_id,
+            manual_acceptances: manual_acceptances
+          })
+
+        now = now_iso8601()
+
+        updated =
           group
-          | manual_acceptances: manual_acceptances,
-            validity: calculate_group_validity(%{group | manual_acceptances: manual_acceptances}),
-            updated_at: now_iso8601()
-        }
+          |> update_active_set(fn set ->
+            %{set | manual_acceptances: manual_acceptances, validity: validity, updated_at: now}
+          end)
+          |> Map.put(:updated_at, now)
 
         persist_folder(updated)
       else
@@ -875,7 +1099,7 @@ defmodule Mensch.ChordMatrixFolders do
          {:ok, normalized_preset_id} <- parse_required_string(preset_id),
          {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id) do
       cond do
-        matrix_id not in group.matrix_ids ->
+        matrix_id not in active_set_matrix_ids(group) ->
           {:error, :matrix_not_in_group}
 
         Mensch.SampleDb.has_sample_for_chord_matrix_preset?(matrix_id, normalized_preset_id) ->
@@ -910,7 +1134,8 @@ defmodule Mensch.ChordMatrixFolders do
       when is_binary(matrix_id) do
     case find_group_by_matrix_id(matrix_id) do
       {:ok, group} ->
-        leader_id = normalize_leader_matrix_id(group.matrix_ids, group.leader_matrix_id)
+        matrix_ids = active_set_matrix_ids(group)
+        leader_id = normalize_leader_matrix_id(matrix_ids, active_set_leader_matrix_id(group))
 
         cond do
           is_nil(leader_id) ->
@@ -939,7 +1164,8 @@ defmodule Mensch.ChordMatrixFolders do
       when is_binary(matrix_id) do
     case find_group_by_matrix_id(matrix_id) do
       {:ok, group} ->
-        leader_id = normalize_leader_matrix_id(group.matrix_ids, group.leader_matrix_id)
+        matrix_ids = active_set_matrix_ids(group)
+        leader_id = normalize_leader_matrix_id(matrix_ids, active_set_leader_matrix_id(group))
 
         cond do
           is_nil(leader_id) ->
@@ -981,7 +1207,8 @@ defmodule Mensch.ChordMatrixFolders do
       when is_binary(matrix_id) do
     case find_group_by_matrix_id(matrix_id) do
       {:ok, group} ->
-        leader_id = normalize_leader_matrix_id(group.matrix_ids, group.leader_matrix_id)
+        matrix_ids = active_set_matrix_ids(group)
+        leader_id = normalize_leader_matrix_id(matrix_ids, active_set_leader_matrix_id(group))
 
         cond do
           is_nil(leader_id) ->
@@ -996,7 +1223,7 @@ defmodule Mensch.ChordMatrixFolders do
                    nonconforming_expectations(leader_record.chord_matrix, chord_matrix) do
               accepted_positions =
                 accepted_positions_for_matrix(
-                  Map.get(group, :manual_acceptances, %{}),
+                  active_set_manual_acceptances(group),
                   matrix_id,
                   leader_record.chord_matrix,
                   chord_matrix,
@@ -1011,7 +1238,7 @@ defmodule Mensch.ChordMatrixFolders do
                       expected: label,
                       source:
                         accepted_override_source_for_position(
-                          Map.get(group, :manual_acceptances, %{}),
+                          active_set_manual_acceptances(group),
                           matrix_id,
                           row,
                           column
@@ -1065,7 +1292,7 @@ defmodule Mensch.ChordMatrixFolders do
   @spec grouped_matrix_ids() :: MapSet.t(String.t())
   def grouped_matrix_ids do
     list_folders()
-    |> Enum.flat_map(& &1.matrix_ids)
+    |> Enum.flat_map(&all_group_matrix_ids/1)
     |> MapSet.new()
   end
 
@@ -1097,36 +1324,33 @@ defmodule Mensch.ChordMatrixFolders do
          true <- is_binary(name) and String.trim(name) != "",
          {:ok, description} <- fetch_optional_description(record),
          {:ok, group_play_mode} <- fetch_optional_group_play_mode(record),
-         {:ok, matrix_ids} <- fetch_required_field(record, :matrix_ids),
-         true <- is_list(matrix_ids),
-         true <- Enum.all?(matrix_ids, &is_binary/1),
-         {:ok, leader_matrix_id} <- fetch_optional_leader(record),
-         {:ok, manual_acceptances} <- fetch_optional_manual_acceptances(record),
-         {:ok, presets, active_preset_id} <- fetch_optional_presets(record, matrix_ids),
+         {:ok, sets} <- fetch_required_sets(record),
+         active_set_id <- resolve_active_set_id(sets, Map.get(record, :active_set_id)),
+         {:ok, presets, active_preset_id} <-
+           fetch_optional_presets(record, sets |> Enum.flat_map(& &1.matrix_ids) |> Enum.uniq()),
          {:ok, preset_defaults} <- fetch_optional_preset_defaults(record),
-         {:ok, validity} <- fetch_optional_validity(record),
          {:ok, inserted_at} <- fetch_required_field(record, :inserted_at),
          true <- is_binary(inserted_at),
          {:ok, updated_at} <- fetch_required_field(record, :updated_at),
          true <- is_binary(updated_at) do
-      {:ok,
-       %{
-         version: version,
-         id: stored_id,
-         name: String.trim(name),
-         description: description,
-         group_play_mode: group_play_mode,
-         matrix_ids: matrix_ids,
-         leader_matrix_id: normalize_leader_matrix_id(matrix_ids, leader_matrix_id),
-         manual_acceptances: prune_manual_acceptances(manual_acceptances, matrix_ids),
-         presets: presets,
-         active_preset_id: active_preset_id,
-         preset_default_pad_sound_mbeats: preset_defaults.sound,
-         preset_default_pad_total_duration_mbeats: preset_defaults.total,
-         validity: validity,
-         inserted_at: inserted_at,
-         updated_at: updated_at
-       }}
+      folder_base = %{
+        version: version,
+        id: stored_id,
+        name: String.trim(name),
+        description: description,
+        group_play_mode: group_play_mode,
+        sets: sets,
+        active_set_id: active_set_id,
+        presets: presets,
+        active_preset_id: active_preset_id,
+        preset_default_pad_sound_mbeats: preset_defaults.sound,
+        preset_default_pad_total_duration_mbeats: preset_defaults.total,
+        validity: default_validity(),
+        inserted_at: inserted_at,
+        updated_at: updated_at
+      }
+
+      {:ok, folder_base}
     else
       false -> {:error, :invalid_folder_format}
       {:error, reason} -> {:error, reason}
@@ -1267,6 +1491,151 @@ defmodule Mensch.ChordMatrixFolders do
     end
   end
 
+  defp fetch_required_sets(record) when is_map(record) do
+    case Map.get(record, :sets) do
+      sets when is_list(sets) -> normalize_set_list(sets)
+      _ -> {:error, :invalid_folder_format}
+    end
+  end
+
+  defp normalize_set_list(sets) when is_list(sets) do
+    with {:ok, normalized} <-
+           Enum.reduce_while(sets, {:ok, []}, fn set, {:ok, acc} ->
+             case normalize_set(set) do
+               {:ok, normalized_set} -> {:cont, {:ok, acc ++ [normalized_set]}}
+               {:error, reason} -> {:halt, {:error, reason}}
+             end
+           end),
+         true <- normalized != [],
+         true <- Enum.uniq(Enum.map(normalized, & &1.id)) == Enum.map(normalized, & &1.id) do
+      {:ok, normalized}
+    else
+      false -> {:error, :invalid_folder_format}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp normalize_set(%{} = set) do
+    with {:ok, id} <- parse_required_string(to_string(Map.get(set, :id, ""))),
+         {:ok, name} <- parse_required_string(to_string(Map.get(set, :name, ""))),
+         {:ok, description} <- parse_optional_string(Map.get(set, :description, "")),
+         matrix_ids when is_list(matrix_ids) <- Map.get(set, :matrix_ids, []),
+         true <- Enum.all?(matrix_ids, &is_binary/1),
+         {:ok, leader_matrix_id} <-
+           fetch_optional_leader(%{leader_matrix_id: Map.get(set, :leader_matrix_id)}),
+         {:ok, manual_acceptances} <-
+           fetch_optional_manual_acceptances(%{
+             manual_acceptances: Map.get(set, :manual_acceptances, %{})
+           }),
+         {:ok, validity} <-
+           fetch_optional_validity(%{validity: Map.get(set, :validity, default_validity())}),
+         inserted_at when is_binary(inserted_at) <- Map.get(set, :inserted_at, now_iso8601()),
+         updated_at when is_binary(updated_at) <- Map.get(set, :updated_at, inserted_at) do
+      {:ok,
+       %{
+         id: id,
+         name: name,
+         description: description,
+         matrix_ids: matrix_ids,
+         leader_matrix_id: normalize_leader_matrix_id(matrix_ids, leader_matrix_id),
+         manual_acceptances: prune_manual_acceptances(manual_acceptances, matrix_ids),
+         validity: validity,
+         inserted_at: inserted_at,
+         updated_at: updated_at
+       }}
+    else
+      _ -> {:error, :invalid_folder_format}
+    end
+  end
+
+  defp normalize_set(_set), do: {:error, :invalid_folder_format}
+
+  defp resolve_active_set_id(sets, stored_set_id) when is_list(sets) do
+    cond do
+      is_binary(stored_set_id) and Enum.any?(sets, &(&1.id == stored_set_id)) ->
+        stored_set_id
+
+      true ->
+        sets |> List.first() |> Map.get(:id)
+    end
+  end
+
+  defp active_set(%{} = group) do
+    set_id = resolve_active_set_id(Map.get(group, :sets, []), Map.get(group, :active_set_id))
+    Enum.find(Map.get(group, :sets, []), &(&1.id == set_id))
+  end
+
+  defp active_set_matrix_ids(%{} = group) do
+    case active_set(group) do
+      %{matrix_ids: matrix_ids} when is_list(matrix_ids) -> matrix_ids
+      _ -> []
+    end
+  end
+
+  defp active_set_leader_matrix_id(%{} = group) do
+    case active_set(group) do
+      %{leader_matrix_id: leader_matrix_id} when is_binary(leader_matrix_id) -> leader_matrix_id
+      _ -> nil
+    end
+  end
+
+  defp active_set_manual_acceptances(%{} = group) do
+    case active_set(group) do
+      %{manual_acceptances: manual_acceptances} when is_map(manual_acceptances) ->
+        manual_acceptances
+
+      _ ->
+        %{}
+    end
+  end
+
+  defp update_active_set(%{} = group, update_fun) when is_function(update_fun, 1) do
+    set_id = resolve_active_set_id(Map.get(group, :sets, []), Map.get(group, :active_set_id))
+
+    updated_sets =
+      Enum.map(Map.get(group, :sets, []), fn set ->
+        if set.id == set_id, do: update_fun.(set), else: set
+      end)
+
+    group
+    |> Map.put(:sets, updated_sets)
+    |> Map.put(:active_set_id, set_id)
+  end
+
+  defp fetch_group_for_matrix_creation(group_id, nil), do: fetch_folder(group_id)
+
+  defp fetch_group_for_matrix_creation(group_id, set_id) when is_binary(set_id) do
+    with {:ok, _group} <- set_group_active_set(group_id, set_id),
+         {:ok, group} <- fetch_folder(group_id) do
+      {:ok, group}
+    end
+  end
+
+  defp next_set_name(group) do
+    "Set #{length(Map.get(group, :sets, [])) + 1}"
+  end
+
+  defp all_group_matrix_ids(group) when is_map(group) do
+    group
+    |> Map.get(:sets, [])
+    |> Enum.flat_map(&Map.get(&1, :matrix_ids, []))
+    |> Enum.uniq()
+  end
+
+  defp default_set(name, now) do
+    %{
+      id: "set_#{System.unique_integer([:positive])}",
+      name: name,
+      description: "",
+      matrix_ids: [],
+      leader_matrix_id: nil,
+      manual_acceptances: %{},
+      validity: default_validity(),
+      inserted_at: now,
+      updated_at: now
+    }
+  end
+
   defp migrated_presets([leader_id | _rest]) when is_binary(leader_id) do
     case ChordMatrices.fetch_chord_matrix(leader_id) do
       {:ok, leader_record} ->
@@ -1297,8 +1666,16 @@ defmodule Mensch.ChordMatrixFolders do
   end
 
   defp persist_folder(%{} = folder) do
-    with :ok <- write_term_file(folder_path(folder.id), folder) do
-      {:ok, folder}
+    normalized =
+      folder
+      |> Map.put(:active_set_id, resolve_active_set_id(folder.sets, folder.active_set_id))
+
+    stored =
+      normalized
+      |> Map.drop([:matrix_ids, :leader_matrix_id, :manual_acceptances])
+
+    with :ok <- write_term_file(folder_path(normalized.id), stored) do
+      {:ok, normalized}
     end
   end
 
@@ -1408,7 +1785,7 @@ defmodule Mensch.ChordMatrixFolders do
 
   defp preset_locked_by_samples?(group, preset_id)
        when is_map(group) and is_binary(preset_id) do
-    Enum.any?(group.matrix_ids, fn matrix_id ->
+    Enum.any?(all_group_matrix_ids(group), fn matrix_id ->
       Mensch.SampleDb.has_sample_for_chord_matrix_preset?(matrix_id, preset_id)
     end)
   end
@@ -1634,7 +2011,7 @@ defmodule Mensch.ChordMatrixFolders do
 
   defp find_group_by_matrix_id(matrix_id) when is_binary(matrix_id) do
     list_folders()
-    |> Enum.find(fn group -> matrix_id in group.matrix_ids end)
+    |> Enum.find(fn group -> matrix_id in all_group_matrix_ids(group) end)
     |> case do
       nil -> {:error, :not_found}
       group -> {:ok, group}
@@ -1708,8 +2085,8 @@ defmodule Mensch.ChordMatrixFolders do
   defp accept_group_matrix_axis_override(group_id, matrix_id, axis, index)
        when axis in [:row, :column] and is_integer(index) and index >= 0 do
     with {:ok, group} <- fetch_folder(group_id),
-         true <- matrix_id in group.matrix_ids,
-         leader_id when is_binary(leader_id) <- group.leader_matrix_id,
+         true <- matrix_id in active_set_matrix_ids(group),
+         leader_id when is_binary(leader_id) <- active_set_leader_matrix_id(group),
          true <- leader_id != matrix_id,
          {:ok, leader_record} <- ChordMatrices.fetch_chord_matrix(leader_id),
          {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id) do
@@ -1735,7 +2112,7 @@ defmodule Mensch.ChordMatrixFolders do
       if row_col_positions == [] and not extra_scope? do
         {:error, :scope_not_nonconforming}
       else
-        matrix_overrides = Map.get(group.manual_acceptances, matrix_id, %{})
+        matrix_overrides = Map.get(active_set_manual_acceptances(group), matrix_id, %{})
 
         merged_overrides_with_pads =
           Enum.reduce(row_col_positions, matrix_overrides, fn {{row, column}, _label}, acc ->
@@ -1765,14 +2142,27 @@ defmodule Mensch.ChordMatrixFolders do
               merged_overrides_with_pads
           end
 
-        manual_acceptances = Map.put(group.manual_acceptances, matrix_id, merged_overrides)
+        manual_acceptances =
+          Map.put(active_set_manual_acceptances(group), matrix_id, merged_overrides)
 
-        updated = %{
+        matrix_ids = active_set_matrix_ids(group)
+        leader_matrix_id = active_set_leader_matrix_id(group)
+
+        validity =
+          calculate_group_validity(%{
+            matrix_ids: matrix_ids,
+            leader_matrix_id: leader_matrix_id,
+            manual_acceptances: manual_acceptances
+          })
+
+        now = now_iso8601()
+
+        updated =
           group
-          | manual_acceptances: manual_acceptances,
-            validity: calculate_group_validity(%{group | manual_acceptances: manual_acceptances}),
-            updated_at: now_iso8601()
-        }
+          |> update_active_set(fn set ->
+            %{set | manual_acceptances: manual_acceptances, validity: validity, updated_at: now}
+          end)
+          |> Map.put(:updated_at, now)
 
         persist_folder(updated)
       end
@@ -1797,8 +2187,8 @@ defmodule Mensch.ChordMatrixFolders do
   defp accept_group_matrix_missing_dimension_override(group_id, matrix_id, axis, index)
        when axis in [:row, :column] and is_integer(index) and index >= 0 do
     with {:ok, group} <- fetch_folder(group_id),
-         true <- matrix_id in group.matrix_ids,
-         leader_id when is_binary(leader_id) <- group.leader_matrix_id,
+         true <- matrix_id in active_set_matrix_ids(group),
+         leader_id when is_binary(leader_id) <- active_set_leader_matrix_id(group),
          true <- leader_id != matrix_id,
          {:ok, leader_record} <- ChordMatrices.fetch_chord_matrix(leader_id),
          {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id),
@@ -1810,7 +2200,7 @@ defmodule Mensch.ChordMatrixFolders do
              index
            ),
          key when is_binary(key) <- missing_scope_key(axis, index) do
-      matrix_overrides = Map.get(group.manual_acceptances, matrix_id, %{})
+      matrix_overrides = Map.get(active_set_manual_acceptances(group), matrix_id, %{})
 
       merged_overrides =
         Map.put(matrix_overrides, key, %{
@@ -1818,14 +2208,27 @@ defmodule Mensch.ChordMatrixFolders do
           accepted_at: now_iso8601()
         })
 
-      manual_acceptances = Map.put(group.manual_acceptances, matrix_id, merged_overrides)
+      manual_acceptances =
+        Map.put(active_set_manual_acceptances(group), matrix_id, merged_overrides)
 
-      updated = %{
+      matrix_ids = active_set_matrix_ids(group)
+      leader_matrix_id = active_set_leader_matrix_id(group)
+
+      validity =
+        calculate_group_validity(%{
+          matrix_ids: matrix_ids,
+          leader_matrix_id: leader_matrix_id,
+          manual_acceptances: manual_acceptances
+        })
+
+      now = now_iso8601()
+
+      updated =
         group
-        | manual_acceptances: manual_acceptances,
-          validity: calculate_group_validity(%{group | manual_acceptances: manual_acceptances}),
-          updated_at: now_iso8601()
-      }
+        |> update_active_set(fn set ->
+          %{set | manual_acceptances: manual_acceptances, validity: validity, updated_at: now}
+        end)
+        |> Map.put(:updated_at, now)
 
       persist_folder(updated)
     else
@@ -1994,23 +2397,36 @@ defmodule Mensch.ChordMatrixFolders do
   defp drop_group_matrix_overrides(group_id, matrix_id, transform)
        when is_binary(group_id) and is_binary(matrix_id) and is_function(transform, 1) do
     with {:ok, group} <- fetch_folder(group_id),
-         true <- matrix_id in group.matrix_ids do
-      per_position = group.manual_acceptances |> Map.get(matrix_id, %{})
+         true <- matrix_id in active_set_matrix_ids(group) do
+      current_manual_acceptances = active_set_manual_acceptances(group)
+      per_position = current_manual_acceptances |> Map.get(matrix_id, %{})
       transformed = transform.(per_position)
 
       manual_acceptances =
         if transformed == %{} do
-          Map.delete(group.manual_acceptances, matrix_id)
+          Map.delete(current_manual_acceptances, matrix_id)
         else
-          Map.put(group.manual_acceptances, matrix_id, transformed)
+          Map.put(current_manual_acceptances, matrix_id, transformed)
         end
 
-      updated = %{
+      matrix_ids = active_set_matrix_ids(group)
+      leader_matrix_id = active_set_leader_matrix_id(group)
+
+      validity =
+        calculate_group_validity(%{
+          matrix_ids: matrix_ids,
+          leader_matrix_id: leader_matrix_id,
+          manual_acceptances: manual_acceptances
+        })
+
+      now = now_iso8601()
+
+      updated =
         group
-        | manual_acceptances: manual_acceptances,
-          validity: calculate_group_validity(%{group | manual_acceptances: manual_acceptances}),
-          updated_at: now_iso8601()
-      }
+        |> update_active_set(fn set ->
+          %{set | manual_acceptances: manual_acceptances, validity: validity, updated_at: now}
+        end)
+        |> Map.put(:updated_at, now)
 
       persist_folder(updated)
     else

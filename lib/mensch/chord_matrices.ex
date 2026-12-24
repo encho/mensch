@@ -156,6 +156,45 @@ defmodule Mensch.ChordMatrices do
 
   def clone_chord_matrix(_source_id), do: {:error, :invalid_params}
 
+  @spec replace_chord_matrix_data(String.t(), String.t()) ::
+          {:ok, chord_matrix_record()} | {:error, term()}
+  def replace_chord_matrix_data(target_id, source_id)
+      when is_binary(target_id) and is_binary(source_id) do
+    with {:ok, normalized_target_id} <- parse_required_string(target_id, "target_id"),
+         {:ok, normalized_source_id} <- parse_required_string(source_id, "source_id") do
+      if normalized_target_id == normalized_source_id do
+        {:error, :invalid_params}
+      else
+        with {:ok, source_record} <- fetch_chord_matrix(normalized_source_id),
+             {:ok, target_record} <- fetch_chord_matrix(normalized_target_id),
+             false <- SampleDb.has_samples_for_chord_matrix?(normalized_target_id) do
+          updated_record =
+            %{
+              target_record
+              | version: @current_version,
+                name: source_record.name,
+                updated_at: now_iso8601(),
+                chord_matrix: source_record.chord_matrix
+            }
+
+          with :ok <- write_term_file(chord_matrix_path(normalized_target_id), updated_record) do
+            _ =
+              Mensch.ChordMatrixFolders.recalculate_group_validity_for_matrix(
+                normalized_target_id
+              )
+
+            {:ok, updated_record}
+          end
+        else
+          true -> {:error, :matrix_locked_by_samples}
+          {:error, reason} -> {:error, reason}
+        end
+      end
+    end
+  end
+
+  def replace_chord_matrix_data(_target_id, _source_id), do: {:error, :invalid_params}
+
   @spec assign_chord_to_pad(String.t(), integer(), integer(), ChordSpec.t(), map()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
   def assign_chord_to_pad(

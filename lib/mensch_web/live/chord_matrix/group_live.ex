@@ -35,6 +35,9 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
      socket
      |> assign(:midi_status, Mensch.Midi.Connection.status())
      |> assign(:group, nil)
+     |> assign(:active_set_id, nil)
+     |> assign(:sets_with_matrices, [])
+     |> assign(:matrix_records_by_id, %{})
      |> assign(:matrices, [])
      |> assign(:samples, [])
      |> assign(:selected_matrix_id, nil)
@@ -58,11 +61,20 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
      |> assign(:matrix_pad_context_menu_x, 0)
      |> assign(:matrix_pad_context_menu_y, 0)
      |> assign(:matrix_pad_context_matrix_id, nil)
+     |> assign(:copied_matrix_id, nil)
      |> assign(:show_edit_matrix_name_modal, false)
      |> assign(:editing_matrix_name_id, nil)
      |> assign(:edit_matrix_name_form, edit_matrix_name_form("", ""))
+     |> assign(:show_edit_set_modal, false)
+     |> assign(:editing_set_id, nil)
+     |> assign(
+       :edit_set_form,
+       to_form(%{"set_id" => "", "name" => "", "description" => ""}, as: :set)
+     )
      |> assign(:show_delete_matrix_modal, false)
      |> assign(:pending_delete_matrix_id, nil)
+     |> assign(:show_delete_set_modal, false)
+     |> assign(:pending_delete_set_id, nil)
      |> assign(
        :matrix_settings_form,
        matrix_settings_form(%{
@@ -127,7 +139,12 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
       |> Map.get("matrix_id")
       |> normalize_matrix_id_param(socket.assigns.selected_matrix_id)
 
-    case load_group_page_data(group_id, selected_matrix_id) do
+    requested_set_id =
+      params
+      |> Map.get("set_id")
+      |> normalize_matrix_id_param(socket.assigns.active_set_id)
+
+    case load_group_page_data(group_id, selected_matrix_id, requested_set_id) do
       {:ok, assigns} ->
         selected_matrix = selected_matrix(assigns.matrices, assigns.selected_matrix_id)
         preset_pad_sound_mbeats = group_preset_default_pad_sound_mbeats(assigns.group)
@@ -184,30 +201,47 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   @impl true
-  def handle_event("create_group_matrix", _params, socket) do
-    case ChordMatrixFolders.create_matrix_for_group(
-           socket.assigns.group.id,
-           @default_rows,
-           @default_columns
-         ) do
-      {:ok, %{mode: mode, matrix: matrix}} ->
-        with {:ok, _renamed_matrix} <-
-               ChordMatrices.update_name(matrix.id, generated_matrix_name()),
-             {:ok, _group} <-
-               ChordMatrixFolders.set_group_leader(socket.assigns.group.id, matrix.id) do
-          message = if mode == :leader, do: "Leader matrix created", else: "Leader cloned"
+  def handle_event("create_group_matrix", params, socket) do
+    requested_set_id =
+      params
+      |> Map.get("set_id")
+      |> normalize_matrix_id_param(socket.assigns.active_set_id)
 
-          {:noreply,
-           socket
-           |> refresh_group_page_data(matrix.id)
-           |> put_flash(:info, message)}
-        else
-          {:error, reason} ->
-            {:noreply, put_flash(socket, :error, "Failed to name matrix: #{inspect(reason)}")}
-        end
+    set_activation_result =
+      case requested_set_id do
+        nil -> {:ok, socket.assigns.group}
+        set_id -> ChordMatrixFolders.set_group_active_set(socket.assigns.group.id, set_id)
+      end
 
+    with {:ok, _group} <- set_activation_result do
+      case ChordMatrixFolders.create_matrix_for_group(
+             socket.assigns.group.id,
+             @default_rows,
+             @default_columns,
+             requested_set_id
+           ) do
+        {:ok, %{mode: mode, matrix: matrix}} ->
+          with {:ok, _renamed_matrix} <-
+                 ChordMatrices.update_name(matrix.id, generated_matrix_name()),
+               {:ok, _group} <-
+                 ChordMatrixFolders.set_group_leader(socket.assigns.group.id, matrix.id) do
+            message = if mode == :leader, do: "Leader matrix created", else: "Leader cloned"
+
+            {:noreply,
+             socket
+             |> refresh_group_page_data(matrix.id)
+             |> put_flash(:info, message)}
+          else
+            {:error, reason} ->
+              {:noreply, put_flash(socket, :error, "Failed to name matrix: #{inspect(reason)}")}
+          end
+
+        {:error, reason} ->
+          {:noreply, put_flash(socket, :error, "Failed to create matrix: #{inspect(reason)}")}
+      end
+    else
       {:error, reason} ->
-        {:noreply, put_flash(socket, :error, "Failed to create matrix: #{inspect(reason)}")}
+        {:noreply, put_flash(socket, :error, "Failed to activate set: #{inspect(reason)}")}
     end
   end
 
@@ -219,11 +253,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
       ) do
     normalized_matrix_id = normalize_matrix_id_param(matrix_id)
 
-    {:noreply,
-     socket
-     |> refresh_group_page_data(normalized_matrix_id)
-     |> maybe_patch_selected_matrix_param(normalized_matrix_id)
-     |> close_matrix_pad_context_menu()}
+    apply_matrix_selection(socket, normalized_matrix_id, nil)
   end
 
   @impl true
@@ -232,19 +262,146 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   @impl true
-  def handle_event("select_matrix_quick", %{"matrix_id" => matrix_id}, socket) do
+  def handle_event("select_matrix_quick", %{"matrix_id" => matrix_id} = params, socket) do
     normalized_matrix_id = normalize_matrix_id_param(matrix_id)
+    requested_set_id = normalize_matrix_id_param(Map.get(params, "set_id"))
 
-    {:noreply,
-     socket
-     |> refresh_group_page_data(normalized_matrix_id)
-     |> maybe_patch_selected_matrix_param(normalized_matrix_id)
-     |> close_matrix_pad_context_menu()}
+    apply_matrix_selection(socket, normalized_matrix_id, requested_set_id)
   end
 
   @impl true
   def handle_event("select_matrix_quick", _params, socket) do
     {:noreply, socket}
+  end
+
+  @impl true
+  def handle_event("create_group_set", _params, socket) do
+    case ChordMatrixFolders.create_group_set(socket.assigns.group.id, nil, "") do
+      {:ok, group} ->
+        {:noreply,
+         socket
+         |> refresh_group_page_data(socket.assigns.selected_matrix_id, group.active_set_id)
+         |> put_flash(:info, "New set created")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to create set: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("activate_group_set", %{"set_id" => set_id}, socket) do
+    normalized_set_id = normalize_matrix_id_param(set_id)
+
+    case ChordMatrixFolders.set_group_active_set(socket.assigns.group.id, normalized_set_id) do
+      {:ok, _group} ->
+        {:noreply,
+         socket
+         |> refresh_group_page_data(nil, normalized_set_id)
+         |> maybe_patch_selected_matrix_param(
+           socket.assigns.selected_matrix_id,
+           normalized_set_id
+         )}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to activate set: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("open_edit_group_set_modal", %{"set_id" => set_id}, socket) do
+    normalized_set_id = normalize_matrix_id_param(set_id)
+
+    case Enum.find(socket.assigns.group.sets, &(&1.id == normalized_set_id)) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Set not found")}
+
+      set ->
+        form =
+          to_form(
+            %{"set_id" => set.id, "name" => set.name, "description" => set.description || ""},
+            as: :set
+          )
+
+        {:noreply,
+         socket
+         |> assign(:show_edit_set_modal, true)
+         |> assign(:editing_set_id, set.id)
+         |> assign(:edit_set_form, form)}
+    end
+  end
+
+  @impl true
+  def handle_event("close_edit_group_set_modal", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_edit_set_modal, false)
+     |> assign(:editing_set_id, nil)}
+  end
+
+  @impl true
+  def handle_event("save_edit_group_set_modal", %{"set" => params}, socket) do
+    set_id = normalize_matrix_id_param(Map.get(params, "set_id"))
+    name = Map.get(params, "name", "")
+    description = Map.get(params, "description", "")
+
+    case ChordMatrixFolders.update_group_set(socket.assigns.group.id, set_id, name, description) do
+      {:ok, _group} ->
+        {:noreply,
+         socket
+         |> assign(:show_edit_set_modal, false)
+         |> assign(:editing_set_id, nil)
+         |> refresh_group_page_data(
+           socket.assigns.selected_matrix_id,
+           socket.assigns.active_set_id
+         )
+         |> put_flash(:info, "Set updated")}
+
+      {:error, reason} ->
+        form = to_form(params, as: :set)
+
+        {:noreply,
+         socket
+         |> assign(:edit_set_form, form)
+         |> put_flash(:error, "Failed to update set: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("open_delete_group_set_modal", %{"set_id" => set_id}, socket) do
+    normalized_set_id = normalize_matrix_id_param(set_id)
+
+    {:noreply,
+     socket
+     |> assign(:show_delete_set_modal, true)
+     |> assign(:pending_delete_set_id, normalized_set_id)}
+  end
+
+  @impl true
+  def handle_event("open_delete_group_set_modal", _params, socket) do
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_event("close_delete_group_set_modal", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_delete_set_modal, false)
+     |> assign(:pending_delete_set_id, nil)}
+  end
+
+  @impl true
+  def handle_event("confirm_delete_group_set", _params, socket) do
+    case socket.assigns.pending_delete_set_id do
+      set_id when is_binary(set_id) and set_id != "" ->
+        {:noreply, do_delete_group_set(socket, set_id)}
+
+      _ ->
+        {:noreply,
+         socket
+         |> assign(:show_delete_set_modal, false)
+         |> assign(:pending_delete_set_id, nil)
+         |> put_flash(:error, "No set selected for deletion")}
+    end
   end
 
   @impl true
@@ -875,6 +1032,77 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
          socket
          |> close_matrix_pad_context_menu()
          |> put_flash(:error, "Select a matrix first")}
+    end
+  end
+
+  @impl true
+  def handle_event("copy_group_matrix_data", _params, socket) do
+    case socket.assigns.matrix_pad_context_matrix_id do
+      matrix_id when is_binary(matrix_id) and matrix_id != "" ->
+        {:noreply,
+         socket
+         |> assign(:copied_matrix_id, matrix_id)
+         |> close_matrix_pad_context_menu()
+         |> put_flash(:info, "Chord matrix copied")}
+
+      _ ->
+        {:noreply,
+         socket
+         |> close_matrix_pad_context_menu()
+         |> put_flash(:error, "Select a matrix first")}
+    end
+  end
+
+  @impl true
+  def handle_event("paste_group_matrix_data", _params, socket) do
+    target_id = socket.assigns.matrix_pad_context_matrix_id
+    source_id = socket.assigns.copied_matrix_id
+
+    cond do
+      not (is_binary(target_id) and target_id != "") ->
+        {:noreply,
+         socket
+         |> close_matrix_pad_context_menu()
+         |> put_flash(:error, "Select a target matrix first")}
+
+      not (is_binary(source_id) and source_id != "") ->
+        {:noreply,
+         socket
+         |> close_matrix_pad_context_menu()
+         |> put_flash(:error, "Copy a matrix first")}
+
+      source_id == target_id ->
+        {:noreply,
+         socket
+         |> close_matrix_pad_context_menu()
+         |> put_flash(:error, "Source and target matrices are the same")}
+
+      true ->
+        case ChordMatrices.replace_chord_matrix_data(target_id, source_id) do
+          {:ok, _updated_matrix} ->
+            selected_matrix_id =
+              if socket.assigns.selected_matrix_id == target_id,
+                do: target_id,
+                else: socket.assigns.selected_matrix_id
+
+            {:noreply,
+             socket
+             |> refresh_group_page_data(selected_matrix_id)
+             |> close_matrix_pad_context_menu()
+             |> put_flash(:info, "Chord matrix pasted")}
+
+          {:error, :matrix_locked_by_samples} ->
+            {:noreply,
+             socket
+             |> close_matrix_pad_context_menu()
+             |> put_flash(:error, "Target matrix is locked because samples exist")}
+
+          {:error, reason} ->
+            {:noreply,
+             socket
+             |> close_matrix_pad_context_menu()
+             |> put_flash(:error, "Failed to paste matrix: #{inspect(reason)}")}
+        end
     end
   end
 
@@ -2270,21 +2498,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
             <p class="font-mono text-xs text-zinc-400">
               {if @group, do: group_description_text(@group), else: ""}
             </p>
-            <div :if={@group} class="flex flex-wrap items-center gap-2 pt-1">
-              <span
-                id="group-validity-badge"
-                class={[
-                  "rounded-sm border px-2 py-1 font-mono text-[10px]",
-                  group_validity_badge_class(@group)
-                ]}
-              >
-                {group_validity_label(@group)}
-              </span>
-
-              <span class="rounded-sm border border-zinc-700/80 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-300">
-                {length(@matrices)} matrices
-              </span>
-            </div>
           </div>
 
           <div :if={@group} class="shrink-0">
@@ -2341,10 +2554,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
             </div>
           </div>
 
-          <div
-            :if={@matrices != []}
-            class="space-y-4"
-          >
+          <div class="space-y-4">
             <div class="flex flex-col gap-6 xl:flex-row">
               <div class="space-y-2 xl:basis-[62%] xl:max-w-[62%] xl:flex-none">
                 <div class="space-y-5">
@@ -2425,54 +2635,113 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                     <div
                       id="group-matrix-pad-context-layer"
                       phx-hook="MatrixPadContextMenu"
-                      class="flex flex-wrap gap-2"
+                      class="space-y-3"
                     >
-                      <div class="contents">
-                        <button
-                          :for={matrix <- @matrices}
-                          id={"group-matrix-tab-#{matrix.id}"}
-                          type="button"
-                          phx-click="select_matrix_quick"
-                          phx-value-matrix_id={matrix.id}
-                          data-matrix-pad-id={matrix.id}
-                          class={[
-                            "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
-                            if(@selected_matrix_id == matrix.id,
-                              do:
-                                "border-cyan-200 bg-cyan-950/55 text-cyan-100 ring-2 ring-cyan-300/70",
-                              else:
-                                "border-zinc-700/80 bg-zinc-900/65 text-zinc-300 hover:-translate-y-0.5 hover:border-cyan-500/70 hover:text-cyan-200"
-                            )
-                          ]}
-                        >
-                          <span class={[
-                            "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
-                            matrix_validity_indicator_class(@group, matrix.id)
-                          ]}></span>
+                      <div
+                        :for={set <- @sets_with_matrices}
+                        id={"group-set-row-#{set.id}"}
+                        class="space-y-2"
+                      >
+                        <div class="flex items-center justify-between gap-2 rounded-sm border border-zinc-700/60 bg-zinc-900/45 px-2 py-1.5">
+                          <div class="min-w-0">
+                            <p class="truncate font-mono text-[11px] uppercase tracking-wide text-zinc-200">
+                              {set.name}
+                            </p>
+                            <p class="truncate font-mono text-[10px] text-zinc-400">
+                              {set.description}
+                            </p>
+                          </div>
 
-                          <.pad_label>
-                            {matrix.name}
-                          </.pad_label>
-                        </button>
+                          <div class="flex items-center gap-1.5">
+                            <span class={[
+                              "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
+                              group_validity_badge_class(%{validity: set.validity})
+                            ]}>
+                              {group_validity_label(%{validity: set.validity})}
+                            </span>
 
-                        <button
-                          id="group-matrix-tab-new"
-                          type="button"
-                          phx-click="create_group_matrix"
-                          class="h-24 w-24 rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[11px] uppercase tracking-wide text-cyan-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-50"
-                        >
-                          <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
-                            <span class="text-base leading-none">+</span>
-                            <span>New Matrix</span>
-                          </span>
-                        </button>
+                            <button
+                              type="button"
+                              phx-click="open_edit_group_set_modal"
+                              phx-value-set_id={set.id}
+                              class="rounded-sm border border-zinc-700/80 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-200 transition-colors duration-150 hover:border-zinc-500"
+                            >
+                              Edit
+                            </button>
+
+                            <button
+                              id={"delete-group-set-#{set.id}"}
+                              type="button"
+                              phx-click="open_delete_group_set_modal"
+                              phx-value-set_id={set.id}
+                              class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
+                              disabled={length(@group.sets) <= 1}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+
+                        <div class="flex flex-wrap gap-2">
+                          <button
+                            :for={matrix <- set_matrix_records(set)}
+                            id={"group-matrix-tab-#{matrix.id}"}
+                            type="button"
+                            phx-click="select_matrix_quick"
+                            phx-value-matrix_id={matrix.id}
+                            phx-value-set_id={set.id}
+                            data-matrix-pad-id={matrix.id}
+                            class={[
+                              "relative h-24 w-24 overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
+                              if(@selected_matrix_id == matrix.id,
+                                do:
+                                  "border-cyan-200 bg-cyan-950/55 text-cyan-100 ring-2 ring-cyan-300/70",
+                                else:
+                                  "border-zinc-700/80 bg-zinc-900/65 text-zinc-300 hover:-translate-y-0.5 hover:border-cyan-500/70 hover:text-cyan-200"
+                              )
+                            ]}
+                          >
+                            <span class={[
+                              "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
+                              set_matrix_status_dot_class(set, matrix.id)
+                            ]}></span>
+
+                            <.pad_label>
+                              {matrix.name}
+                            </.pad_label>
+                          </button>
+
+                          <button
+                            id={"group-matrix-tab-new-#{set.id}"}
+                            type="button"
+                            phx-click="create_group_matrix"
+                            phx-value-set_id={set.id}
+                            class="h-24 w-24 rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[11px] uppercase tracking-wide text-cyan-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-50"
+                          >
+                            <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
+                              <span class="text-base leading-none">+</span>
+                              <span>New Matrix</span>
+                            </span>
+                          </button>
+                        </div>
                       </div>
+
+                      <button
+                        id="group-set-new"
+                        type="button"
+                        phx-click="create_group_set"
+                        class="w-full rounded-sm border border-dashed border-emerald-500/70 bg-zinc-900/65 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wide text-emerald-100 transition-colors duration-150 hover:border-emerald-300 hover:text-emerald-50"
+                      >
+                        + New Set
+                      </button>
                     </div>
                   </div>
                 </div>
 
                 <.heading3 id="active-matrix-title">
-                  {selected_matrix(@matrices, @selected_matrix_id).name}
+                  {if selected = selected_matrix(@matrices, @selected_matrix_id),
+                    do: selected.name,
+                    else: "No Matrix Selected"}
                 </.heading3>
 
                 <div
@@ -3499,10 +3768,31 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                 </p>
 
                 <button
+                  id="matrix-pad-context-copy"
+                  type="button"
+                  phx-click="copy_group_matrix_data"
+                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                >
+                  <span>Copy Matrix Data</span>
+                  <.icon name="hero-document-duplicate" class="size-3" />
+                </button>
+
+                <button
+                  id="matrix-pad-context-paste"
+                  type="button"
+                  phx-click="paste_group_matrix_data"
+                  disabled={not (is_binary(@copied_matrix_id) and @copied_matrix_id != "")}
+                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <span>Paste Matrix Data</span>
+                  <.icon name="hero-clipboard-document-check" class="size-3" />
+                </button>
+
+                <button
                   id="matrix-pad-context-make-leader"
                   type="button"
                   phx-click="make_group_matrix_leader"
-                  disabled={@group.leader_matrix_id == @matrix_pad_context_matrix_id}
+                  disabled={active_leader_matrix_id(@group) == @matrix_pad_context_matrix_id}
                   class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <span>Make Leader</span>
@@ -3530,6 +3820,66 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                   <span>Delete Matrix</span>
                   <.icon name="hero-trash" class="size-3" />
                 </button>
+              </div>
+            <% end %>
+
+            <%= if @show_edit_set_modal do %>
+              <div
+                id="group-set-edit-modal"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+              >
+                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 class="font-mono text-sm text-zinc-100">Edit Set</h4>
+                      <p class="mt-1 font-mono text-xs text-zinc-400">
+                        Update set name and description.
+                      </p>
+                    </div>
+
+                    <button
+                      id="group-set-edit-modal-close"
+                      type="button"
+                      phx-click="close_edit_group_set_modal"
+                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <.form
+                    for={@edit_set_form}
+                    id="group-set-edit-form"
+                    phx-submit="save_edit_group_set_modal"
+                    class="mt-3 space-y-3"
+                  >
+                    <.input field={@edit_set_form[:set_id]} type="hidden" />
+                    <.input field={@edit_set_form[:name]} type="text" label="Set Name" required />
+                    <.input
+                      field={@edit_set_form[:description]}
+                      type="text"
+                      label="Set Description"
+                    />
+
+                    <div class="flex items-center justify-end gap-2">
+                      <button
+                        id="group-set-edit-cancel"
+                        type="button"
+                        phx-click="close_edit_group_set_modal"
+                        class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        id="group-set-edit-save"
+                        type="submit"
+                        class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                      >
+                        Save Set
+                      </button>
+                    </div>
+                  </.form>
+                </div>
               </div>
             <% end %>
 
@@ -3774,6 +4124,39 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
               </div>
             <% end %>
 
+            <%= if @show_delete_set_modal do %>
+              <div
+                id="delete-set-modal"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+              >
+                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <h4 class="font-mono text-sm text-zinc-100">Delete Set</h4>
+                  <p class="mt-2 font-mono text-xs text-zinc-300">
+                    This will permanently delete the selected set and all matrices in it. Continue?
+                  </p>
+
+                  <div class="mt-3 flex items-center justify-end gap-2">
+                    <button
+                      id="delete-set-cancel"
+                      type="button"
+                      phx-click="close_delete_group_set_modal"
+                      class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      id="delete-set-confirm"
+                      type="button"
+                      phx-click="confirm_delete_group_set"
+                      class="rounded-sm border border-rose-600/90 bg-rose-900/30 px-2.5 py-1.5 font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-400"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              </div>
+            <% end %>
+
             <%= if @bulk_assign_confirm do %>
               <div
                 id="bulk-assign-modal"
@@ -4000,8 +4383,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     """
   end
 
-  defp refresh_group_page_data(socket, selected_matrix_id) do
-    case load_group_page_data(socket.assigns.group.id, selected_matrix_id) do
+  defp refresh_group_page_data(socket, selected_matrix_id, requested_set_id \\ nil) do
+    case load_group_page_data(socket.assigns.group.id, selected_matrix_id, requested_set_id) do
       {:ok, assigns} ->
         matrix = selected_matrix(assigns.matrices, assigns.selected_matrix_id)
 
@@ -4048,10 +4431,27 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     end
   end
 
-  defp maybe_patch_selected_matrix_param(socket, nil), do: socket
+  defp maybe_patch_selected_matrix_param(socket, matrix_id) do
+    maybe_patch_selected_matrix_param(socket, matrix_id, socket.assigns.active_set_id)
+  end
 
-  defp maybe_patch_selected_matrix_param(socket, matrix_id) when is_binary(matrix_id) do
-    params = %{"matrix_id" => matrix_id}
+  defp maybe_patch_selected_matrix_param(socket, nil, set_id) do
+    params =
+      case normalize_matrix_id_param(set_id) do
+        nil -> %{}
+        normalized_set_id -> %{"set_id" => normalized_set_id}
+      end
+
+    push_patch(socket, to: ~p"/chord-matrix-groups/#{socket.assigns.group.id}?#{params}")
+  end
+
+  defp maybe_patch_selected_matrix_param(socket, matrix_id, set_id) when is_binary(matrix_id) do
+    params =
+      case normalize_matrix_id_param(set_id) do
+        nil -> %{"matrix_id" => matrix_id}
+        normalized_set_id -> %{"matrix_id" => matrix_id, "set_id" => normalized_set_id}
+      end
+
     push_patch(socket, to: ~p"/chord-matrix-groups/#{socket.assigns.group.id}?#{params}")
   end
 
@@ -4068,6 +4468,72 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
       normalized -> normalized
     end
   end
+
+  defp apply_matrix_selection(socket, normalized_matrix_id, requested_set_id) do
+    resolved_set_id =
+      case requested_set_id do
+        nil -> matrix_set_id(socket.assigns.sets_with_matrices, normalized_matrix_id)
+        value -> value
+      end
+
+    set_activation_result =
+      cond do
+        is_binary(resolved_set_id) and resolved_set_id != socket.assigns.active_set_id ->
+          ChordMatrixFolders.set_group_active_set(socket.assigns.group.id, resolved_set_id)
+
+        true ->
+          {:ok, socket.assigns.group}
+      end
+
+    case set_activation_result do
+      {:ok, _group} ->
+        {:noreply,
+         socket
+         |> refresh_group_page_data(normalized_matrix_id, resolved_set_id)
+         |> maybe_patch_selected_matrix_param(normalized_matrix_id, resolved_set_id)
+         |> close_matrix_pad_context_menu()}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to select matrix: #{inspect(reason)}")}
+    end
+  end
+
+  defp matrix_set_id(sets, matrix_id) when is_list(sets) and is_binary(matrix_id) do
+    sets
+    |> Enum.find(fn set ->
+      set
+      |> Map.get(:matrix_records, [])
+      |> Enum.any?(&(&1.id == matrix_id))
+    end)
+    |> case do
+      %{id: set_id} -> set_id
+      _ -> nil
+    end
+  end
+
+  defp matrix_set_id(_sets, _matrix_id), do: nil
+
+  defp set_matrix_records(set) when is_map(set), do: Map.get(set, :matrix_records, [])
+
+  defp set_matrix_status_dot_class(set, matrix_id) when is_map(set) and is_binary(matrix_id) do
+    validity = Map.get(set, :validity, %{})
+
+    cond do
+      Map.get(set, :leader_matrix_id) == matrix_id ->
+        "border border-emerald-300 bg-emerald-300"
+
+      matrix_id in Map.get(validity, :invalid_matrix_ids, []) ->
+        "border border-rose-400 bg-transparent"
+
+      matrix_id in Map.get(validity, :accepted_matrix_ids, []) ->
+        "border border-amber-300 bg-transparent"
+
+      true ->
+        "border border-emerald-300 bg-transparent"
+    end
+  end
+
+  defp set_matrix_status_dot_class(_set, _matrix_id), do: "border border-zinc-500 bg-transparent"
 
   defp do_delete_group_matrix(socket, matrix_id) when is_binary(matrix_id) do
     next_selected_matrix_id =
@@ -4096,6 +4562,36 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
         |> assign(:show_delete_matrix_modal, false)
         |> assign(:pending_delete_matrix_id, nil)
         |> put_flash(:error, "Failed to delete matrix: #{inspect(reason)}")
+    end
+  end
+
+  defp do_delete_group_set(socket, set_id) when is_binary(set_id) do
+    case ChordMatrixFolders.delete_group_set(socket.assigns.group.id, set_id) do
+      {:ok, group} ->
+        socket
+        |> assign(:show_delete_set_modal, false)
+        |> assign(:pending_delete_set_id, nil)
+        |> refresh_group_page_data(nil, group.active_set_id)
+        |> maybe_patch_selected_matrix_param(nil, group.active_set_id)
+        |> put_flash(:info, "Set deleted")
+
+      {:error, :minimum_sets} ->
+        socket
+        |> assign(:show_delete_set_modal, false)
+        |> assign(:pending_delete_set_id, nil)
+        |> put_flash(:error, "At least one set is required")
+
+      {:error, :set_not_found} ->
+        socket
+        |> assign(:show_delete_set_modal, false)
+        |> assign(:pending_delete_set_id, nil)
+        |> put_flash(:error, "Set not found")
+
+      {:error, reason} ->
+        socket
+        |> assign(:show_delete_set_modal, false)
+        |> assign(:pending_delete_set_id, nil)
+        |> put_flash(:error, "Failed to delete set: #{inspect(reason)}")
     end
   end
 
@@ -4223,7 +4719,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   defp fetch_group_matrix_records(group) do
-    group.matrix_ids
+    active_set_matrix_ids(group)
     |> Enum.reduce_while({:ok, []}, fn matrix_id, {:ok, acc} ->
       case ChordMatrices.fetch_chord_matrix(matrix_id) do
         {:ok, matrix_record} -> {:cont, {:ok, [matrix_record | acc]}}
@@ -4241,6 +4737,20 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
       {:error, :matrix_locked_by_samples}
     else
       :ok
+    end
+  end
+
+  defp active_set_matrix_ids(%{} = group) do
+    case Enum.find(group.sets, &(&1.id == group.active_set_id)) do
+      %{matrix_ids: matrix_ids} when is_list(matrix_ids) -> matrix_ids
+      _ -> []
+    end
+  end
+
+  defp active_leader_matrix_id(%{} = group) do
+    case Enum.find(group.sets, &(&1.id == group.active_set_id)) do
+      %{leader_matrix_id: leader_matrix_id} when is_binary(leader_matrix_id) -> leader_matrix_id
+      _ -> nil
     end
   end
 

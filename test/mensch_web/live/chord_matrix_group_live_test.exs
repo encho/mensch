@@ -96,8 +96,9 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert render(group_view) =~ "Leader matrix created"
 
     assert {:ok, persisted_group} = ChordMatrixFolders.fetch_group(group.id)
-    assert length(persisted_group.matrix_ids) == 1
-    assert persisted_group.leader_matrix_id == hd(persisted_group.matrix_ids)
+    set = active_set_record(persisted_group)
+    assert length(set.matrix_ids) == 1
+    assert set.leader_matrix_id == hd(set.matrix_ids)
   end
 
   test "renames a matrix from matrix pad context menu", %{conn: conn} do
@@ -165,7 +166,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     refute has_element?(view, "#group-matrix-tab-#{follower_record.id}")
 
     assert {:ok, persisted_group} = ChordMatrixFolders.fetch_group(group.id)
-    assert persisted_group.matrix_ids == [leader_record.id]
+    assert active_set_record(persisted_group).matrix_ids == [leader_record.id]
   end
 
   test "does not render chord progressions section on group page", %{conn: conn} do
@@ -249,9 +250,21 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     |> element("#group-matrix-tab-#{follower_record.id}")
     |> render_click()
 
-    assert_patch(view, ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}")
+    set_id =
+      with {:ok, persisted_group_after_click} <- ChordMatrixFolders.fetch_group(group.id),
+           id when is_binary(id) <- persisted_group_after_click.active_set_id do
+        id
+      else
+        _ -> ""
+      end
+
+    assert_patch(
+      view,
+      ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{follower_record.id}&set_id=#{set_id}"
+    )
+
     assert {:ok, persisted_group} = ChordMatrixFolders.fetch_group(group.id)
-    assert persisted_group.leader_matrix_id == leader_record.id
+    assert active_set_record(persisted_group).leader_matrix_id == leader_record.id
 
     {:ok, default_reloaded_view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
     assert has_element?(default_reloaded_view, "#active-matrix-title", leader_record.name)
@@ -289,8 +302,262 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     |> render_click()
 
     assert {:ok, group_after_make_leader} = ChordMatrixFolders.fetch_group(group.id)
-    assert group_after_make_leader.leader_matrix_id == follower_record.id
+    assert active_set_record(group_after_make_leader).leader_matrix_id == follower_record.id
     assert has_element?(view, "#active-matrix-title", leader_record.name)
+  end
+
+  test "deletes active set and falls back to remaining set", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Delete Set")
+
+    assert {:ok, %{matrix: default_matrix}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, group_with_second_set} =
+             ChordMatrixFolders.create_group_set(group.id, "Set 2", "")
+
+    second_set_id =
+      group_with_second_set.sets
+      |> Enum.find(&(&1.name == "Set 2"))
+      |> Map.fetch!(:id)
+
+    assert {:ok, %{matrix: second_set_matrix}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2, second_set_id)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#delete-group-set-#{second_set_id}")
+    |> render_click()
+
+    assert has_element?(view, "#delete-set-modal")
+
+    view
+    |> element("#delete-set-confirm")
+    |> render_click()
+
+    assert render(view) =~ "Set deleted"
+
+    assert {:ok, persisted_group} = ChordMatrixFolders.fetch_group(group.id)
+    assert length(persisted_group.sets) == 1
+    refute Enum.any?(persisted_group.sets, &(&1.id == second_set_id))
+    assert persisted_group.active_set_id == hd(persisted_group.sets).id
+    assert default_matrix.id in hd(persisted_group.sets).matrix_ids
+    assert {:error, :not_found} = ChordMatrices.fetch_chord_matrix(second_set_matrix.id)
+  end
+
+  test "creating set keeps existing set visible and matrix ownership isolated", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Isolation")
+
+    assert {:ok, %{matrix: original_matrix}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, group_before_set_create} = ChordMatrixFolders.fetch_group(group.id)
+    original_set_id = group_before_set_create.active_set_id
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-set-new")
+    |> render_click()
+
+    assert {:ok, group_after_set_create} = ChordMatrixFolders.fetch_group(group.id)
+    original_set = Enum.find(group_after_set_create.sets, &(&1.id == original_set_id))
+    new_set = Enum.find(group_after_set_create.sets, &(&1.id != original_set_id))
+
+    assert is_map(original_set)
+    assert is_map(new_set)
+
+    assert has_element?(view, "#group-set-row-#{original_set.id}")
+
+    assert has_element?(
+             view,
+             "#group-set-row-#{original_set.id} #group-matrix-tab-#{original_matrix.id}"
+           )
+
+    refute has_element?(
+             view,
+             "#group-set-row-#{new_set.id} #group-matrix-tab-#{original_matrix.id}"
+           )
+
+    view
+    |> element("#group-matrix-tab-new-#{new_set.id}")
+    |> render_click()
+
+    assert {:ok, group_after_new_set_matrix} = ChordMatrixFolders.fetch_group(group.id)
+
+    original_set_after_new =
+      Enum.find(group_after_new_set_matrix.sets, &(&1.id == original_set.id))
+
+    new_set_after_new = Enum.find(group_after_new_set_matrix.sets, &(&1.id == new_set.id))
+
+    assert length(original_set_after_new.matrix_ids) == 1
+    assert original_matrix.id in original_set_after_new.matrix_ids
+    assert length(new_set_after_new.matrix_ids) == 1
+
+    new_set_matrix_id = hd(new_set_after_new.matrix_ids)
+
+    assert has_element?(
+             view,
+             "#group-set-row-#{new_set.id} #group-matrix-tab-#{new_set_matrix_id}"
+           )
+
+    refute has_element?(
+             view,
+             "#group-set-row-#{original_set.id} #group-matrix-tab-#{new_set_matrix_id}"
+           )
+
+    view
+    |> element("#group-matrix-tab-new-#{original_set.id}")
+    |> render_click()
+
+    assert {:ok, group_after_original_set_add} = ChordMatrixFolders.fetch_group(group.id)
+    original_set_final = Enum.find(group_after_original_set_add.sets, &(&1.id == original_set.id))
+    new_set_final = Enum.find(group_after_original_set_add.sets, &(&1.id == new_set.id))
+
+    assert length(original_set_final.matrix_ids) == 2
+    assert length(new_set_final.matrix_ids) == 1
+    assert new_set_matrix_id in new_set_final.matrix_ids
+    refute new_set_matrix_id in original_set_final.matrix_ids
+  end
+
+  test "clicking matrix in another set auto-activates that set", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Auto Activate")
+
+    assert {:ok, %{matrix: original_matrix}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, group_with_second_set} =
+             ChordMatrixFolders.create_group_set(group.id, "Set 2", "")
+
+    second_set_id =
+      group_with_second_set.sets
+      |> Enum.find(&(&1.name == "Set 2"))
+      |> Map.fetch!(:id)
+
+    assert {:ok, %{matrix: second_set_matrix}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2, second_set_id)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{original_matrix.id}")
+    |> render_click()
+
+    assert {:ok, persisted_group_after_click} = ChordMatrixFolders.fetch_group(group.id)
+    assert persisted_group_after_click.active_set_id != second_set_id
+
+    original_set_id = persisted_group_after_click.active_set_id
+
+    assert_patch(
+      view,
+      ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{original_matrix.id}&set_id=#{original_set_id}"
+    )
+
+    view
+    |> element("#group-matrix-tab-#{second_set_matrix.id}")
+    |> render_click()
+
+    assert {:ok, persisted_group_after_second_click} = ChordMatrixFolders.fetch_group(group.id)
+    assert persisted_group_after_second_click.active_set_id == second_set_id
+
+    assert_patch(
+      view,
+      ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{second_set_matrix.id}&set_id=#{second_set_id}"
+    )
+  end
+
+  test "creating a new empty set keeps active set anchored to selected matrix", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Selection Anchor")
+
+    assert {:ok, %{matrix: leader_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-matrix-tab-#{leader_record.id}")
+    |> render_click()
+
+    assert {:ok, group_before_new_set} = ChordMatrixFolders.fetch_group(group.id)
+    selected_set_id = group_before_new_set.active_set_id
+
+    view
+    |> element("#group-set-new")
+    |> render_click()
+
+    assert {:ok, group_after_new_set} = ChordMatrixFolders.fetch_group(group.id)
+    assert group_after_new_set.active_set_id == selected_set_id
+  end
+
+  test "selected matrix set wins over conflicting set_id query param", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Query Priority")
+
+    assert {:ok, %{matrix: first_set_matrix}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, group_with_second_set} =
+             ChordMatrixFolders.create_group_set(group.id, "Set 2", "")
+
+    second_set_id =
+      group_with_second_set.sets
+      |> Enum.find(&(&1.name == "Set 2"))
+      |> Map.fetch!(:id)
+
+    assert {:ok, _second_set_matrix} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2, second_set_id)
+
+    {:ok, _view, _html} =
+      live(
+        conn,
+        ~p"/chord-matrix-groups/#{group.id}?matrix_id=#{first_set_matrix.id}&set_id=#{second_set_id}"
+      )
+
+    assert {:ok, persisted_group} = ChordMatrixFolders.fetch_group(group.id)
+    assert persisted_group.active_set_id != second_set_id
+  end
+
+  test "copies and pastes full matrix data via context menu", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Copy Paste")
+
+    assert {:ok, %{matrix: source_matrix}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, %{matrix: target_matrix}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _} = ChordMatrices.update_name(source_matrix.id, "Source Matrix")
+    assert {:ok, _} = ChordMatrices.update_name(target_matrix.id, "Target Matrix")
+
+    assert {:ok, _} =
+             ChordMatrices.assign_chord_to_pad(source_matrix.id, 0, 0, chord(:c, :maj7), %{})
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    render_hook(view, "open_group_matrix_pad_context_menu", %{
+      "x" => "120",
+      "y" => "130",
+      "matrix_id" => source_matrix.id
+    })
+
+    view
+    |> element("#matrix-pad-context-copy")
+    |> render_click()
+
+    render_hook(view, "open_group_matrix_pad_context_menu", %{
+      "x" => "140",
+      "y" => "150",
+      "matrix_id" => target_matrix.id
+    })
+
+    view
+    |> element("#matrix-pad-context-paste")
+    |> render_click()
+
+    assert {:ok, source_after} = ChordMatrices.fetch_chord_matrix(source_matrix.id)
+    assert {:ok, target_after} = ChordMatrices.fetch_chord_matrix(target_matrix.id)
+
+    assert target_after.name == source_after.name
+    assert target_after.chord_matrix == source_after.chord_matrix
   end
 
   test "opens chord matrices table modal with dimensions and assigned count", %{conn: conn} do
@@ -688,7 +955,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     refute has_element?(view, "#group-pad-accepted-hint-0-0")
 
     assert {:ok, persisted_group} = ChordMatrixFolders.fetch_group(group.id)
-    assert Map.get(persisted_group, :manual_acceptances, %{}) == %{}
+    assert active_set_record(persisted_group).manual_acceptances == %{}
   end
 
   test "removing a row drops manual acceptances on removed pads", %{conn: conn} do
@@ -746,7 +1013,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     refute has_element?(view, "#group-pad-accepted-hint-1-0")
 
     assert {:ok, persisted_group} = ChordMatrixFolders.fetch_group(group.id)
-    assert Map.get(persisted_group, :manual_acceptances, %{}) == %{}
+    assert active_set_record(persisted_group).manual_acceptances == %{}
   end
 
   test "toggles play mode globally on group", %{conn: conn} do
@@ -1027,5 +1294,9 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
       octave: 4,
       inversion: 0
     })
+  end
+
+  defp active_set_record(group) do
+    Enum.find(group.sets, &(&1.id == group.active_set_id)) || List.first(group.sets)
   end
 end

@@ -3,25 +3,42 @@
   name: "C Major Diatonic Set",
   version: 1,
   description: "A C Major Diatonic performance set.",
-  manual_acceptances: %{},
-  matrix_ids: [
-    "chord_matrix_2026_12_21_20_44_22_2872",
-    "chord_matrix_2026_12_21_20_52_41_2965",
-    "chord_matrix_2026_12_21_20_58_45_2988",
-    "chord_matrix_2026_12_21_21_12_38_4",
-    "chord_matrix_2026_12_21_21_30_52_71",
-    "chord_matrix_2026_12_21_21_34_58_72",
-    "chord_matrix_2026_12_21_21_43_09_98"
+  sets: [
+    %{
+      id: "set_default",
+      name: "Set 1",
+      description: "",
+      matrix_ids: [
+        "chord_matrix_2026_12_21_20_44_22_2872",
+        "chord_matrix_2026_12_21_20_52_41_2965",
+        "chord_matrix_2026_12_21_20_58_45_2988",
+        "chord_matrix_2026_12_21_21_12_38_4",
+        "chord_matrix_2026_12_21_21_30_52_71",
+        "chord_matrix_2026_12_21_21_34_58_72",
+        "chord_matrix_2026_12_21_21_43_09_98"
+      ],
+      leader_matrix_id: "chord_matrix_2026_12_21_20_44_22_2872",
+      manual_acceptances: %{},
+      validity: %{
+        status: :invalid,
+        checked_at: "2026-12-22T14:37:54Z",
+        invalid_matrix_ids: ["chord_matrix_2026_12_21_20_52_41_2965"],
+        accepted_matrix_ids: []
+      },
+      inserted_at: "2026-12-06T15:46:10Z",
+      updated_at: "2026-12-24T10:27:18Z"
+    }
   ],
-  group_play_mode: true,
-  preset_default_pad_sound_mbeats: 2000,
-  preset_default_pad_total_duration_mbeats: 4000,
   validity: %{
     status: :invalid,
+    checked_at: "2026-12-22T14:37:54Z",
     invalid_matrix_ids: ["chord_matrix_2026_12_21_20_52_41_2965"],
-    accepted_matrix_ids: [],
-    checked_at: "2026-12-22T14:37:54Z"
+    accepted_matrix_ids: []
   },
+  inserted_at: "2026-12-06T15:46:10Z",
+  updated_at: "2026-12-24T10:27:18Z",
+  active_set_id: "set_default",
+  group_play_mode: true,
   presets: [
     %{
       id: "preset_default",
@@ -84,8 +101,7 @@
       pad_total_duration_mbeats: 4000
     }
   ],
-  leader_matrix_id: "chord_matrix_2026_12_21_20_44_22_2872",
-  active_preset_id: "preset_e0d2_1532",
-  inserted_at: "2026-12-06T15:46:10Z",
-  updated_at: "2026-12-22T21:06:50Z"
+  active_preset_id: "preset_801e_2989",
+  preset_default_pad_sound_mbeats: 2000,
+  preset_default_pad_total_duration_mbeats: 4000
 }

@@ -4,13 +4,40 @@ defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
   alias Mensch.Harmony.ChordMatrix
   alias Mensch.SampleDb
 
-  def load_group_page_data(group_id, selected_matrix_id) do
+  def load_group_page_data(group_id, selected_matrix_id, requested_set_id \\ nil) do
     with {:ok, group} <- ChordMatrixFolders.fetch_group(group_id) do
-      matrix_records =
-        group.matrix_ids
+      selected_set_id = set_id_for_matrix(group, selected_matrix_id)
+      group = maybe_persist_selected_set(group_id, group, selected_set_id)
+      effective_set_id = selected_set_id || requested_set_id
+      group = maybe_activate_loaded_group_set(group, effective_set_id)
+
+      all_matrix_records =
+        group
+        |> all_group_matrix_ids()
         |> Enum.map(&ChordMatrices.fetch_chord_matrix/1)
         |> Enum.filter(&match?({:ok, _}, &1))
         |> Enum.map(fn {:ok, record} -> record end)
+
+      matrix_records_by_id = Map.new(all_matrix_records, &{&1.id, &1})
+
+      active_set = active_set(group)
+      active_matrix_ids = Map.get(active_set, :matrix_ids, [])
+      active_leader_matrix_id = Map.get(active_set, :leader_matrix_id)
+
+      matrix_records =
+        active_matrix_ids
+        |> Enum.map(&Map.get(matrix_records_by_id, &1))
+        |> Enum.reject(&is_nil/1)
+
+      sets_with_matrices =
+        Enum.map(group.sets, fn set ->
+          set_records =
+            set.matrix_ids
+            |> Enum.map(&Map.get(matrix_records_by_id, &1))
+            |> Enum.reject(&is_nil/1)
+
+          Map.put(set, :matrix_records, set_records)
+        end)
 
       selected_id =
         cond do
@@ -18,9 +45,9 @@ defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
               Enum.any?(matrix_records, &(&1.id == selected_matrix_id)) ->
             selected_matrix_id
 
-          is_binary(group.leader_matrix_id) and
-              Enum.any?(matrix_records, &(&1.id == group.leader_matrix_id)) ->
-            group.leader_matrix_id
+          is_binary(active_leader_matrix_id) and
+              Enum.any?(matrix_records, &(&1.id == active_leader_matrix_id)) ->
+            active_leader_matrix_id
 
           matrix_records != [] ->
             Enum.at(matrix_records, 0).id
@@ -42,6 +69,9 @@ defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
       {:ok,
        %{
          group: group,
+         active_set_id: group.active_set_id,
+         sets_with_matrices: sets_with_matrices,
+         matrix_records_by_id: matrix_records_by_id,
          matrices: matrix_records,
          selected_matrix_id: selected_id,
          samples: samples,
@@ -54,6 +84,26 @@ defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
          accepted_override_pad_expectations: accepted_overrides
        }}
     end
+  end
+
+  defp maybe_activate_loaded_group_set(group, requested_set_id)
+       when is_map(group) and is_binary(requested_set_id) do
+    case Enum.find(group.sets, &(&1.id == requested_set_id)) do
+      nil ->
+        group
+
+      set ->
+        group
+        |> Map.put(:active_set_id, set.id)
+    end
+  end
+
+  defp maybe_activate_loaded_group_set(group, _requested_set_id), do: group
+
+  defp all_group_matrix_ids(group) when is_map(group) do
+    group.sets
+    |> Enum.flat_map(&Map.get(&1, :matrix_ids, []))
+    |> Enum.uniq()
   end
 
   def selected_matrix_record(socket) do
@@ -115,7 +165,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
 
   def leader_dimensions_for_selected_matrix(group, matrices, selected_id)
       when is_map(group) and is_list(matrices) and is_binary(selected_id) do
-    with leader_id when is_binary(leader_id) <- group.leader_matrix_id,
+    with %{leader_matrix_id: leader_id} when is_binary(leader_id) <- active_set(group),
          false <- leader_id == selected_id,
          %{chord_matrix: leader_matrix} <- Enum.find(matrices, &(&1.id == leader_id)) do
       {:ok, leader_matrix.number_rows, leader_matrix.number_columns}
@@ -167,4 +217,34 @@ defmodule MenschWeb.ChordMatrix.GroupLive.PageData do
     do: Enum.to_list(0..(count - 1))
 
   defp index_list(_count), do: []
+
+  defp active_set(%{} = group) do
+    case Enum.find(group.sets, &(&1.id == group.active_set_id)) do
+      nil -> List.first(group.sets) || %{}
+      set -> set
+    end
+  end
+
+  defp set_id_for_matrix(group, matrix_id) when is_map(group) and is_binary(matrix_id) do
+    case Enum.find(group.sets, fn set -> matrix_id in Map.get(set, :matrix_ids, []) end) do
+      %{id: set_id} -> set_id
+      _ -> nil
+    end
+  end
+
+  defp set_id_for_matrix(_group, _matrix_id), do: nil
+
+  defp maybe_persist_selected_set(group_id, group, selected_set_id)
+       when is_binary(group_id) and is_map(group) and is_binary(selected_set_id) do
+    if group.active_set_id == selected_set_id do
+      group
+    else
+      case ChordMatrixFolders.set_group_active_set(group_id, selected_set_id) do
+        {:ok, updated_group} -> updated_group
+        _ -> group
+      end
+    end
+  end
+
+  defp maybe_persist_selected_set(_group_id, group, _selected_set_id), do: group
 end

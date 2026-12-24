@@ -5,7 +5,6 @@ defmodule MenschWeb.ChordMatrix.IndexLiveTest do
 
   alias Mensch.ChordMatrices
   alias Mensch.ChordMatrixFolders
-  alias Mensch.Harmony.ChordSpec
 
   setup do
     original_matrices_dir = Application.get_env(:mensch, :chord_matrices_dir)
@@ -61,13 +60,16 @@ defmodule MenschWeb.ChordMatrix.IndexLiveTest do
 
     [folder] = ChordMatrixFolders.list_folders()
     assert folder.name == "Set A"
-    assert folder.matrix_ids == []
+    set = Enum.find(folder.sets, &(&1.id == folder.active_set_id)) || List.first(folder.sets)
+    assert set.matrix_ids == []
     assert has_element?(view, "#open-group-link-#{folder.id}")
     assert has_element?(view, "#chord-matrix-group-#{folder.id}")
   end
 
   test "shows group summary rows without listing matrix ids or clone controls", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set B")
+
+    assert {:ok, _group} = ChordMatrixFolders.create_group_set(group.id, "Set 2")
 
     assert {:ok, %{matrix: leader_record}} =
              ChordMatrixFolders.create_matrix_for_group(group.id, 2, 8)
@@ -79,8 +81,8 @@ defmodule MenschWeb.ChordMatrix.IndexLiveTest do
 
     assert has_element?(view, "#chord-matrix-group-#{group.id}")
     assert render(view) =~ "Set B"
-    assert render(view) =~ "2"
-    assert has_element?(view, "#group-validity-badge-#{group.id}")
+    assert has_element?(view, "#chord-matrix-group-#{group.id} td:nth-child(2)", "2")
+    assert has_element?(view, "#chord-matrix-group-#{group.id} td:nth-child(3)", "2")
 
     refute render(view) =~ "Clone Leader Matrix"
     refute render(view) =~ leader_record.id
@@ -104,61 +106,5 @@ defmodule MenschWeb.ChordMatrix.IndexLiveTest do
     refute has_element?(view, "#chord-matrix-group-#{group.id}")
     assert {:error, :not_found} = ChordMatrixFolders.fetch_group(group.id)
     assert {:error, :not_found} = ChordMatrices.fetch_chord_matrix(leader_record.id)
-  end
-
-  test "group validity badge updates automatically when matrix pads change", %{conn: conn} do
-    assert {:ok, folder} = ChordMatrixFolders.create_group("Set D")
-
-    assert {:ok, %{matrix: leader_record}} =
-             ChordMatrixFolders.create_matrix_for_group(folder.id, 2, 8)
-
-    assert {:ok, %{matrix: cloned_record}} =
-             ChordMatrixFolders.create_matrix_for_group(folder.id, 2, 8)
-
-    assert {:ok, _leader_record} =
-             ChordMatrices.assign_chord_to_pad(
-               leader_record.id,
-               0,
-               0,
-               chord(:d, :min7, inversion: 0, foreign_bass: nil),
-               %{}
-             )
-
-    assert {:ok, _cloned_record} =
-             ChordMatrices.assign_chord_to_pad(
-               cloned_record.id,
-               0,
-               0,
-               chord(:d, :min7, inversion: 2, foreign_bass: nil),
-               %{}
-             )
-
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix")
-
-    assert has_element?(view, "#group-validity-badge-#{folder.id}", "Valid")
-
-    assert {:ok, _cloned_record} =
-             ChordMatrices.assign_chord_to_pad(
-               cloned_record.id,
-               0,
-               0,
-               chord(:d, :min7, inversion: 0, foreign_bass: :a),
-               %{}
-             )
-
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix")
-
-    assert has_element?(view, "#group-validity-badge-#{folder.id}", "Invalid")
-  end
-
-  defp chord(root, quality, opts) do
-    inversion = Keyword.get(opts, :inversion, 0)
-    foreign_bass = Keyword.get(opts, :foreign_bass)
-
-    ChordSpec.new!(%{
-      harmonic_identity: %{root: root, quality: quality, foreign_bass: foreign_bass},
-      octave: 4,
-      inversion: inversion
-    })
   end
 end

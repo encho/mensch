@@ -33,7 +33,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Selection do
   def selection_scope_kind(_), do: nil
 
   def group_validity_label(group) do
-    case group.validity.status do
+    case active_set_validity(group).status do
       :valid -> "Valid"
       :accepted -> "Accepted Overrides"
       :invalid -> "Invalid"
@@ -42,7 +42,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Selection do
   end
 
   def group_validity_badge_class(group) do
-    case group.validity.status do
+    case active_set_validity(group).status do
       :valid -> "border-emerald-600/80 bg-emerald-900/20 text-emerald-200"
       :accepted -> "border-amber-500/80 bg-amber-900/30 text-amber-100"
       :invalid -> "border-rose-700/80 bg-rose-900/20 text-rose-200"
@@ -51,14 +51,16 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Selection do
   end
 
   def matrix_validity_indicator_class(group, matrix_id) do
+    validity = active_set_validity(group)
+
     cond do
-      group.leader_matrix_id == matrix_id ->
+      active_set_leader_matrix_id(group) == matrix_id ->
         "border border-emerald-300 bg-emerald-300"
 
-      matrix_id in Map.get(group.validity, :invalid_matrix_ids, []) ->
+      matrix_id in Map.get(validity, :invalid_matrix_ids, []) ->
         "border border-rose-400 bg-transparent"
 
-      matrix_id in Map.get(group.validity, :accepted_matrix_ids, []) ->
+      matrix_id in Map.get(validity, :accepted_matrix_ids, []) ->
         "border border-amber-300 bg-transparent"
 
       true ->
@@ -173,7 +175,9 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Selection do
       when is_map(group) and is_binary(selected_matrix_id) and axis in [:row, :column] and
              is_integer(index) do
     matrix_overrides =
-      group |> Map.get(:manual_acceptances, %{}) |> Map.get(selected_matrix_id, %{})
+      group
+      |> active_set_manual_acceptances()
+      |> Map.get(selected_matrix_id, %{})
 
     Enum.any?(matrix_overrides, fn {_position, override} ->
       case override do
@@ -191,7 +195,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Selection do
     key = "missing:#{axis}:#{index}"
 
     group
-    |> Map.get(:manual_acceptances, %{})
+    |> active_set_manual_acceptances()
     |> Map.get(selected_matrix_id, %{})
     |> Map.has_key?(key)
   end
@@ -272,6 +276,41 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Selection do
       _ ->
         false
     end
+  end
+
+  defp active_set(%{} = group) do
+    case Enum.find(group.sets, &(&1.id == group.active_set_id)) do
+      nil -> List.first(group.sets) || %{}
+      set -> set
+    end
+  end
+
+  defp active_set_leader_matrix_id(group) do
+    case active_set(group) do
+      %{leader_matrix_id: leader_matrix_id} when is_binary(leader_matrix_id) -> leader_matrix_id
+      _ -> nil
+    end
+  end
+
+  defp active_set_validity(group) do
+    cond do
+      is_map(group) and Map.has_key?(group, :sets) ->
+        Map.get(active_set(group), :validity, default_validity())
+
+      is_map(group) and Map.has_key?(group, :validity) ->
+        Map.get(group, :validity, default_validity())
+
+      true ->
+        default_validity()
+    end
+  end
+
+  defp active_set_manual_acceptances(group) do
+    Map.get(active_set(group), :manual_acceptances, %{})
+  end
+
+  defp default_validity do
+    %{status: :unknown, checked_at: nil, invalid_matrix_ids: [], accepted_matrix_ids: []}
   end
 
   def context_menu_can_remove_column?(assigns) do

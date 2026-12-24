@@ -115,9 +115,9 @@ defmodule MenschWeb.ChordMatrix.IndexLive do
               <thead>
                 <tr class="border-b border-zinc-700/70 text-zinc-400">
                   <th class="px-2 py-1.5 font-normal">Group</th>
+                  <th class="px-2 py-1.5 font-normal">Nr Sets</th>
                   <th class="px-2 py-1.5 font-normal">Nr Matrices</th>
                   <th class="px-2 py-1.5 font-normal">Updated At</th>
-                  <th class="px-2 py-1.5 font-normal">Status</th>
                   <th class="px-2 py-1.5 font-normal">Actions</th>
                 </tr>
               </thead>
@@ -136,19 +136,9 @@ defmodule MenschWeb.ChordMatrix.IndexLive do
                       {group.name}
                     </.link>
                   </td>
-                  <td class="px-2 py-1.5 text-zinc-300">{length(group.matrix_ids)}</td>
+                  <td class="px-2 py-1.5 text-zinc-300">{group_set_count(group)}</td>
+                  <td class="px-2 py-1.5 text-zinc-300">{group_matrix_count(group)}</td>
                   <td class="px-2 py-1.5 text-zinc-400">{group.updated_at}</td>
-                  <td class="px-2 py-1.5">
-                    <span
-                      id={"group-validity-badge-#{group.id}"}
-                      class={[
-                        "rounded-sm border px-2 py-1 font-mono text-[10px]",
-                        group_validity_badge_class(group)
-                      ]}
-                    >
-                      {group_validity_label(group)}
-                    </span>
-                  </td>
                   <td class="px-2 py-1.5">
                     <div class="flex flex-wrap items-center gap-1.5">
                       <button
@@ -188,23 +178,16 @@ defmodule MenschWeb.ChordMatrix.IndexLive do
     to_form(%{"name" => to_string(name)}, as: :group)
   end
 
-  defp group_validity_label(group) when is_map(group) do
-    status = group |> Map.get(:validity, %{}) |> Map.get(:status, :unknown)
-
-    case status do
-      :valid -> "Valid"
-      :invalid -> "Invalid"
-      _ -> "Unchecked"
-    end
+  defp group_matrix_count(group) do
+    group.sets
+    |> Enum.flat_map(&Map.get(&1, :matrix_ids, []))
+    |> Enum.uniq()
+    |> length()
   end
 
-  defp group_validity_badge_class(group) when is_map(group) do
-    status = group |> Map.get(:validity, %{}) |> Map.get(:status, :unknown)
-
-    case status do
-      :valid -> "border-emerald-600/80 bg-emerald-900/20 text-emerald-200"
-      :invalid -> "border-rose-700/80 bg-rose-900/20 text-rose-200"
-      _ -> "border-zinc-700/80 bg-zinc-900/70 text-zinc-300"
-    end
+  defp group_set_count(group) do
+    group
+    |> Map.get(:sets, [])
+    |> length()
   end
 end

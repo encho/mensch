@@ -3,101 +3,142 @@
   name: "Laura",
   version: 1,
   description: "C major Diatonic Chords",
-  inserted_at: "2026-12-23T12:31:15Z",
-  updated_at: "2026-12-24T10:05:43Z",
-  validity: %{
-    status: :accepted,
-    accepted_matrix_ids: ["chord_matrix_2026_12_23_12_41_57_1820"],
-    checked_at: "2026-12-24T10:05:43Z",
-    invalid_matrix_ids: []
-  },
-  matrix_ids: ["chord_matrix_2026_12_23_12_31_38_1799", "chord_matrix_2026_12_23_12_41_57_1820",
-   "chord_matrix_2026_12_24_10_05_37_8"],
-  leader_matrix_id: "chord_matrix_2026_12_24_10_05_37_8",
-  manual_acceptances: %{
-    "chord_matrix_2026_12_23_12_41_57_1820" => %{
-      "0:0" => %{
-        source: %{scope: :pad, column: 0, row: 0},
-        accepted_at: "2026-12-23T12:46:41Z",
-        leader_essence: {:c, :maj, nil}
+  sets: [
+    %{
+      id: "set_default",
+      name: "Set 1",
+      description: "",
+      matrix_ids: ["chord_matrix_2026_12_23_12_31_38_1799", "chord_matrix_2026_12_23_12_41_57_1820",
+       "chord_matrix_2026_12_24_10_05_37_8"],
+      leader_matrix_id: "chord_matrix_2026_12_23_12_31_38_1799",
+      inserted_at: "2026-12-23T12:31:15Z",
+      updated_at: "2026-12-24T10:58:32Z",
+      manual_acceptances: %{
+        "chord_matrix_2026_12_23_12_41_57_1820" => %{
+          "0:0" => %{
+            source: %{scope: :pad, column: 0, row: 0},
+            accepted_at: "2026-12-23T12:46:41Z",
+            leader_essence: {:c, :maj, nil}
+          },
+          "0:1" => %{
+            source: %{scope: :pad, column: 1, row: 0},
+            accepted_at: "2026-12-23T12:46:44Z",
+            leader_essence: {:d, :min, nil}
+          },
+          "0:2" => %{
+            source: %{scope: :pad, column: 2, row: 0},
+            accepted_at: "2026-12-23T12:46:46Z",
+            leader_essence: {:e, :min, nil}
+          },
+          "0:3" => %{
+            source: %{scope: :pad, column: 3, row: 0},
+            accepted_at: "2026-12-23T12:46:50Z",
+            leader_essence: {:f, :maj, nil}
+          },
+          "0:4" => %{
+            source: %{scope: :pad, column: 4, row: 0},
+            accepted_at: "2026-12-23T12:46:52Z",
+            leader_essence: {:g, :maj, nil}
+          },
+          "0:5" => %{
+            source: %{scope: :pad, column: 5, row: 0},
+            accepted_at: "2026-12-23T12:46:55Z",
+            leader_essence: {:a, :min, nil}
+          },
+          "0:6" => %{
+            source: %{scope: :pad, column: 6, row: 0},
+            accepted_at: "2026-12-23T12:46:58Z",
+            leader_essence: {:b, :dim, nil}
+          },
+          "1:0" => %{
+            source: %{scope: :pad, column: 0, row: 1},
+            accepted_at: "2026-12-23T12:47:01Z",
+            leader_essence: {:c, :maj, nil}
+          },
+          "1:1" => %{
+            source: %{scope: :pad, column: 1, row: 1},
+            accepted_at: "2026-12-23T12:47:03Z",
+            leader_essence: {:d, :min, nil}
+          },
+          "1:2" => %{
+            source: %{scope: :pad, column: 2, row: 1},
+            accepted_at: "2026-12-23T12:47:06Z",
+            leader_essence: {:e, :min, nil}
+          },
+          "1:3" => %{
+            source: %{scope: :pad, column: 3, row: 1},
+            accepted_at: "2026-12-23T12:47:09Z",
+            leader_essence: {:f, :maj, nil}
+          },
+          "1:4" => %{
+            source: %{scope: :pad, column: 4, row: 1},
+            accepted_at: "2026-12-23T12:47:12Z",
+            leader_essence: {:g, :maj, nil}
+          },
+          "1:5" => %{
+            source: %{scope: :pad, column: 5, row: 1},
+            accepted_at: "2026-12-23T12:47:14Z",
+            leader_essence: {:a, :min, nil}
+          },
+          "1:6" => %{
+            source: %{scope: :pad, column: 6, row: 1},
+            accepted_at: "2026-12-23T12:47:17Z",
+            leader_essence: {:b, :dim, nil}
+          }
+        }
       },
-      "0:1" => %{
-        source: %{scope: :pad, column: 1, row: 0},
-        accepted_at: "2026-12-23T12:46:44Z",
-        leader_essence: {:d, :min, nil}
-      },
-      "0:2" => %{
-        source: %{scope: :pad, column: 2, row: 0},
-        accepted_at: "2026-12-23T12:46:46Z",
-        leader_essence: {:e, :min, nil}
-      },
-      "0:3" => %{
-        source: %{scope: :pad, column: 3, row: 0},
-        accepted_at: "2026-12-23T12:46:50Z",
-        leader_essence: {:f, :maj, nil}
-      },
-      "0:4" => %{
-        source: %{scope: :pad, column: 4, row: 0},
-        accepted_at: "2026-12-23T12:46:52Z",
-        leader_essence: {:g, :maj, nil}
-      },
-      "0:5" => %{
-        source: %{scope: :pad, column: 5, row: 0},
-        accepted_at: "2026-12-23T12:46:55Z",
-        leader_essence: {:a, :min, nil}
-      },
-      "0:6" => %{
-        source: %{scope: :pad, column: 6, row: 0},
-        accepted_at: "2026-12-23T12:46:58Z",
-        leader_essence: {:b, :dim, nil}
-      },
-      "1:0" => %{
-        source: %{scope: :pad, column: 0, row: 1},
-        accepted_at: "2026-12-23T12:47:01Z",
-        leader_essence: {:c, :maj, nil}
-      },
-      "1:1" => %{
-        source: %{scope: :pad, column: 1, row: 1},
-        accepted_at: "2026-12-23T12:47:03Z",
-        leader_essence: {:d, :min, nil}
-      },
-      "1:2" => %{
-        source: %{scope: :pad, column: 2, row: 1},
-        accepted_at: "2026-12-23T12:47:06Z",
-        leader_essence: {:e, :min, nil}
-      },
-      "1:3" => %{
-        source: %{scope: :pad, column: 3, row: 1},
-        accepted_at: "2026-12-23T12:47:09Z",
-        leader_essence: {:f, :maj, nil}
-      },
-      "1:4" => %{
-        source: %{scope: :pad, column: 4, row: 1},
-        accepted_at: "2026-12-23T12:47:12Z",
-        leader_essence: {:g, :maj, nil}
-      },
-      "1:5" => %{
-        source: %{scope: :pad, column: 5, row: 1},
-        accepted_at: "2026-12-23T12:47:14Z",
-        leader_essence: {:a, :min, nil}
-      },
-      "1:6" => %{
-        source: %{scope: :pad, column: 6, row: 1},
-        accepted_at: "2026-12-23T12:47:17Z",
-        leader_essence: {:b, :dim, nil}
+      validity: %{
+        status: :invalid,
+        accepted_matrix_ids: ["chord_matrix_2026_12_23_12_41_57_1820"],
+        checked_at: "2026-12-24T10:58:32Z",
+        invalid_matrix_ids: ["chord_matrix_2026_12_24_10_05_37_8"]
+      }
+    },
+    %{
+      id: "set_470082",
+      name: "Set 2",
+      description: "",
+      matrix_ids: ["chord_matrix_2026_12_24_10_38_02_169", "chord_matrix_2026_12_24_10_38_25_179",
+       "chord_matrix_2026_12_24_10_38_30_182"],
+      leader_matrix_id: "chord_matrix_2026_12_24_10_38_02_169",
+      inserted_at: "2026-12-24T10:37:52Z",
+      updated_at: "2026-12-24T10:58:51Z",
+      manual_acceptances: %{},
+      validity: %{
+        status: :valid,
+        accepted_matrix_ids: [],
+        checked_at: "2026-12-24T10:58:51Z",
+        invalid_matrix_ids: []
+      }
+    },
+    %{
+      id: "set_1097858",
+      name: "Set 3",
+      description: "",
+      matrix_ids: ["chord_matrix_2026_12_24_10_59_08_364"],
+      leader_matrix_id: "chord_matrix_2026_12_24_10_59_08_364",
+      inserted_at: "2026-12-24T10:59:03Z",
+      updated_at: "2026-12-24T11:03:35Z",
+      manual_acceptances: %{},
+      validity: %{
+        status: :valid,
+        accepted_matrix_ids: [],
+        checked_at: "2026-12-24T11:03:35Z",
+        invalid_matrix_ids: []
       }
     }
-  },
+  ],
+  group_play_mode: true,
   presets: [
     %{
       id: "preset_default",
       machine: %{
+        blueprint_id: "progression__alternating_wander__dv1",
         additional_params: %{
           "direction_mode" => "up",
           "number_of_inversions" => "6",
           "pressure_attack_mbeats" => "50.0"
-        },
-        blueprint_id: "progression__alternating_wander__dv1"
+        }
       },
       name: "Arpeggio UP",
       color: nil,
@@ -107,12 +148,12 @@
     %{
       id: "steady_strum_1811",
       machine: %{
+        blueprint_id: "progression__steady_strum__strum1",
         additional_params: %{
           "pressure_attack_mbeats" => "50.0",
           "pressure_curve" => "sine",
           "velocity" => "100"
-        },
-        blueprint_id: "progression__steady_strum__strum1"
+        }
       },
       name: "Steady Strum",
       color: nil,
@@ -121,7 +162,10 @@
     }
   ],
   active_preset_id: "preset_default",
-  group_play_mode: true,
   preset_default_pad_sound_mbeats: 4000,
-  preset_default_pad_total_duration_mbeats: 8000
+  preset_default_pad_total_duration_mbeats: 8000,
+  inserted_at: "2026-12-23T12:31:15Z",
+  updated_at: "2026-12-24T11:09:10Z",
+  validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
+  active_set_id: "set_default"
 }
