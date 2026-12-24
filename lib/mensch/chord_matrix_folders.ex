@@ -9,7 +9,9 @@ defmodule Mensch.ChordMatrixFolders do
   alias Mensch.ChordMatrices
   alias Mensch.Harmony.ChordMatrix
   alias Mensch.Harmony.ChordSpec
+  alias Mensch.SampleDefinition
   alias Mensch.SampleBlueprint
+  alias Mensch.SampleDb
 
   @type set_record :: %{
           id: String.t(),
@@ -286,6 +288,46 @@ defmodule Mensch.ChordMatrixFolders do
 
   @spec create_group(String.t()) :: {:ok, folder_record()} | {:error, term()}
   def create_group(name), do: create_folder(name)
+
+  @spec generate_unique_preset_id(String.t() | nil) :: String.t()
+  def generate_unique_preset_id(base \\ nil) do
+    all_existing_preset_ids()
+    |> do_generate_unique_preset_id(base)
+  end
+
+  @spec ensure_unique_model_ids() ::
+          {:ok,
+           %{
+             updated_matrix_records: non_neg_integer(),
+             updated_groups: non_neg_integer(),
+             updated_samples: non_neg_integer()
+           }}
+          | {:error, term()}
+  def ensure_unique_model_ids do
+    with {:ok, matrix_records} <- load_chord_matrix_records() do
+      initial_used_ids = MapSet.new()
+
+      {updated_matrix_records, matrix_preset_renames, used_after_matrices} =
+        ensure_unique_matrix_preset_ids(matrix_records, initial_used_ids)
+
+      groups = list_folders()
+
+      {updated_groups, group_preset_renames, _used_after_groups} =
+        ensure_unique_group_preset_ids(groups, used_after_matrices)
+
+      with :ok <- persist_updated_matrix_records(updated_matrix_records),
+           :ok <- persist_updated_groups(updated_groups),
+           {:ok, updated_samples_count} <-
+             remap_sample_preset_ids(matrix_preset_renames, group_preset_renames) do
+        {:ok,
+         %{
+           updated_matrix_records: count_changed_records(updated_matrix_records),
+           updated_groups: count_changed_records(updated_groups),
+           updated_samples: updated_samples_count
+         }}
+      end
+    end
+  end
 
   @spec add_matrix_to_group(String.t(), String.t()) :: {:ok, folder_record()} | {:error, term()}
   def add_matrix_to_group(group_id, matrix_id), do: add_matrix_to_folder(group_id, matrix_id)
@@ -1276,8 +1318,8 @@ defmodule Mensch.ChordMatrixFolders do
   def add_group_preset(group_id, attrs) when is_binary(group_id) and is_map(attrs) do
     with {:ok, group} <- fetch_folder(group_id),
          {:ok, preset} <- normalize_preset(attrs),
-         %{id: active_preset_set_id, presets: active_presets} <- active_preset_set(group),
-         false <- Enum.any?(active_presets, &(&1.id == preset.id)) do
+         %{id: active_preset_set_id, presets: active_presets} <- active_preset_set(group) do
+      preset = %{preset | id: generate_unique_preset_id(preset.id)}
       now = now_iso8601()
       updated_presets = active_presets ++ [preset]
       leader_preset_id = normalize_leader_preset_id(updated_presets, nil)
@@ -1307,7 +1349,6 @@ defmodule Mensch.ChordMatrixFolders do
 
       persist_folder(updated)
     else
-      true -> {:error, :preset_id_taken}
       nil -> {:error, :preset_not_found}
       {:error, reason} -> {:error, reason}
     end
@@ -2130,7 +2171,7 @@ defmodule Mensch.ChordMatrixFolders do
 
   defp default_set(name, now) do
     %{
-      id: "set_#{System.unique_integer([:positive])}",
+      id: generate_unique_set_id(),
       name: name,
       description: "",
       matrix_ids: [],
@@ -2147,7 +2188,7 @@ defmodule Mensch.ChordMatrixFolders do
     active_preset_id = resolve_active_preset_id(presets, leader_preset_id)
 
     %{
-      id: "preset_set_#{System.unique_integer([:positive])}",
+      id: generate_unique_preset_set_id(),
       name: name,
       description: "",
       presets: presets,
@@ -2215,7 +2256,7 @@ defmodule Mensch.ChordMatrixFolders do
       end
 
     %{
-      id: "preset_default",
+      id: generate_unique_preset_id("preset_default"),
       name: "Default",
       machine: %{blueprint_id: blueprint_id, additional_params: additional_params},
       color: nil,
@@ -3033,8 +3074,400 @@ defmodule Mensch.ChordMatrixFolders do
       DateTime.utc_now() |> DateTime.truncate(:second) |> Calendar.strftime("%Y_%m_%d_%H_%M_%S")
 
     suffix = System.unique_integer([:positive, :monotonic])
-    "chord_matrix_folder_#{timestamp}_#{suffix}"
+    candidate = "chord_matrix_folder_#{timestamp}_#{suffix}"
+
+    if File.exists?(folder_path(candidate)) do
+      unique_id()
+    else
+      candidate
+    end
   end
+
+  defp load_chord_matrix_records do
+    dir = chord_matrix_storage_dir() |> ensure_storage_dir!()
+
+    records =
+      dir
+      |> File.ls!()
+      |> Enum.filter(&String.ends_with?(&1, ".exs"))
+      |> Enum.map(fn filename ->
+        id = Path.rootname(filename)
+
+        case ChordMatrices.fetch_chord_matrix(id) do
+          {:ok, record} -> {:ok, record}
+          {:error, reason} -> {:error, reason}
+        end
+      end)
+
+    case Enum.find(records, &match?({:error, _}, &1)) do
+      nil -> {:ok, Enum.map(records, fn {:ok, record} -> record end)}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp ensure_unique_matrix_preset_ids(matrix_records, used_ids) do
+    matrix_records
+    |> Enum.sort_by(& &1.id)
+    |> Enum.reduce({[], %{}, used_ids}, fn record, {acc_records, acc_renames, acc_used_ids} ->
+      chord_matrix = record.chord_matrix
+
+      {updated_presets, preset_renames, next_used_ids} =
+        ensure_unique_presets(chord_matrix.presets, acc_used_ids)
+
+      mapped_active_preset_id =
+        Map.get(preset_renames, chord_matrix.active_preset_id, chord_matrix.active_preset_id)
+
+      active_preset_id = resolve_active_preset_id(updated_presets, mapped_active_preset_id)
+
+      updated_record =
+        if preset_renames == %{} and active_preset_id == chord_matrix.active_preset_id do
+          Map.put(record, :__changed__, false)
+        else
+          chord_matrix_attrs =
+            chord_matrix
+            |> Map.from_struct()
+            |> Map.put(:presets, updated_presets)
+            |> Map.put(:active_preset_id, active_preset_id)
+
+          {:ok, normalized_chord_matrix} = ChordMatrix.new(chord_matrix_attrs)
+
+          record
+          |> Map.put(:chord_matrix, normalized_chord_matrix)
+          |> Map.put(:updated_at, now_iso8601())
+          |> Map.put(:__changed__, true)
+        end
+
+      next_renames =
+        if preset_renames == %{} do
+          acc_renames
+        else
+          Map.put(acc_renames, record.id, preset_renames)
+        end
+
+      {[updated_record | acc_records], next_renames, next_used_ids}
+    end)
+    |> then(fn {records, renames, seen_ids} -> {Enum.reverse(records), renames, seen_ids} end)
+  end
+
+  defp ensure_unique_group_preset_ids(groups, used_ids) do
+    groups
+    |> Enum.sort_by(& &1.id)
+    |> Enum.reduce({[], %{}, used_ids}, fn group, {acc_groups, acc_renames, acc_used_ids} ->
+      {updated_preset_sets, group_rename_candidates, next_used_ids} =
+        Enum.reduce(group.preset_sets, {[], [], acc_used_ids}, fn preset_set,
+                                                                  {set_acc, rename_acc,
+                                                                   set_used_ids} ->
+          {updated_presets, preset_renames, preset_used_ids} =
+            ensure_unique_presets(preset_set.presets, set_used_ids)
+
+          mapped_leader =
+            Map.get(preset_renames, preset_set.leader_preset_id, preset_set.leader_preset_id)
+
+          leader_preset_id = normalize_leader_preset_id(updated_presets, mapped_leader)
+
+          mapped_active =
+            Map.get(preset_renames, preset_set.active_preset_id, preset_set.active_preset_id)
+
+          active_preset_id =
+            resolve_active_preset_id(updated_presets, mapped_active || leader_preset_id)
+
+          validity = calculate_preset_set_validity(updated_presets, leader_preset_id)
+
+          updated_set =
+            if preset_renames == %{} and leader_preset_id == preset_set.leader_preset_id and
+                 active_preset_id == preset_set.active_preset_id do
+              preset_set
+            else
+              %{
+                preset_set
+                | presets: updated_presets,
+                  leader_preset_id: leader_preset_id,
+                  active_preset_id: active_preset_id,
+                  validity: validity,
+                  updated_at: now_iso8601()
+              }
+            end
+
+          next_rename_acc =
+            if preset_renames == %{} do
+              rename_acc
+            else
+              [preset_renames | rename_acc]
+            end
+
+          {[updated_set | set_acc], next_rename_acc, preset_used_ids}
+        end)
+
+      updated_preset_sets = Enum.reverse(updated_preset_sets)
+
+      final_preset_ids =
+        MapSet.new(Enum.flat_map(updated_preset_sets, &Enum.map(&1.presets, fn p -> p.id end)))
+
+      group_rename_map = build_group_rename_map(group_rename_candidates, final_preset_ids)
+
+      group_changed? =
+        group_rename_candidates != [] or updated_preset_sets != group.preset_sets
+
+      updated_group =
+        if group_changed? do
+          %{
+            group
+            | preset_sets: updated_preset_sets,
+              updated_at: now_iso8601()
+          }
+          |> Map.put(:__changed__, true)
+        else
+          Map.put(group, :__changed__, false)
+        end
+
+      next_group_renames =
+        if group_rename_map == %{} do
+          acc_renames
+        else
+          Map.put(acc_renames, group.id, group_rename_map)
+        end
+
+      {[updated_group | acc_groups], next_group_renames, next_used_ids}
+    end)
+    |> then(fn {result_groups, result_renames, seen_ids} ->
+      {Enum.reverse(result_groups), result_renames, seen_ids}
+    end)
+  end
+
+  defp ensure_unique_presets(presets, used_ids) do
+    Enum.reduce(presets, {[], %{}, used_ids}, fn preset,
+                                                 {acc_presets, acc_renames, acc_used_ids} ->
+      preset_id = Map.get(preset, :id)
+
+      {next_id, next_used_ids} =
+        if is_binary(preset_id) and preset_id != "" and
+             not MapSet.member?(acc_used_ids, preset_id) do
+          {preset_id, MapSet.put(acc_used_ids, preset_id)}
+        else
+          generated = do_generate_unique_preset_id(acc_used_ids, preset_id)
+          {generated, MapSet.put(acc_used_ids, generated)}
+        end
+
+      next_preset = if next_id == preset_id, do: preset, else: %{preset | id: next_id}
+
+      next_renames =
+        if next_id == preset_id do
+          acc_renames
+        else
+          Map.put(acc_renames, preset_id, next_id)
+        end
+
+      {[next_preset | acc_presets], next_renames, next_used_ids}
+    end)
+    |> then(fn {presets_acc, renames, seen_ids} ->
+      {Enum.reverse(presets_acc), renames, seen_ids}
+    end)
+  end
+
+  defp build_group_rename_map(group_rename_candidates, final_preset_ids) do
+    group_rename_candidates
+    |> Enum.reverse()
+    |> Enum.reduce(%{}, fn renames, acc ->
+      Enum.reduce(renames, acc, fn {old_id, new_id}, map_acc ->
+        if is_binary(old_id) and old_id != "" and new_id != old_id and
+             not MapSet.member?(final_preset_ids, old_id) do
+          Map.put(map_acc, old_id, new_id)
+        else
+          map_acc
+        end
+      end)
+    end)
+  end
+
+  defp persist_updated_matrix_records(matrix_records) do
+    Enum.reduce_while(matrix_records, :ok, fn record, :ok ->
+      if Map.get(record, :__changed__, false) do
+        file_path = chord_matrix_path(record.id)
+
+        persisted =
+          record
+          |> Map.drop([:__changed__])
+          |> Map.put(:version, Map.get(record, :version, 9))
+
+        case write_term_file(file_path, persisted) do
+          :ok -> {:cont, :ok}
+          {:error, reason} -> {:halt, {:error, reason}}
+        end
+      else
+        {:cont, :ok}
+      end
+    end)
+  end
+
+  defp persist_updated_groups(groups) do
+    Enum.reduce_while(groups, :ok, fn group, :ok ->
+      if Map.get(group, :__changed__, false) do
+        group_to_persist = Map.drop(group, [:__changed__])
+
+        case persist_folder(group_to_persist) do
+          {:ok, _group} -> {:cont, :ok}
+          {:error, reason} -> {:halt, {:error, reason}}
+        end
+      else
+        {:cont, :ok}
+      end
+    end)
+  end
+
+  defp remap_sample_preset_ids(matrix_preset_renames, group_preset_renames) do
+    updated_count =
+      SampleDb.default_samples()
+      |> Enum.reduce_while(0, fn %SampleDefinition{} = sample, acc ->
+        mapped_preset_id =
+          resolve_sample_preset_mapping(sample, matrix_preset_renames, group_preset_renames)
+
+        if is_binary(mapped_preset_id) and mapped_preset_id != sample.chord_matrix_preset_id do
+          updated_blueprint_meta =
+            sample.blueprint_meta
+            |> remap_blueprint_meta_preset_id(mapped_preset_id)
+
+          updated_sample = %SampleDefinition{
+            sample
+            | chord_matrix_preset_id: mapped_preset_id,
+              blueprint_meta: updated_blueprint_meta
+          }
+
+          case SampleDb.save_sample_definition(updated_sample) do
+            {:ok, _result} -> {:cont, acc + 1}
+            {:error, reason} -> {:halt, {:error, reason}}
+          end
+        else
+          {:cont, acc}
+        end
+      end)
+
+    case updated_count do
+      {:error, reason} -> {:error, reason}
+      count when is_integer(count) -> {:ok, count}
+    end
+  end
+
+  defp resolve_sample_preset_mapping(sample, matrix_preset_renames, group_preset_renames) do
+    group_id = Map.get(sample, :chord_matrix_group_id)
+    matrix_id = Map.get(sample, :chord_matrix_id)
+    preset_id = Map.get(sample, :chord_matrix_preset_id)
+
+    cond do
+      is_binary(group_id) and group_id != "" ->
+        group_preset_renames
+        |> Map.get(group_id, %{})
+        |> Map.get(preset_id, preset_id)
+
+      true ->
+        matrix_preset_renames
+        |> Map.get(matrix_id, %{})
+        |> Map.get(preset_id, preset_id)
+    end
+  end
+
+  defp remap_blueprint_meta_preset_id(nil, _mapped_preset_id), do: nil
+
+  defp remap_blueprint_meta_preset_id(blueprint_meta, mapped_preset_id)
+       when is_map(blueprint_meta) do
+    blueprint_meta
+    |> maybe_put_if_key_exists(:chord_matrix_preset_id, mapped_preset_id)
+    |> maybe_put_if_key_exists("chord_matrix_preset_id", mapped_preset_id)
+  end
+
+  defp remap_blueprint_meta_preset_id(blueprint_meta, _mapped_preset_id), do: blueprint_meta
+
+  defp maybe_put_if_key_exists(map, key, value) do
+    if Map.has_key?(map, key), do: Map.put(map, key, value), else: map
+  end
+
+  defp count_changed_records(records) do
+    Enum.count(records, &Map.get(&1, :__changed__, false))
+  end
+
+  defp generate_unique_set_id do
+    existing_ids = all_existing_set_ids()
+
+    do_generate_unique_prefixed_id(existing_ids, "set")
+  end
+
+  defp generate_unique_preset_set_id do
+    existing_ids = all_existing_preset_set_ids()
+
+    do_generate_unique_prefixed_id(existing_ids, "preset_set")
+  end
+
+  defp do_generate_unique_prefixed_id(existing_ids, prefix) when is_binary(prefix) do
+    candidate = "#{prefix}_#{System.unique_integer([:positive, :monotonic])}"
+
+    if MapSet.member?(existing_ids, candidate) do
+      do_generate_unique_prefixed_id(existing_ids, prefix)
+    else
+      candidate
+    end
+  end
+
+  defp do_generate_unique_preset_id(existing_ids, base) do
+    slug =
+      base
+      |> to_string()
+      |> String.downcase()
+      |> String.replace(~r/[^a-z0-9_]+/u, "_")
+      |> String.trim("_")
+
+    prefix = if slug == "", do: "preset", else: slug
+    candidate = "#{prefix}_#{System.unique_integer([:positive, :monotonic])}"
+
+    if MapSet.member?(existing_ids, candidate) do
+      do_generate_unique_preset_id(existing_ids, prefix)
+    else
+      candidate
+    end
+  end
+
+  defp all_existing_set_ids do
+    list_folders()
+    |> Enum.flat_map(fn group -> Enum.map(group.sets, & &1.id) end)
+    |> Enum.into(MapSet.new())
+  end
+
+  defp all_existing_preset_set_ids do
+    list_folders()
+    |> Enum.flat_map(fn group -> Enum.map(group.preset_sets, & &1.id) end)
+    |> Enum.into(MapSet.new())
+  end
+
+  defp all_existing_preset_ids do
+    folder_ids =
+      list_folders()
+      |> Enum.flat_map(fn group ->
+        group.preset_sets
+        |> Enum.flat_map(fn preset_set -> Enum.map(preset_set.presets, & &1.id) end)
+      end)
+
+    matrix_ids =
+      case load_chord_matrix_records() do
+        {:ok, matrix_records} ->
+          Enum.flat_map(matrix_records, fn record ->
+            Enum.map(record.chord_matrix.presets, & &1.id)
+          end)
+
+        {:error, _reason} ->
+          []
+      end
+
+    (folder_ids ++ matrix_ids)
+    |> Enum.into(MapSet.new())
+  end
+
+  defp chord_matrix_storage_dir do
+    Application.get_env(
+      :mensch,
+      :chord_matrices_dir,
+      Path.expand("lib/mensch/db/chord_matrices/data", File.cwd!())
+    )
+  end
+
+  defp chord_matrix_path(id), do: Path.join(chord_matrix_storage_dir(), id <> ".exs")
 
   defp write_term_file(path, term) do
     tmp_path = path <> ".tmp"

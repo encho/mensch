@@ -8,6 +8,7 @@ defmodule Mensch.ChordMatrices do
 
   alias Mensch.Harmony.ChordMatrix
   alias Mensch.Harmony.ChordSpec
+  alias Mensch.ChordMatrixFolders
   alias Mensch.ChordMatrixSampleExporter
   alias Mensch.SampleBlueprint
   alias Mensch.SampleDb
@@ -77,6 +78,7 @@ defmodule Mensch.ChordMatrices do
   def create_chord_matrix(number_rows, number_columns)
       when is_integer(number_rows) and is_integer(number_columns) do
     machine = default_machine_config()
+    default_preset_id = ChordMatrixFolders.generate_unique_preset_id("preset_default")
 
     with {:ok, chord_matrix} <-
            ChordMatrix.new(%{
@@ -85,13 +87,13 @@ defmodule Mensch.ChordMatrices do
              pad_total_duration_mbeats: 4000,
              presets: [
                %{
-                 id: "preset_default",
+                 id: default_preset_id,
                  name: "Default",
                  machine: machine,
                  pad_sound_mbeats: 4000
                }
              ],
-             active_preset_id: "preset_default"
+             active_preset_id: default_preset_id
            }) do
       storage_dir()
       |> ensure_storage_dir!()
@@ -139,13 +141,34 @@ defmodule Mensch.ChordMatrices do
       id = unique_id()
       now = now_iso8601()
 
+      {presets, preset_id_map} =
+        Enum.map_reduce(source_record.chord_matrix.presets, %{}, fn preset, acc ->
+          generated_id = ChordMatrixFolders.generate_unique_preset_id(preset.id)
+          {%{preset | id: generated_id}, Map.put(acc, preset.id, generated_id)}
+        end)
+
+      active_preset_id =
+        Map.get(
+          preset_id_map,
+          source_record.chord_matrix.active_preset_id,
+          source_record.chord_matrix.active_preset_id
+        )
+
+      chord_matrix_attrs =
+        source_record.chord_matrix
+        |> Map.from_struct()
+        |> Map.put(:presets, presets)
+        |> Map.put(:active_preset_id, active_preset_id)
+
+      {:ok, cloned_chord_matrix} = ChordMatrix.new(chord_matrix_attrs)
+
       record = %{
         version: @current_version,
         id: id,
         name: "Copy of #{source_record.name}",
         inserted_at: now,
         updated_at: now,
-        chord_matrix: source_record.chord_matrix
+        chord_matrix: cloned_chord_matrix
       }
 
       with :ok <- write_term_file(chord_matrix_path(id), record) do
@@ -467,6 +490,14 @@ defmodule Mensch.ChordMatrices do
 
   @spec add_preset(String.t(), map()) :: {:ok, chord_matrix_record()} | {:error, term()}
   def add_preset(id, preset_attrs) when is_binary(id) and is_map(preset_attrs) do
+    requested_id = Map.get(preset_attrs, :id) || Map.get(preset_attrs, "id")
+    generated_id = ChordMatrixFolders.generate_unique_preset_id(requested_id)
+
+    preset_attrs =
+      preset_attrs
+      |> Map.put(:id, generated_id)
+      |> Map.put("id", generated_id)
+
     update_chord_matrix(id, fn chord_matrix ->
       ChordMatrix.add_preset(chord_matrix, preset_attrs)
     end)
@@ -900,7 +931,13 @@ defmodule Mensch.ChordMatrices do
       DateTime.utc_now() |> DateTime.truncate(:second) |> Calendar.strftime("%Y_%m_%d_%H_%M_%S")
 
     suffix = System.unique_integer([:positive, :monotonic])
-    "chord_matrix_#{timestamp}_#{suffix}"
+    candidate = "chord_matrix_#{timestamp}_#{suffix}"
+
+    if File.exists?(chord_matrix_path(candidate)) do
+      unique_id()
+    else
+      candidate
+    end
   end
 
   defp write_term_file(path, term) do

@@ -8,8 +8,11 @@
       id: "set_default",
       name: "Set 1",
       description: "",
-      matrix_ids: ["chord_matrix_2026_12_23_12_31_38_1799", "chord_matrix_2026_12_23_12_41_57_1820",
-       "chord_matrix_2026_12_24_10_05_37_8"],
+      matrix_ids: [
+        "chord_matrix_2026_12_23_12_31_38_1799",
+        "chord_matrix_2026_12_23_12_41_57_1820",
+        "chord_matrix_2026_12_24_10_05_37_8"
+      ],
       leader_matrix_id: "chord_matrix_2026_12_23_12_31_38_1799",
       inserted_at: "2026-12-23T12:31:15Z",
       updated_at: "2026-12-24T11:14:27Z",
@@ -98,8 +101,11 @@
       id: "set_470082",
       name: "Set 2",
       description: "",
-      matrix_ids: ["chord_matrix_2026_12_24_10_38_02_169", "chord_matrix_2026_12_24_10_38_25_179",
-       "chord_matrix_2026_12_24_10_38_30_182"],
+      matrix_ids: [
+        "chord_matrix_2026_12_24_10_38_02_169",
+        "chord_matrix_2026_12_24_10_38_25_179",
+        "chord_matrix_2026_12_24_10_38_30_182"
+      ],
       leader_matrix_id: "chord_matrix_2026_12_24_10_38_02_169",
       inserted_at: "2026-12-24T10:37:52Z",
       updated_at: "2026-12-24T11:42:23Z",
@@ -108,8 +114,10 @@
         status: :invalid,
         accepted_matrix_ids: [],
         checked_at: "2026-12-24T11:42:23Z",
-        invalid_matrix_ids: ["chord_matrix_2026_12_24_10_38_25_179",
-         "chord_matrix_2026_12_24_10_38_30_182"]
+        invalid_matrix_ids: [
+          "chord_matrix_2026_12_24_10_38_25_179",
+          "chord_matrix_2026_12_24_10_38_30_182"
+        ]
       }
     },
     %{
@@ -133,9 +141,9 @@
   preset_default_pad_sound_mbeats: 4000,
   preset_default_pad_total_duration_mbeats: 8000,
   inserted_at: "2026-12-23T12:31:15Z",
-  updated_at: "2026-12-24T12:47:42Z",
+  updated_at: "2026-12-24T12:58:56Z",
   validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
-  active_set_id: "set_470082",
+  active_set_id: "set_default",
   preset_sets: [
     %{
       id: "preset_set_212869",
@@ -143,7 +151,7 @@
       description: "",
       presets: [
         %{
-          id: "preset_default",
+          id: "preset_default_24",
           machine: %{
             blueprint_id: "progression__alternating_wander__dv1",
             additional_params: %{
@@ -188,11 +196,11 @@
           pad_total_duration_mbeats: 8000
         }
       ],
-      active_preset_id: "preset_default",
+      active_preset_id: "preset_c288_867",
       inserted_at: "2026-12-24T11:27:19Z",
-      updated_at: "2026-12-24T12:47:41Z",
-      validity: %{status: :valid, checked_at: "2026-12-24T12:43:32Z", invalid_preset_ids: []},
-      leader_preset_id: "preset_default"
+      updated_at: "2026-12-24T12:58:52Z",
+      validity: %{status: :valid, checked_at: "2026-12-24T12:58:41Z", invalid_preset_ids: []},
+      leader_preset_id: "preset_default_24"
     },
     %{
       id: "preset_set_1734978",
@@ -200,7 +208,7 @@
       description: "",
       presets: [
         %{
-          id: "preset_default",
+          id: "preset_default_25",
           machine: %{
             blueprint_id: "progression__alternating_wander__dv1",
             additional_params: %{
@@ -230,12 +238,12 @@
           pad_total_duration_mbeats: 16000
         }
       ],
-      active_preset_id: "preset_default",
+      active_preset_id: "preset_11cc_846",
       inserted_at: "2026-12-24T12:39:19Z",
-      updated_at: "2026-12-24T12:47:42Z",
-      validity: %{status: :valid, checked_at: "2026-12-24T12:47:13Z", invalid_preset_ids: []},
-      leader_preset_id: "preset_default"
+      updated_at: "2026-12-24T12:58:50Z",
+      validity: %{status: :valid, checked_at: "2026-12-24T12:58:41Z", invalid_preset_ids: []},
+      leader_preset_id: "preset_default_25"
     }
   ],
-  active_preset_set_id: "preset_set_1734978"
+  active_preset_set_id: "preset_set_212869"
 }

@@ -366,6 +366,7 @@ defmodule Mensch.ChordMatricesTest do
 
   test "preset lock is per preset and each preset can have only one sample" do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 1)
+    default_preset_id = matrix_record.chord_matrix.active_preset_id
 
     assert {:ok, matrix_record} =
              ChordMatrices.add_preset(matrix_record.id, %{
@@ -375,19 +376,24 @@ defmodule Mensch.ChordMatricesTest do
                pad_sound_mbeats: 3000
              })
 
-    assert {:ok, _matrix_record} = ChordMatrices.activate_preset(matrix_record.id, "preset_alt")
+    alt_preset_id =
+      matrix_record.chord_matrix.presets
+      |> Enum.find(&(&1.name == "Alt"))
+      |> Map.fetch!(:id)
+
+    assert {:ok, _matrix_record} = ChordMatrices.activate_preset(matrix_record.id, alt_preset_id)
 
     assert {:ok, _result} =
              ChordMatrices.export_matrix_to_sample_db(
                matrix_record.id,
-               %{name: "Lock Preset", preset_id: "preset_alt"},
+               %{name: "Lock Preset", preset_id: alt_preset_id},
                register: false
              )
 
     assert {:error, :preset_sample_already_exists} =
              ChordMatrices.export_matrix_to_sample_db(
                matrix_record.id,
-               %{name: "Lock Preset Again", preset_id: "preset_alt"},
+               %{name: "Lock Preset Again", preset_id: alt_preset_id},
                register: false
              )
 
@@ -406,7 +412,7 @@ defmodule Mensch.ChordMatricesTest do
              )
 
     assert {:ok, _matrix_record} =
-             ChordMatrices.activate_preset(matrix_record.id, "preset_default")
+             ChordMatrices.activate_preset(matrix_record.id, default_preset_id)
 
     assert {:ok, _matrix_record} = ChordMatrices.update_pad_sound_mbeats(matrix_record.id, 3500)
   end

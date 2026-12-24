@@ -1,6 +1,7 @@
 defmodule Mensch.ChordMatrixFoldersTest do
   use ExUnit.Case, async: false
 
+  alias Mensch.ChordMatrices
   alias Mensch.ChordMatrixFolders
 
   setup do
@@ -146,5 +147,101 @@ defmodule Mensch.ChordMatrixFoldersTest do
     assert :ok = File.write(path, legacy_record <> "\n")
 
     assert {:error, :invalid_folder_format} = ChordMatrixFolders.fetch_group("legacy_group")
+  end
+
+  test "ensure_unique_model_ids rewrites duplicate preset ids" do
+    assert {:ok, matrix_one} = ChordMatrices.create_chord_matrix(1, 1)
+    assert {:ok, matrix_two} = ChordMatrices.create_chord_matrix(1, 1)
+    assert {:ok, group_one} = ChordMatrixFolders.create_group("Group One")
+    assert {:ok, group_two} = ChordMatrixFolders.create_group("Group Two")
+
+    matrix_one_preset_id = matrix_one.chord_matrix.active_preset_id
+    group_one_preset_id = hd(hd(group_one.preset_sets).presets).id
+
+    matrix_two_path =
+      Path.join(Application.fetch_env!(:mensch, :chord_matrices_dir), "#{matrix_two.id}.exs")
+
+    {matrix_two_record, _binding} = Code.eval_file(matrix_two_path)
+
+    matrix_two_chord_matrix = matrix_two_record.chord_matrix
+    [matrix_two_default_preset] = matrix_two_chord_matrix.presets
+
+    duplicated_matrix_two_chord_matrix =
+      %{
+        matrix_two_chord_matrix
+        | presets: [%{matrix_two_default_preset | id: matrix_one_preset_id}],
+          active_preset_id: matrix_one_preset_id
+      }
+
+    duplicated_matrix_two_record =
+      %{matrix_two_record | chord_matrix: duplicated_matrix_two_chord_matrix}
+
+    assert :ok =
+             File.write(
+               matrix_two_path,
+               inspect(
+                 duplicated_matrix_two_record,
+                 pretty: true,
+                 limit: :infinity,
+                 printable_limit: :infinity,
+                 width: 100,
+                 charlists: :as_lists
+               ) <> "\n"
+             )
+
+    group_two_path =
+      Path.join(
+        Application.fetch_env!(:mensch, :chord_matrix_folders_dir),
+        "#{group_two.id}.exs"
+      )
+
+    {group_two_record, _binding} = Code.eval_file(group_two_path)
+
+    duplicated_group_two_record =
+      group_two_record
+      |> put_in([:preset_sets, Access.at(0), :presets, Access.at(0), :id], group_one_preset_id)
+      |> put_in([:preset_sets, Access.at(0), :active_preset_id], group_one_preset_id)
+      |> put_in([:preset_sets, Access.at(0), :leader_preset_id], group_one_preset_id)
+
+    assert :ok =
+             File.write(
+               group_two_path,
+               inspect(
+                 duplicated_group_two_record,
+                 pretty: true,
+                 limit: :infinity,
+                 printable_limit: :infinity,
+                 width: 100,
+                 charlists: :as_lists
+               ) <> "\n"
+             )
+
+    assert {:ok, summary} = ChordMatrixFolders.ensure_unique_model_ids()
+    assert summary.updated_matrix_records > 0
+    assert summary.updated_groups > 0
+
+    assert {:ok, repaired_matrix_one} = ChordMatrices.fetch_chord_matrix(matrix_one.id)
+    assert {:ok, repaired_matrix_two} = ChordMatrices.fetch_chord_matrix(matrix_two.id)
+    assert {:ok, repaired_group_one} = ChordMatrixFolders.fetch_group(group_one.id)
+    assert {:ok, repaired_group_two} = ChordMatrixFolders.fetch_group(group_two.id)
+
+    all_preset_ids =
+      [
+        repaired_matrix_one,
+        repaired_matrix_two
+      ]
+      |> Enum.flat_map(fn record -> Enum.map(record.chord_matrix.presets, & &1.id) end)
+      |> Kernel.++(
+        [
+          repaired_group_one,
+          repaired_group_two
+        ]
+        |> Enum.flat_map(fn group ->
+          group.preset_sets
+          |> Enum.flat_map(fn preset_set -> Enum.map(preset_set.presets, & &1.id) end)
+        end)
+      )
+
+    assert length(all_preset_ids) == length(Enum.uniq(all_preset_ids))
   end
 end

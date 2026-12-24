@@ -1318,7 +1318,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
 
     assert {:ok, initial_group} = ChordMatrixFolders.fetch_group(group.id)
     initial_set = active_preset_set_record(initial_group)
-    initial_preset = Enum.find(initial_set.presets, &(&1.id == "preset_default"))
+    initial_preset = List.first(initial_set.presets)
     assert is_map(initial_preset)
 
     source_attrs =
@@ -1328,7 +1328,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
       |> Map.put(:pad_total_duration_mbeats, 4600)
 
     assert {:ok, _group_after_update} =
-             ChordMatrixFolders.update_group_preset(group.id, "preset_default", source_attrs)
+             ChordMatrixFolders.update_group_preset(group.id, initial_preset.id, source_attrs)
 
     assert {:ok, _group_after_set_create} =
              ChordMatrixFolders.create_group_preset_set(group.id, "Set 2", "")
@@ -1339,13 +1339,15 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     set_two = Enum.find(group_with_two_sets.preset_sets, &(&1.name == "Set 2"))
     assert is_map(set_one)
     assert is_map(set_two)
+    source_preset_id = List.first(set_one.presets).id
+    target_preset_id = List.first(set_two.presets).id
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
     render_hook(view, "open_group_preset_pad_context_menu", %{
       "x" => "120",
       "y" => "150",
-      "preset_id" => "preset_default",
+      "preset_id" => source_preset_id,
       "set_id" => set_one.id
     })
 
@@ -1356,7 +1358,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     render_hook(view, "open_group_preset_pad_context_menu", %{
       "x" => "160",
       "y" => "180",
-      "preset_id" => "preset_default",
+      "preset_id" => target_preset_id,
       "set_id" => set_two.id
     })
 
@@ -1371,8 +1373,8 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     copied_set_one = Enum.find(copied_group.preset_sets, &(&1.id == set_one.id))
     copied_set_two = Enum.find(copied_group.preset_sets, &(&1.id == set_two.id))
 
-    source_preset = Enum.find(copied_set_one.presets, &(&1.id == "preset_default"))
-    target_preset = Enum.find(copied_set_two.presets, &(&1.id == "preset_default"))
+    source_preset = Enum.find(copied_set_one.presets, &(&1.id == source_preset_id))
+    target_preset = Enum.find(copied_set_two.presets, &(&1.id == target_preset_id))
 
     assert source_preset.name == "Source Default Renamed"
     assert target_preset.name == source_preset.name
@@ -1503,9 +1505,14 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert {:ok, group_after_leader} = ChordMatrixFolders.fetch_group(group.id)
     active_set_after_leader = active_preset_set_record(group_after_leader)
 
+    default_preset_id =
+      active_set_after_leader.presets
+      |> Enum.find(&(&1.id != added_preset.id))
+      |> Map.fetch!(:id)
+
     assert active_set_after_leader.leader_preset_id == added_preset.id
     assert active_set_after_leader.validity.status == :invalid
-    assert "preset_default" in active_set_after_leader.validity.invalid_preset_ids
+    assert default_preset_id in active_set_after_leader.validity.invalid_preset_ids
   end
 
   defp chord(root, quality) do
