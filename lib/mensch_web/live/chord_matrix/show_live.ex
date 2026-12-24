@@ -3043,8 +3043,6 @@ defmodule MenschWeb.ChordMatrix.ShowLive do
     |> assign(:chart_grid, chart_grid_model(sample_context, total_mbeats))
   end
 
-  defp assign_detail_mpe_data(socket, _performance), do: clear_detail_mpe_data(socket)
-
   defp clear_detail_mpe_data(socket) do
     socket
     |> assign(:latest_pad_performance, nil)
@@ -3753,14 +3751,6 @@ defmodule MenschWeb.ChordMatrix.ShowLive do
     |> assign(:machine_schema, machine_settings_schema(settings))
   end
 
-  defp assign_machine_settings(socket, _machine_config) do
-    settings = default_machine_settings()
-
-    socket
-    |> assign(:machine_settings, settings)
-    |> assign(:machine_schema, machine_settings_schema(settings))
-  end
-
   defp normalize_map_string_keys(map) when is_map(map) do
     Enum.reduce(map, %{}, fn {key, value}, acc ->
       normalized_key = if is_atom(key), do: Atom.to_string(key), else: to_string(key)
@@ -3999,7 +3989,6 @@ defmodule MenschWeb.ChordMatrix.ShowLive do
 
   defp clamp_pad({row, column}, %{chord_matrix: chord_matrix}) do
     cond do
-      chord_matrix.number_rows <= 0 or chord_matrix.number_columns <= 0 -> nil
       row < 0 or column < 0 -> nil
       row >= chord_matrix.number_rows or column >= chord_matrix.number_columns -> nil
       true -> {row, column}

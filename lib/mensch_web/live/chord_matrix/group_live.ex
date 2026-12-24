@@ -4438,8 +4438,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     |> assign(:chart_grid, NoteMatrix.chart_grid_model(sample_context, total_mbeats))
   end
 
-  defp assign_detail_mpe_data(socket, _performance), do: clear_detail_mpe_data(socket)
-
   defp clear_detail_mpe_data(socket) do
     socket
     |> assign(:note_matrix, [])

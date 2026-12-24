@@ -42,7 +42,7 @@ defmodule Mensch.Modulation do
           "#{field_name} must be %{lfo: lfo_term, mode: :add | :multiply}, got: #{inspect(other)}"
   end
 
-  @spec apply_to_pressure(non_neg_integer(), float(), mode()) :: integer()
+  @spec apply_to_pressure(non_neg_integer(), number(), mode()) :: integer()
   def apply_to_pressure(baseline_7bit, modulation_value, :add) do
     clamp_7bit(baseline_7bit + modulation_value)
   end
