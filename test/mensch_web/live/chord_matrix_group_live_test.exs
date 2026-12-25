@@ -1235,6 +1235,12 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
 
     assert has_element?(view, "#sample-presets-modal")
 
+    assert has_element?(
+             view,
+             "#sample-presets-download-all[href='/exports/group/#{group.id}/samples.zip']",
+             "Download All"
+           )
+
     view
     |> element(
       "#sample-grid-create-#{matrix_set_id}-#{preset_set_id}-#{matrix_record.id}-#{added_preset.id}"

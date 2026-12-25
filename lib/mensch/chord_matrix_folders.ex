@@ -1560,12 +1560,15 @@ defmodule Mensch.ChordMatrixFolders do
       preset_set_id =
         opts[:preset_set_id] || opts["preset_set_id"] || Map.get(group, :active_preset_set_id)
 
-      matrix_ids =
-        group
-        |> set_by_id(matrix_set_id)
-        |> Map.get(:matrix_ids, [])
+      matrix_set = set_by_id(group, matrix_set_id)
 
       preset_set = preset_set_by_id(group, preset_set_id)
+
+      matrix_ids =
+        case matrix_set do
+          %{} = set -> Map.get(set, :matrix_ids, [])
+          _ -> []
+        end
 
       presets =
         case preset_set do
@@ -1574,7 +1577,7 @@ defmodule Mensch.ChordMatrixFolders do
         end
 
       cond do
-        not is_map(set_by_id(group, matrix_set_id)) ->
+        not is_map(matrix_set) ->
           {:error, :set_not_found}
 
         not is_map(preset_set) ->
@@ -1599,6 +1602,8 @@ defmodule Mensch.ChordMatrixFolders do
                 |> Map.put(:group_id, group_id)
                 |> Map.put(:set_id, matrix_set_id)
                 |> Map.put(:preset_set_id, preset_set_id)
+                |> Map.put(:set_name, Map.get(matrix_set, :name))
+                |> Map.put(:preset_set_name, Map.get(preset_set, :name))
 
               Mensch.ChordMatrixSampleExporter.export_to_sample_db(matrix_record, export_opts)
           end

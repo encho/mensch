@@ -8,14 +8,11 @@
       id: "set_default",
       name: "C Major Cush Ionian",
       description: "",
-      matrix_ids: [
-        "chord_matrix_2026_12_23_12_31_38_1799",
-        "chord_matrix_2026_12_23_12_41_57_1820",
-        "chord_matrix_2026_12_24_10_05_37_8"
-      ],
+      matrix_ids: ["chord_matrix_2026_12_23_12_31_38_1799", "chord_matrix_2026_12_23_12_41_57_1820",
+       "chord_matrix_2026_12_24_10_05_37_8"],
       leader_matrix_id: "chord_matrix_2026_12_23_12_31_38_1799",
       inserted_at: "2026-12-23T12:31:15Z",
-      updated_at: "2026-12-24T13:15:06Z",
+      updated_at: "2026-12-25T09:37:55Z",
       manual_acceptances: %{
         "chord_matrix_2026_12_23_12_41_57_1820" => %{
           "0:0" => %{
@@ -93,7 +90,7 @@
       validity: %{
         status: :accepted,
         accepted_matrix_ids: ["chord_matrix_2026_12_23_12_41_57_1820"],
-        checked_at: "2026-12-24T11:14:27Z",
+        checked_at: "2026-12-25T09:37:55Z",
         invalid_matrix_ids: []
       }
     },
@@ -101,11 +98,8 @@
       id: "set_470082",
       name: "C Major Cush Dorian",
       description: "",
-      matrix_ids: [
-        "chord_matrix_2026_12_24_10_38_02_169",
-        "chord_matrix_2026_12_24_10_38_25_179",
-        "chord_matrix_2026_12_24_10_38_30_182"
-      ],
+      matrix_ids: ["chord_matrix_2026_12_24_10_38_02_169", "chord_matrix_2026_12_24_10_38_25_179",
+       "chord_matrix_2026_12_24_10_38_30_182"],
       leader_matrix_id: "chord_matrix_2026_12_24_10_38_02_169",
       inserted_at: "2026-12-24T10:37:52Z",
       updated_at: "2026-12-24T13:15:18Z",
@@ -114,10 +108,8 @@
         status: :invalid,
         accepted_matrix_ids: [],
         checked_at: "2026-12-24T11:42:23Z",
-        invalid_matrix_ids: [
-          "chord_matrix_2026_12_24_10_38_25_179",
-          "chord_matrix_2026_12_24_10_38_30_182"
-        ]
+        invalid_matrix_ids: ["chord_matrix_2026_12_24_10_38_25_179",
+         "chord_matrix_2026_12_24_10_38_30_182"]
       }
     },
     %{
@@ -127,12 +119,12 @@
       matrix_ids: ["chord_matrix_2026_12_24_10_59_08_364"],
       leader_matrix_id: "chord_matrix_2026_12_24_10_59_08_364",
       inserted_at: "2026-12-24T10:59:03Z",
-      updated_at: "2026-12-24T13:15:33Z",
+      updated_at: "2026-12-25T09:36:57Z",
       manual_acceptances: %{},
       validity: %{
         status: :valid,
         accepted_matrix_ids: [],
-        checked_at: "2026-12-24T11:03:35Z",
+        checked_at: "2026-12-25T09:36:57Z",
         invalid_matrix_ids: []
       }
     }
@@ -141,7 +133,7 @@
   preset_default_pad_sound_mbeats: 4000,
   preset_default_pad_total_duration_mbeats: 8000,
   inserted_at: "2026-12-23T12:31:15Z",
-  updated_at: "2026-12-24T13:19:11Z",
+  updated_at: "2026-12-25T13:12:50Z",
   validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
   active_set_id: "set_default",
   preset_sets: [
@@ -156,7 +148,7 @@
             blueprint_id: "progression__alternating_wander__dv1",
             additional_params: %{
               "direction_mode" => "up",
-              "number_of_inversions" => "4",
+              "number_of_inversions" => "8",
               "pressure_attack_mbeats" => "50.0"
             }
           },
@@ -198,8 +190,8 @@
       ],
       active_preset_id: "steady_strum_1811",
       inserted_at: "2026-12-24T11:27:19Z",
-      updated_at: "2026-12-24T13:19:03Z",
-      validity: %{status: :valid, checked_at: "2026-12-24T12:58:41Z", invalid_preset_ids: []},
+      updated_at: "2026-12-25T10:18:32Z",
+      validity: %{status: :valid, checked_at: "2026-12-25T09:39:16Z", invalid_preset_ids: []},
       leader_preset_id: "preset_default_24"
     },
     %{

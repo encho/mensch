@@ -3855,14 +3855,23 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       </p>
                     </div>
 
-                    <button
-                      id="sample-presets-modal-close"
-                      type="button"
-                      phx-click="close_sample_presets_modal"
-                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Close
-                    </button>
+                    <div class="flex items-center gap-2">
+                      <.link
+                        id="sample-presets-download-all"
+                        href={~p"/exports/group/#{@group.id}/samples.zip"}
+                        class="rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-2 py-1 font-mono text-[11px] text-cyan-100 transition-colors duration-150 hover:border-cyan-400"
+                      >
+                        Download All
+                      </.link>
+                      <button
+                        id="sample-presets-modal-close"
+                        type="button"
+                        phx-click="close_sample_presets_modal"
+                        class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                      >
+                        Close
+                      </button>
+                    </div>
                   </div>
 
                   <div class="mt-3 max-h-[72vh] max-w-[95vw] overflow-auto rounded-sm border border-zinc-700/70">

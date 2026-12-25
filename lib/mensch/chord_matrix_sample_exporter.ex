@@ -108,6 +108,9 @@ defmodule Mensch.ChordMatrixSampleExporter do
           Map.get(preset, :id, "preset")
       end
 
+    set_name = export_set_name(opts)
+    preset_set_name = export_preset_set_name(opts)
+
     SampleDefinition.new!(%{
       id: id,
       created_at: DateTime.utc_now() |> DateTime.truncate(:second),
@@ -124,6 +127,8 @@ defmodule Mensch.ChordMatrixSampleExporter do
         chord_matrix_group_id: export_group_id(opts),
         chord_matrix_id: Map.get(record, :id),
         chord_matrix_preset_id: preset.id,
+        chord_matrix_set_name: set_name,
+        chord_matrix_preset_set_name: preset_set_name,
         chord_matrix_name: matrix_name,
         chord_matrix_preset_name: preset_name,
         pad_sound_mbeats: pad_sound_mbeats,
@@ -244,6 +249,28 @@ defmodule Mensch.ChordMatrixSampleExporter do
 
   defp export_group_id(opts) do
     case opts[:group_id] || opts["group_id"] do
+      value when is_binary(value) ->
+        trimmed = String.trim(value)
+        if trimmed == "", do: nil, else: trimmed
+
+      _ ->
+        nil
+    end
+  end
+
+  defp export_set_name(opts) do
+    case opts[:set_name] || opts["set_name"] do
+      value when is_binary(value) ->
+        trimmed = String.trim(value)
+        if trimmed == "", do: nil, else: trimmed
+
+      _ ->
+        nil
+    end
+  end
+
+  defp export_preset_set_name(opts) do
+    case opts[:preset_set_name] || opts["preset_set_name"] do
       value when is_binary(value) ->
         trimmed = String.trim(value)
         if trimmed == "", do: nil, else: trimmed

@@ -30,6 +30,7 @@ defmodule MenschWeb.Router do
     post "/panic-stop", SafetyController, :panic_stop
     get "/exports/sample/:index/bitwig-mpe.mid", ExportController, :bitwig_mpe_midi
     get "/exports/sample/:index/mpe-events.txt", ExportController, :mpe_report
+    get "/exports/group/:group_id/samples.zip", ExportController, :group_samples_zip
   end
 
   # Other scopes may use custom stacks.

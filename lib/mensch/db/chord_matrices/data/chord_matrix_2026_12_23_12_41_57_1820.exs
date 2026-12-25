@@ -5,29 +5,29 @@
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 2,
     number_columns: 8,
-    bpm: 160,
+    bpm: 110,
     frame_mbeats: 50,
     pad_total_duration_mbeats: 4000,
     pad_sound_mbeats: 4000,
     time_signature: {4, 4},
     machine: %{
+      blueprint_id: "progression__alternating_wander__dv1",
       additional_params: %{
         "direction_mode" => "alternate",
         "number_of_inversions" => 8,
         "pressure_attack_mbeats" => 50.0
-      },
-      blueprint_id: "progression__alternating_wander__dv1"
+      }
     },
     presets: [
       %{
         id: "preset_default_15",
         machine: %{
+          blueprint_id: "progression__alternating_wander__dv1",
           additional_params: %{
             "direction_mode" => "alternate",
             "number_of_inversions" => 8,
             "pressure_attack_mbeats" => 50.0
-          },
-          blueprint_id: "progression__alternating_wander__dv1"
+          }
         },
         name: "Default",
         pad_sound_mbeats: 4000
@@ -345,6 +345,6 @@
       }
     }
   },
-  updated_at: "2026-12-24T12:58:41Z",
-  inserted_at: "2026-12-23T12:41:57Z"
+  inserted_at: "2026-12-23T12:41:57Z",
+  updated_at: "2026-12-25T09:37:55Z"
 }
