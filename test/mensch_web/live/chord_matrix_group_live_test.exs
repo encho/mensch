@@ -1131,7 +1131,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
         "name" => "Alt",
         "pad_sound_mbeats" => "3000",
         "pad_total_duration_mbeats" => "5000",
-        "blueprint_id" => "progression__alternating_wander__dv1"
+        "blueprint_id" => "dynamic_voicing__alternating_wander"
       }
     })
     |> render_submit()
@@ -1206,7 +1206,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
         "name" => "Alt Updated",
         "pad_sound_mbeats" => "2500",
         "pad_total_duration_mbeats" => "4500",
-        "blueprint_id" => "progression__alternating_wander__dv1"
+        "blueprint_id" => "dynamic_voicing__alternating_wander"
       }
     })
     |> render_submit()
@@ -1282,7 +1282,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
         "name" => "Context Alt",
         "pad_sound_mbeats" => "2200",
         "pad_total_duration_mbeats" => "4400",
-        "blueprint_id" => "progression__alternating_wander__dv1"
+        "blueprint_id" => "dynamic_voicing__alternating_wander"
       }
     })
     |> render_submit()
@@ -1493,7 +1493,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
         "name" => "Long",
         "pad_sound_mbeats" => "2000",
         "pad_total_duration_mbeats" => "6000",
-        "blueprint_id" => "progression__alternating_wander__dv1"
+        "blueprint_id" => "dynamic_voicing__alternating_wander"
       }
     })
     |> render_submit()

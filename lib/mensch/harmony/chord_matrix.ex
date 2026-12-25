@@ -13,7 +13,7 @@ defmodule Mensch.Harmony.ChordMatrix do
   end
 
   @default_time_signature {4, 4}
-  @default_machine %{blueprint_id: "progression__alternating_wander__dv1", additional_params: %{}}
+  @default_machine %{blueprint_id: "dynamic_voicing__alternating_wander", additional_params: %{}}
   @default_pad_total_duration_mbeats 4000
   @default_preset_id "preset_default"
 

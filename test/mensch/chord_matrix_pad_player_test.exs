@@ -21,7 +21,7 @@ defmodule Mensch.ChordMatrixPadPlayerTest do
         pad_sound_mbeats: 4000,
         time_signature: {4, 4},
         machine: %{
-          blueprint_id: "progression__steady_strum__strum1",
+          blueprint_id: "strum__steady_strum",
           additional_params: %{
             "velocity" => 92,
             "pressure_attack_mbeats" => 120.0,
@@ -58,7 +58,7 @@ defmodule Mensch.ChordMatrixPadPlayerTest do
   defp new_matrix!(attrs) do
     machine =
       Map.get(attrs, :machine, %{
-        blueprint_id: "progression__alternating_wander__dv1",
+        blueprint_id: "dynamic_voicing__alternating_wander",
         additional_params: %{}
       })
 

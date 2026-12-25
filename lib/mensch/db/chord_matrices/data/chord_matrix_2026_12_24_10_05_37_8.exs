@@ -11,7 +11,7 @@
     pad_sound_mbeats: 4000,
     time_signature: {4, 4},
     machine: %{
-      blueprint_id: "progression__alternating_wander__dv1",
+      blueprint_id: "dynamic_voicing__alternating_wander",
       additional_params: %{
         "direction_mode" => "alternate",
         "number_of_inversions" => 8,
@@ -22,7 +22,7 @@
       %{
         id: "preset_default_16",
         machine: %{
-          blueprint_id: "progression__alternating_wander__dv1",
+          blueprint_id: "dynamic_voicing__alternating_wander",
           additional_params: %{
             "direction_mode" => "alternate",
             "number_of_inversions" => 8,

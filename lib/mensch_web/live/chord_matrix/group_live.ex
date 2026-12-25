@@ -135,6 +135,11 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
      )
      |> assign(:new_preset_machine_settings, new_preset_machine_settings)
      |> assign(:new_preset_machine_schema, machine_settings_schema(new_preset_machine_settings))
+     |> assign(:active_preset_machine_settings, new_preset_machine_settings)
+     |> assign(
+       :active_preset_machine_schema,
+       machine_settings_schema(new_preset_machine_settings)
+     )
      |> assign(
        :edit_preset_form,
        edit_preset_form("", 4000, 4000, SampleBlueprint.default_blueprint_id())
@@ -181,6 +186,11 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
          )
          |> assign(:new_preset_machine_settings, preset_machine_settings)
          |> assign(:new_preset_machine_schema, machine_settings_schema(preset_machine_settings))
+         |> assign(:active_preset_machine_settings, preset_machine_settings)
+         |> assign(
+           :active_preset_machine_schema,
+           machine_settings_schema(preset_machine_settings)
+         )
          |> assign(
            :edit_preset_form,
            edit_preset_form(
@@ -192,6 +202,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
          )
          |> assign(:edit_preset_machine_settings, preset_machine_settings)
          |> assign(:edit_preset_machine_schema, machine_settings_schema(preset_machine_settings))
+         |> assign_active_preset_machine_editor()
          |> assign_keyboard_from_selected_pad()
          |> maybe_refresh_detail_mpe_data()}
 
@@ -2465,6 +2476,103 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   @impl true
+  def handle_event(
+        "set_active_group_preset_machine_settings",
+        %{"machine" => machine_params},
+        socket
+      ) do
+    current_settings = socket.assigns.active_preset_machine_settings
+
+    selected_blueprint_id =
+      Map.get(machine_params, "blueprint_id", current_settings["blueprint_id"])
+
+    incoming_additional = Map.get(machine_params, "additional", %{})
+
+    normalized_settings =
+      if selected_blueprint_id != current_settings["blueprint_id"] do
+        normalize_machine_settings(selected_blueprint_id, %{})
+      else
+        normalize_machine_settings(selected_blueprint_id, incoming_additional)
+      end
+
+    {:noreply,
+     socket
+     |> assign(:active_preset_machine_settings, normalized_settings)
+     |> assign(:active_preset_machine_schema, machine_settings_schema(normalized_settings))}
+  end
+
+  @impl true
+  def handle_event(
+        "save_active_group_preset_machine_settings",
+        %{"machine" => machine_params},
+        socket
+      ) do
+    active_preset = active_group_preset(socket.assigns.group, socket.assigns.active_preset_set_id)
+
+    case active_preset do
+      %{id: preset_id} = preset ->
+        blueprint_id =
+          Map.get(
+            machine_params,
+            "blueprint_id",
+            socket.assigns.active_preset_machine_settings["blueprint_id"]
+          )
+
+        additional = Map.get(machine_params, "additional", %{})
+
+        with {:ok, machine} <- machine_from_params(blueprint_id, additional),
+             {:ok, _group} <-
+               ChordMatrixFolders.update_group_preset(socket.assigns.group.id, preset_id, %{
+                 name: preset.name,
+                 color: Map.get(preset, :color),
+                 pad_sound_mbeats: preset.pad_sound_mbeats,
+                 pad_total_duration_mbeats:
+                   Map.get(preset, :pad_total_duration_mbeats) ||
+                     selected_group_preset_pad_total_mbeats(socket),
+                 machine: machine
+               }) do
+          {:noreply,
+           socket
+           |> refresh_group_page_data(
+             socket.assigns.selected_matrix_id,
+             socket.assigns.active_set_id
+           )
+           |> put_flash(:info, "Active preset blueprint settings updated")}
+        else
+          {:error, :preset_locked_by_sample} ->
+            normalized_settings = normalize_machine_settings(blueprint_id, additional)
+
+            {:noreply,
+             socket
+             |> assign(:active_preset_machine_settings, normalized_settings)
+             |> assign(
+               :active_preset_machine_schema,
+               machine_settings_schema(normalized_settings)
+             )
+             |> put_flash(:error, "Active preset is locked because samples exist")}
+
+          {:error, reason} ->
+            normalized_settings = normalize_machine_settings(blueprint_id, additional)
+
+            {:noreply,
+             socket
+             |> assign(:active_preset_machine_settings, normalized_settings)
+             |> assign(
+               :active_preset_machine_schema,
+               machine_settings_schema(normalized_settings)
+             )
+             |> put_flash(
+               :error,
+               "Failed to update active preset blueprint settings: #{inspect(reason)}"
+             )}
+        end
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "No active preset available")}
+    end
+  end
+
+  @impl true
   def handle_event("delete_group_preset", %{"preset_id" => preset_id}, socket) do
     case ChordMatrixFolders.delete_group_preset(socket.assigns.group.id, preset_id) do
       {:ok, _group} ->
@@ -3714,6 +3822,105 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       </button>
                     </div>
                   </div>
+                </div>
+
+                <div
+                  id="group-active-preset-blueprint-panel"
+                  class="space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2"
+                >
+                  <% active_preset = active_group_preset(@group, @active_preset_set_id) %>
+
+                  <div class="flex items-center justify-between gap-2">
+                    <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                      Active Preset Blueprint Settings
+                    </h4>
+                    <p class="truncate font-mono text-[10px] text-zinc-400">
+                      {if(is_map(active_preset), do: active_preset.name, else: "No active preset")}
+                    </p>
+                  </div>
+
+                  <form
+                    id="group-active-preset-blueprint-form"
+                    phx-change="set_active_group_preset_machine_settings"
+                    phx-submit="save_active_group_preset_machine_settings"
+                    class="space-y-2"
+                  >
+                    <label class="space-y-1">
+                      <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                        Machine Blueprint
+                      </span>
+                      <select
+                        name="machine[blueprint_id]"
+                        value={@active_preset_machine_settings["blueprint_id"]}
+                        class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                      >
+                        <option
+                          :for={bp <- machine_blueprint_options()}
+                          value={bp.id}
+                          selected={@active_preset_machine_settings["blueprint_id"] == bp.id}
+                        >
+                          {bp.label}
+                        </option>
+                      </select>
+                    </label>
+
+                    <div
+                      :if={@active_preset_machine_schema == []}
+                      class="font-mono text-xs text-zinc-400"
+                    >
+                      No parameters required for this blueprint.
+                    </div>
+
+                    <div
+                      :if={@active_preset_machine_schema != []}
+                      class="grid gap-2 lg:grid-cols-2"
+                    >
+                      <div :for={field <- @active_preset_machine_schema} class="space-y-1">
+                        <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                          {field.label}
+                        </label>
+
+                        <select
+                          :if={field.type == :enum}
+                          name={"machine[additional][#{field.name}]"}
+                          value={machine_additional_value(@active_preset_machine_settings, field)}
+                          class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                        >
+                          <option
+                            :for={option <- Map.get(field, :options, [])}
+                            value={option.value}
+                            selected={
+                              machine_additional_value(@active_preset_machine_settings, field) ==
+                                to_string(option.value)
+                            }
+                          >
+                            {option.label}
+                          </option>
+                        </select>
+
+                        <input
+                          :if={field.type in [:int, :float]}
+                          name={"machine[additional][#{field.name}]"}
+                          type="number"
+                          min={Map.get(field, :min)}
+                          max={Map.get(field, :max)}
+                          step={machine_field_input_step(field)}
+                          value={machine_additional_value(@active_preset_machine_settings, field)}
+                          class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                        />
+                      </div>
+                    </div>
+
+                    <div class="flex items-center justify-end">
+                      <button
+                        id="group-active-preset-blueprint-save"
+                        type="submit"
+                        class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                      >
+                        Save Blueprint Settings
+                      </button>
+                    </div>
+                  </form>
                 </div>
 
                 <.note_matrix_keyboard_overview
@@ -5044,6 +5251,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
         socket
         |> apply_group_page_assigns(assigns)
         |> assign(:matrix_settings_form, matrix_settings_form(assigns.group, matrix))
+        |> assign_active_preset_machine_editor()
         |> assign_keyboard_from_selected_pad()
         |> maybe_refresh_detail_mpe_data()
 
@@ -5256,6 +5464,42 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
       %{active_preset_id: active_preset_id} when is_binary(active_preset_id) -> active_preset_id
       _ -> nil
     end
+  end
+
+  defp active_group_preset(group, active_preset_set_id) do
+    case active_preset_set_record(group, active_preset_set_id) do
+      %{presets: presets, active_preset_id: active_preset_id}
+      when is_list(presets) and is_binary(active_preset_id) ->
+        Enum.find(presets, &(&1.id == active_preset_id))
+
+      _ ->
+        nil
+    end
+  end
+
+  defp assign_active_preset_machine_editor(socket) do
+    settings =
+      case active_group_preset(socket.assigns.group, socket.assigns.active_preset_set_id) do
+        %{machine: machine} when is_map(machine) ->
+          blueprint_id =
+            Map.get(machine, :blueprint_id) ||
+              Map.get(machine, "blueprint_id") ||
+              SampleBlueprint.default_blueprint_id()
+
+          additional =
+            Map.get(machine, :additional_params) ||
+              Map.get(machine, "additional_params") ||
+              %{}
+
+          normalize_machine_settings(blueprint_id, additional)
+
+        _ ->
+          normalize_machine_settings(SampleBlueprint.default_blueprint_id(), %{})
+      end
+
+    socket
+    |> assign(:active_preset_machine_settings, settings)
+    |> assign(:active_preset_machine_schema, machine_settings_schema(settings))
   end
 
   defp do_delete_group_matrix(socket, matrix_id) when is_binary(matrix_id) do

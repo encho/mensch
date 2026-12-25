@@ -202,7 +202,7 @@ defmodule Mensch.ChordMatricesTest do
     assert {:ok, updated_record} =
              ChordMatrices.update_machine(
                matrix_record.id,
-               "progression__steady_strum__strum1",
+               "strum__steady_strum",
                %{
                  "velocity" => "90",
                  "pressure_attack_mbeats" => "250.0",
@@ -210,7 +210,7 @@ defmodule Mensch.ChordMatricesTest do
                }
              )
 
-    assert updated_record.chord_matrix.machine.blueprint_id == "progression__steady_strum__strum1"
+    assert updated_record.chord_matrix.machine.blueprint_id == "strum__steady_strum"
     assert updated_record.chord_matrix.machine.additional_params["velocity"] == 90
 
     assert updated_record.chord_matrix.machine.additional_params["pressure_attack_mbeats"] ==
@@ -221,7 +221,7 @@ defmodule Mensch.ChordMatricesTest do
     assert {:ok, reloaded_record} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
 
     assert reloaded_record.chord_matrix.machine.blueprint_id ==
-             "progression__steady_strum__strum1"
+             "strum__steady_strum"
 
     assert {:error, "invalid blueprint_id"} =
              ChordMatrices.update_machine(matrix_record.id, "unknown", %{})
@@ -239,7 +239,7 @@ defmodule Mensch.ChordMatricesTest do
     assert {:ok, _record} =
              ChordMatrices.update_machine(
                matrix_record.id,
-               "progression__steady_strum__strum1",
+               "strum__steady_strum",
                %{
                  "velocity" => "91",
                  "pressure_attack_mbeats" => "180.0",
@@ -306,7 +306,7 @@ defmodule Mensch.ChordMatricesTest do
     assert {:ok, _record} =
              ChordMatrices.update_machine(
                matrix_record.id,
-               "progression__alternating_wander__dv1",
+               "dynamic_voicing__alternating_wander",
                %{
                  "direction_mode" => "alternate",
                  "number_of_inversions" => "8",
@@ -403,7 +403,7 @@ defmodule Mensch.ChordMatricesTest do
     assert {:error, :preset_locked_by_sample} =
              ChordMatrices.update_machine(
                matrix_record.id,
-               "progression__steady_strum__strum1",
+               "strum__steady_strum",
                %{
                  "velocity" => "95",
                  "pressure_attack_mbeats" => "120.0",

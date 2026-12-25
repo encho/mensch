@@ -16,7 +16,7 @@
         "number_of_inversions" => 8,
         "pressure_attack_mbeats" => 50.0
       },
-      blueprint_id: "progression__alternating_wander__dv1"
+      blueprint_id: "dynamic_voicing__alternating_wander"
     },
     presets: [
       %{
@@ -27,7 +27,7 @@
             "number_of_inversions" => 8,
             "pressure_attack_mbeats" => 50.0
           },
-          blueprint_id: "progression__alternating_wander__dv1"
+          blueprint_id: "dynamic_voicing__alternating_wander"
         },
         name: "Default",
         pad_sound_mbeats: 4000

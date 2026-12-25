@@ -14,7 +14,7 @@ defmodule Mensch.SampleBlueprintTest do
 
     opts = %{
       name: "Single Entry",
-      blueprint_id: "progression__alternating_wander__dv1",
+      blueprint_id: "dynamic_voicing__alternating_wander",
       bpm: 120,
       time_signature: {4, 4},
       frame_mbeats: 50,
@@ -39,7 +39,7 @@ defmodule Mensch.SampleBlueprintTest do
   test "materialize_single_entry validates required chord" do
     opts = %{
       name: "Missing Chord",
-      blueprint_id: "progression__steady_strum__strum1",
+      blueprint_id: "strum__steady_strum",
       bpm: 120,
       time_signature: {4, 4},
       frame_mbeats: 50,
@@ -53,5 +53,64 @@ defmodule Mensch.SampleBlueprintTest do
     }
 
     assert {:error, "chord is required"} = SampleBlueprint.materialize_single_entry(opts)
+  end
+
+  test "materialize_single_entry supports full DynamicVoicing blueprint options" do
+    chord_spec =
+      ChordSpec.new!(%{
+        harmonic_identity: %ChordSpec.HarmonicIdentity{root: :d, quality: :min7},
+        octave: 3,
+        inversion: 1
+      })
+
+    opts = %{
+      name: "Full DynamicVoicing Entry",
+      blueprint_id: "dynamic_voicing__dynamic_voicing",
+      bpm: 122,
+      time_signature: {4, 4},
+      frame_mbeats: 50,
+      chord_duration_mbeats: 4000,
+      silence_after_chord_mbeats: 0,
+      blueprint_additional_params: %{
+        "direction_mode" => "cycle_up",
+        "cycle_count" => 2,
+        "number_of_inversions" => 6,
+        "pressure_attack_mbeats" => 80.0,
+        "pressure_decay_mbeats" => 300.0,
+        "pressure_release_mbeats" => 140.0,
+        "pressure_sustain_level" => 0.75,
+        "pressure_curve" => "triangle",
+        "pressure_curve_min" => 2.0,
+        "pressure_curve_max" => 25.0,
+        "pressure_curve_cycles_per_bar" => 12.5,
+        "pressure_curve_shift_mbeats" => 15.0,
+        "pressure_curve_anchor" => "chord",
+        "pressure_mode" => "multiply"
+      },
+      chord: chord_spec
+    }
+
+    assert {:ok, %{sample_entry: entry}} = SampleBlueprint.materialize_single_entry(opts)
+
+    assert %Mensch.Machines.DynamicVoicing{
+             params: %Mensch.Machines.DynamicVoicingParams{
+               direction: {:cycle_up, 2},
+               number_of_inversions: 6,
+               modulation_strategy:
+                 %Mensch.Machines.DynamicVoicing.NoteModulationStrategies.DynamicVoicingEnvelopedPressure{
+                   pressure_attack_mbeats: 80.0,
+                   pressure_decay_mbeats: 300.0,
+                   pressure_release_mbeats: 140.0,
+                   pressure_sustain_level: 0.75,
+                   pressure_curve: :triangle,
+                   pressure_curve_min: 2.0,
+                   pressure_curve_max: 25.0,
+                   pressure_curve_cycles_per_bar: 12.5,
+                   pressure_curve_shift_mbeats: 15.0,
+                   pressure_curve_anchor: :chord,
+                   pressure_mode: :multiply
+                 }
+             }
+           } = entry.machine
   end
 end

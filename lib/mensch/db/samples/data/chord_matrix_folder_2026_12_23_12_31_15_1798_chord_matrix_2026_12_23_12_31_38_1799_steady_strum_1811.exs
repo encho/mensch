@@ -1,8 +1,10 @@
 %{
-  id: "chord_matrix_folder_2026_12_23_12_31_15_1798_chord_matrix_2026_12_23_12_31_38_1799_steady_strum_1811",
+  id:
+    "chord_matrix_folder_2026_12_23_12_31_15_1798_chord_matrix_2026_12_23_12_31_38_1799_steady_strum_1811",
   version: 1,
   sample: %Mensch.SampleDefinition{
-    id: "chord_matrix_folder_2026_12_23_12_31_15_1798_chord_matrix_2026_12_23_12_31_38_1799_steady_strum_1811",
+    id:
+      "chord_matrix_folder_2026_12_23_12_31_15_1798_chord_matrix_2026_12_23_12_31_38_1799_steady_strum_1811",
     folder: "Generated",
     name: "Triads - Steady Strum",
     chord_matrix_group_id: "chord_matrix_folder_2026_12_23_12_31_15_1798",
@@ -39,21 +41,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -85,21 +88,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -131,21 +135,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -177,21 +182,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -223,21 +229,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -269,21 +276,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -315,21 +323,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -361,21 +370,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -407,21 +417,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -453,21 +464,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -499,21 +511,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -545,21 +558,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -591,21 +605,22 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       },
@@ -637,27 +652,28 @@
         machine: %Mensch.Machines.Strum{
           params: %Mensch.Machines.StrumParams{
             velocity: 62,
-            modulation_strategy: %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
-              pressure_attack_mbeats: 50.0,
-              pressure_decay_mbeats: 280.0,
-              pressure_release_mbeats: 120.0,
-              pressure_sustain_level: 0.68,
-              slide_peak_value: 125.0,
-              pressure_curve: :triangle,
-              pressure_curve_min: 0.0,
-              pressure_curve_max: 0.0,
-              pressure_curve_cycles_per_bar: 10.0,
-              pressure_curve_shift_mbeats: 0.0,
-              pressure_curve_anchor: :sample,
-              pressure_mode: :add,
-              error_prefix: "strum"
-            }
+            modulation_strategy:
+              %Mensch.Machines.Strum.NoteModulationStrategies.StrumEnvelopedPressure{
+                pressure_attack_mbeats: 50.0,
+                pressure_decay_mbeats: 280.0,
+                pressure_release_mbeats: 120.0,
+                pressure_sustain_level: 0.68,
+                slide_peak_value: 125.0,
+                pressure_curve: :triangle,
+                pressure_curve_min: 0.0,
+                pressure_curve_max: 0.0,
+                pressure_curve_cycles_per_bar: 10.0,
+                pressure_curve_shift_mbeats: 0.0,
+                pressure_curve_anchor: :sample,
+                pressure_mode: :add,
+                error_prefix: "strum"
+              }
           }
         }
       }
     ],
     total_length_bars: nil,
-    total_length_mbeats: 128000,
+    total_length_mbeats: 128_000,
     blueprint_meta: %{
       source: "chord_matrix",
       pad_sound_mbeats: 4000,

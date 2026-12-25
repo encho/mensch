@@ -11,10 +11,10 @@ defmodule Mensch.SampleBlueprints.Strum do
   alias Mensch.TimelineContext
 
   @impl true
-  def id, do: "progression__steady_strum__strum1"
+  def id, do: "strum__steady_strum"
 
   @impl true
-  def label, do: "Steady Strum (v1)"
+  def label, do: "Strum_SteadyStrum"
 
   @impl true
   def additional_param_schema do

@@ -16,7 +16,7 @@
         "pressure_curve" => "sine",
         "velocity" => 100
       },
-      blueprint_id: "progression__steady_strum__strum1"
+      blueprint_id: "strum__steady_strum"
     },
     presets: [
       %{
@@ -27,7 +27,7 @@
             "number_of_inversions" => 4,
             "pressure_attack_mbeats" => 50.0
           },
-          blueprint_id: "progression__alternating_wander__dv1"
+          blueprint_id: "dynamic_voicing__alternating_wander"
         },
         name: "Default",
         pad_sound_mbeats: 3000
@@ -40,7 +40,7 @@
             "pressure_curve" => "sine",
             "velocity" => 100
           },
-          blueprint_id: "progression__steady_strum__strum1"
+          blueprint_id: "strum__steady_strum"
         },
         name: "test 1",
         pad_sound_mbeats: 2000

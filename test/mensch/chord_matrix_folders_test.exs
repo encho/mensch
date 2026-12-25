@@ -116,7 +116,7 @@ defmodule Mensch.ChordMatrixFoldersTest do
             id: "preset_default",
             name: "Default",
             machine: %{
-              blueprint_id: "progression__alternating_wander__dv1",
+              blueprint_id: "dynamic_voicing__alternating_wander",
               additional_params: %{}
             },
             color: nil,

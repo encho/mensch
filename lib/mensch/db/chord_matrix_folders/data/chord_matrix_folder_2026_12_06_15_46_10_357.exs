@@ -45,7 +45,7 @@
               "number_of_inversions" => "6",
               "pressure_attack_mbeats" => "50.0"
             },
-            blueprint_id: "progression__alternating_wander__dv1"
+            blueprint_id: "dynamic_voicing__alternating_wander"
           },
           name: "Default",
           color: nil,
@@ -60,7 +60,7 @@
               "pressure_curve" => "sine",
               "velocity" => "100"
             },
-            blueprint_id: "progression__steady_strum__strum1"
+            blueprint_id: "strum__steady_strum"
           },
           name: "Preset E0D2",
           color: nil,
@@ -75,7 +75,7 @@
               "pressure_curve" => "square",
               "velocity" => "100"
             },
-            blueprint_id: "progression__steady_strum__strum1"
+            blueprint_id: "strum__steady_strum"
           },
           name: "Preset 801E",
           color: nil,
@@ -90,7 +90,7 @@
               "number_of_inversions" => "8",
               "pressure_attack_mbeats" => "50.0"
             },
-            blueprint_id: "progression__alternating_wander__dv1"
+            blueprint_id: "dynamic_voicing__alternating_wander"
           },
           name: "Preset 834F",
           color: nil,

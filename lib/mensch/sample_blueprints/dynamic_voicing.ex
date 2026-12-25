@@ -11,10 +11,10 @@ defmodule Mensch.SampleBlueprints.DynamicVoicing do
   alias Mensch.TimelineContext
 
   @impl true
-  def id, do: "progression__alternating_wander__dv1"
+  def id, do: "dynamic_voicing__alternating_wander"
 
   @impl true
-  def label, do: "Alternating Wander (DV v1)"
+  def label, do: "DynamicVoicing_AlternatingWander"
 
   @impl true
   def additional_param_schema do

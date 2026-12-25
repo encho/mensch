@@ -133,7 +133,7 @@
   preset_default_pad_sound_mbeats: 4000,
   preset_default_pad_total_duration_mbeats: 8000,
   inserted_at: "2026-12-23T12:31:15Z",
-  updated_at: "2026-12-25T13:12:50Z",
+  updated_at: "2026-12-25T13:34:55Z",
   validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
   active_set_id: "set_default",
   preset_sets: [
@@ -145,7 +145,7 @@
         %{
           id: "preset_default_24",
           machine: %{
-            blueprint_id: "progression__alternating_wander__dv1",
+            blueprint_id: "dynamic_voicing__alternating_wander",
             additional_params: %{
               "direction_mode" => "up",
               "number_of_inversions" => "8",
@@ -160,7 +160,7 @@
         %{
           id: "steady_strum_1811",
           machine: %{
-            blueprint_id: "progression__steady_strum__strum1",
+            blueprint_id: "strum__steady_strum",
             additional_params: %{
               "pressure_attack_mbeats" => "50.0",
               "pressure_curve" => "triangle",
@@ -175,23 +175,49 @@
         %{
           id: "preset_c288_867",
           machine: %{
-            blueprint_id: "progression__alternating_wander__dv1",
+            blueprint_id: "strum__steady_strum",
             additional_params: %{
-              "direction_mode" => "down",
-              "number_of_inversions" => "4",
-              "pressure_attack_mbeats" => "50.0"
+              "pressure_attack_mbeats" => "120.0",
+              "pressure_curve" => "sine",
+              "velocity" => "100"
             }
           },
           name: "Arpeggio DOWN",
           color: nil,
           pad_sound_mbeats: 4000,
           pad_total_duration_mbeats: 8000
+        },
+        %{
+          id: "preset_9208_1817_1818",
+          machine: %{
+            blueprint_id: "dynamic_voicing__dynamic_voicing",
+            additional_params: %{
+              "cycle_count" => "1",
+              "direction_mode" => "cycle_up",
+              "number_of_inversions" => "7",
+              "pressure_attack_mbeats" => "0",
+              "pressure_curve" => "sine",
+              "pressure_curve_anchor" => "sample",
+              "pressure_curve_cycles_per_bar" => "10.0",
+              "pressure_curve_max" => "0.0",
+              "pressure_curve_min" => "0.0",
+              "pressure_curve_shift_mbeats" => "0.0",
+              "pressure_decay_mbeats" => "100",
+              "pressure_mode" => "add",
+              "pressure_release_mbeats" => "85",
+              "pressure_sustain_level" => "0.68"
+            }
+          },
+          name: "Dynamic Voicing",
+          color: nil,
+          pad_sound_mbeats: 4000,
+          pad_total_duration_mbeats: 8000
         }
       ],
-      active_preset_id: "steady_strum_1811",
+      active_preset_id: "preset_9208_1817_1818",
       inserted_at: "2026-12-24T11:27:19Z",
-      updated_at: "2026-12-25T10:18:32Z",
-      validity: %{status: :valid, checked_at: "2026-12-25T09:39:16Z", invalid_preset_ids: []},
+      updated_at: "2026-12-25T13:34:55Z",
+      validity: %{status: :valid, checked_at: "2026-12-25T13:34:55Z", invalid_preset_ids: []},
       leader_preset_id: "preset_default_24"
     },
     %{
@@ -202,7 +228,7 @@
         %{
           id: "preset_default_25",
           machine: %{
-            blueprint_id: "progression__alternating_wander__dv1",
+            blueprint_id: "dynamic_voicing__alternating_wander",
             additional_params: %{
               "direction_mode" => "alternate",
               "number_of_inversions" => "12",
@@ -217,7 +243,7 @@
         %{
           id: "preset_11cc_846",
           machine: %{
-            blueprint_id: "progression__steady_strum__strum1",
+            blueprint_id: "strum__steady_strum",
             additional_params: %{
               "pressure_attack_mbeats" => "50.0",
               "pressure_curve" => "triangle",

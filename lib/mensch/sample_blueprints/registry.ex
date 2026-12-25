@@ -4,14 +4,10 @@ defmodule Mensch.SampleBlueprints.Registry do
   """
 
   alias Mensch.SampleBlueprints.DynamicVoicing
+  alias Mensch.SampleBlueprints.DynamicVoicingFull
   alias Mensch.SampleBlueprints.Strum
 
-  @blueprint_modules [DynamicVoicing, Strum]
-
-  @legacy_id_aliases %{
-    "dynamic_voicing" => DynamicVoicing.id(),
-    "strum" => Strum.id()
-  }
+  @blueprint_modules [DynamicVoicing, DynamicVoicingFull, Strum]
 
   @spec modules() :: [module()]
   def modules, do: @blueprint_modules
@@ -34,9 +30,7 @@ defmodule Mensch.SampleBlueprints.Registry do
   def fetch(id) when is_atom(id), do: fetch(Atom.to_string(id))
 
   def fetch(id) when is_binary(id) do
-    normalized_id = Map.get(@legacy_id_aliases, id, id)
-
-    case Enum.find(@blueprint_modules, &(apply(&1, :id, []) == normalized_id)) do
+    case Enum.find(@blueprint_modules, &(apply(&1, :id, []) == id)) do
       nil -> {:error, "invalid blueprint_id"}
       module -> {:ok, module}
     end
