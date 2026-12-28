@@ -246,6 +246,26 @@ defmodule Mensch.ChordMatrices do
 
   def clear_pad_assignment(_id, _row, _column), do: {:error, :invalid_params}
 
+  @spec update_pad_cluster(String.t(), integer(), integer(), String.t() | nil) ::
+          {:ok, chord_matrix_record()} | {:error, term()}
+  def update_pad_cluster(id, row, column, cluster) when is_binary(id) do
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
+      ChordMatrix.set_pad_cluster(chord_matrix, row, column, cluster)
+    end)
+  end
+
+  def update_pad_cluster(_id, _row, _column, _cluster), do: {:error, :invalid_params}
+
+  @spec clear_pad_cluster(String.t(), integer(), integer()) ::
+          {:ok, chord_matrix_record()} | {:error, term()}
+  def clear_pad_cluster(id, row, column) when is_binary(id) do
+    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
+      ChordMatrix.clear_pad_cluster(chord_matrix, row, column)
+    end)
+  end
+
+  def clear_pad_cluster(_id, _row, _column), do: {:error, :invalid_params}
+
   @spec clear_row_assignments(String.t(), integer()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
   def clear_row_assignments(id, row_index) when is_binary(id) and is_integer(row_index) do

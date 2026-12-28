@@ -1057,6 +1057,62 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   @impl true
+  def handle_event("set_selected_pad_cluster", %{"cluster" => cluster}, socket) do
+    with {row, col} when is_integer(row) and is_integer(col) <- socket.assigns.selected_pad,
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, _updated_matrix} <-
+           ChordMatrices.update_pad_cluster(
+             selected_matrix.id,
+             row,
+             col,
+             normalize_pad_cluster(cluster)
+           ) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(selected_matrix.id)
+       |> assign(:selected_pad, {row, col})
+       |> assign(:show_board_context_menu, false)
+       |> assign_keyboard_from_selected_pad()
+       |> put_flash(:info, "Pad cluster updated")}
+    else
+      {:error, :pad_unassigned} ->
+        {:noreply,
+         put_flash(socket, :error, "Assign a chord to this pad before setting a cluster")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to update pad cluster: #{inspect(reason)}")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Select a pad first")}
+    end
+  end
+
+  @impl true
+  def handle_event("clear_selected_pad_cluster", _params, socket) do
+    with {row, col} when is_integer(row) and is_integer(col) <- socket.assigns.selected_pad,
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, _updated_matrix} <- ChordMatrices.clear_pad_cluster(selected_matrix.id, row, col) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(selected_matrix.id)
+       |> assign(:selected_pad, {row, col})
+       |> assign(:show_board_context_menu, false)
+       |> assign_keyboard_from_selected_pad()
+       |> put_flash(:info, "Pad cluster cleared")}
+    else
+      {:error, :pad_unassigned} ->
+        {:noreply,
+         put_flash(socket, :error, "Assign a chord to this pad before clearing its cluster")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to clear pad cluster: #{inspect(reason)}")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Select a pad first")}
+    end
+  end
+
+  @impl true
   def handle_event("select_row", %{"row" => row}, socket) do
     with {:ok, parsed_row} <- parse_non_negative_integer(row),
          {:ok, selected_matrix} <- selected_matrix_record(socket),
@@ -3410,6 +3466,15 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                                   )
                                 }
                               >
+                                <span
+                                  :if={
+                                    pad_cluster_label(pad_assignment(matrix_record, row, col)) != nil
+                                  }
+                                  class="pointer-events-none absolute left-1 top-1 z-20 rounded-sm border border-violet-400/80 bg-violet-950/60 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-violet-100"
+                                >
+                                  {"CL #{pad_cluster_label(pad_assignment(matrix_record, row, col))}"}
+                                </span>
+
                                 <%= if @selected_pad != {row, col} do %>
                                   <span
                                     :if={@selected_row == row and @selected_column == col}
@@ -3530,6 +3595,33 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                         <span>Clear Assignment(s)</span>
                         <span class="text-[10px] text-rose-300">Del</span>
                       </button>
+
+                      <div
+                        :if={match?({:pad, _, _}, current_selection_scope(assigns))}
+                        class="mt-1 rounded-sm border border-violet-700/70 bg-violet-950/20 px-2 py-1.5"
+                      >
+                        <p class="font-mono text-[10px] uppercase tracking-wide text-violet-200">
+                          Cluster
+                        </p>
+                        <div class="mt-1 grid grid-cols-4 gap-1">
+                          <button
+                            :for={cluster <- pad_cluster_options()}
+                            type="button"
+                            phx-click="set_selected_pad_cluster"
+                            phx-value-cluster={cluster}
+                            class="rounded-sm border border-violet-500/80 bg-violet-900/25 px-2 py-1 text-[10px] font-mono text-violet-100 transition-colors duration-150 hover:border-violet-300"
+                          >
+                            {cluster}
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          phx-click="clear_selected_pad_cluster"
+                          class="mt-1 w-full rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1.5 text-left font-mono text-[11px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                        >
+                          Clear Cluster
+                        </button>
+                      </div>
 
                       <button
                         :if={context_menu_row_scope?(assigns)}
@@ -5646,6 +5738,23 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     suffix = :crypto.strong_rand_bytes(2) |> Base.encode16(case: :upper)
     "Preset #{suffix}"
   end
+
+  defp pad_cluster_options do
+    ["A", "B", "C", "D", "E", "F", "G", "H"]
+  end
+
+  defp normalize_pad_cluster(cluster) when is_binary(cluster) do
+    cluster
+    |> String.trim()
+    |> String.upcase()
+  end
+
+  defp normalize_pad_cluster(_cluster), do: ""
+
+  defp pad_cluster_label(%{cluster: cluster}) when is_binary(cluster) and cluster != "",
+    do: cluster
+
+  defp pad_cluster_label(_assignment), do: nil
 
   defp matrix_settings_form(group, matrix_record)
 

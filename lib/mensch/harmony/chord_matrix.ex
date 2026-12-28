@@ -7,9 +7,9 @@ defmodule Mensch.Harmony.ChordMatrix do
 
   defmodule Pad do
     @enforce_keys [:chord_spec]
-    defstruct [:chord_spec]
+    defstruct [:chord_spec, cluster: nil]
 
-    @type t :: %__MODULE__{chord_spec: ChordSpec.t()}
+    @type t :: %__MODULE__{chord_spec: ChordSpec.t(), cluster: String.t() | nil}
   end
 
   @default_time_signature {4, 4}
@@ -115,12 +115,19 @@ defmodule Mensch.Harmony.ChordMatrix do
     with {:ok, normalized_row} <- parse_non_negative_integer(row),
          {:ok, normalized_column} <- parse_non_negative_integer(column),
          :ok <- ensure_in_bounds(chord_matrix, normalized_row, normalized_column) do
+      existing_cluster =
+        case Map.get(chord_matrix.assignments, {normalized_row, normalized_column}) do
+          %Pad{cluster: cluster} -> cluster
+          _ -> nil
+        end
+
       {:ok,
        %__MODULE__{
          chord_matrix
          | assignments:
              Map.put(chord_matrix.assignments, {normalized_row, normalized_column}, %Pad{
-               chord_spec: chord_spec
+               chord_spec: chord_spec,
+               cluster: existing_cluster
              })
        }}
     end
@@ -141,6 +148,42 @@ defmodule Mensch.Harmony.ChordMatrix do
        }}
     end
   end
+
+  @spec set_pad_cluster(t(), integer(), integer(), String.t() | nil) ::
+          {:ok, t()} | {:error, term()}
+  def set_pad_cluster(%__MODULE__{} = chord_matrix, row, column, cluster) do
+    with {:ok, normalized_row} <- parse_non_negative_integer(row),
+         {:ok, normalized_column} <- parse_non_negative_integer(column),
+         :ok <- ensure_in_bounds(chord_matrix, normalized_row, normalized_column),
+         {:ok, normalized_cluster} <- parse_optional_cluster(cluster),
+         %Pad{} = existing_assignment <-
+           Map.get(chord_matrix.assignments, {normalized_row, normalized_column}) do
+      updated_assignment = %Pad{existing_assignment | cluster: normalized_cluster}
+
+      {:ok,
+       %__MODULE__{
+         chord_matrix
+         | assignments:
+             Map.put(
+               chord_matrix.assignments,
+               {normalized_row, normalized_column},
+               updated_assignment
+             )
+       }}
+    else
+      nil -> {:error, :pad_unassigned}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def set_pad_cluster(_chord_matrix, _row, _column, _cluster), do: {:error, :invalid_assignment}
+
+  @spec clear_pad_cluster(t(), integer(), integer()) :: {:ok, t()} | {:error, term()}
+  def clear_pad_cluster(%__MODULE__{} = chord_matrix, row, column) do
+    set_pad_cluster(chord_matrix, row, column, nil)
+  end
+
+  def clear_pad_cluster(_chord_matrix, _row, _column), do: {:error, :invalid_assignment}
 
   @spec assignment_at(t(), integer(), integer()) :: pad_assignment() | nil
   def assignment_at(%__MODULE__{} = chord_matrix, row, column)
@@ -729,16 +772,39 @@ defmodule Mensch.Harmony.ChordMatrix do
 
   defp parse_pad_key(_key), do: {:error, :invalid_assignment_key}
 
-  defp parse_assignment(%Pad{chord_spec: %ChordSpec{} = chord_spec}) do
-    {:ok, %Pad{chord_spec: chord_spec}}
+  defp parse_assignment(%Pad{chord_spec: %ChordSpec{} = chord_spec, cluster: cluster}) do
+    with {:ok, normalized_cluster} <- parse_optional_cluster(cluster) do
+      {:ok, %Pad{chord_spec: chord_spec, cluster: normalized_cluster}}
+    end
   end
 
   defp parse_assignment(%{} = value) do
     case Map.get(value, :chord_spec) do
-      %ChordSpec{} = chord_spec -> {:ok, %Pad{chord_spec: chord_spec}}
-      _ -> {:error, :invalid_assignment}
+      %ChordSpec{} = chord_spec ->
+        cluster = Map.get(value, :cluster) || Map.get(value, "cluster")
+
+        with {:ok, normalized_cluster} <- parse_optional_cluster(cluster) do
+          {:ok, %Pad{chord_spec: chord_spec, cluster: normalized_cluster}}
+        end
+
+      _ ->
+        {:error, :invalid_assignment}
     end
   end
 
   defp parse_assignment(_value), do: {:error, :invalid_assignment}
+
+  defp parse_optional_cluster(nil), do: {:ok, nil}
+
+  defp parse_optional_cluster(cluster) when is_binary(cluster) do
+    trimmed = String.trim(cluster)
+
+    cond do
+      trimmed == "" -> {:ok, nil}
+      String.length(trimmed) > 24 -> {:error, :invalid_cluster}
+      true -> {:ok, trimmed}
+    end
+  end
+
+  defp parse_optional_cluster(_cluster), do: {:error, :invalid_cluster}
 end

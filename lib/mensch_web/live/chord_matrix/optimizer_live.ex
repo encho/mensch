@@ -148,6 +148,66 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   end
 
   @impl true
+  def handle_event("set_optimizer_pad_cluster", %{"cluster" => cluster}, socket) do
+    case socket.assigns.pad_context_menu_pad do
+      {row, col} = pad ->
+        normalized_cluster = normalize_cluster_value(cluster)
+
+        case Map.get(socket.assigns.working_assignments, pad) do
+          %ChordMatrix.Pad{} = assignment ->
+            updated_assignment = %ChordMatrix.Pad{assignment | cluster: normalized_cluster}
+            updated_working = Map.put(socket.assigns.working_assignments, pad, updated_assignment)
+
+            {:noreply,
+             socket
+             |> assign(:working_assignments, updated_working)
+             |> assign(:show_pad_context_menu, false)
+             |> assign(:pad_context_menu_pad, nil)
+             |> put_flash(:info, "Set cluster for pad R#{row + 1}, C#{col + 1}")}
+
+          _ ->
+            {:noreply,
+             socket
+             |> assign(:show_pad_context_menu, false)
+             |> assign(:pad_context_menu_pad, nil)
+             |> put_flash(:error, "Assign a chord to this pad before setting a cluster")}
+        end
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "No pad selected for cluster update")}
+    end
+  end
+
+  @impl true
+  def handle_event("clear_optimizer_pad_cluster", _params, socket) do
+    case socket.assigns.pad_context_menu_pad do
+      {row, col} = pad ->
+        case Map.get(socket.assigns.working_assignments, pad) do
+          %ChordMatrix.Pad{} = assignment ->
+            updated_assignment = %ChordMatrix.Pad{assignment | cluster: nil}
+            updated_working = Map.put(socket.assigns.working_assignments, pad, updated_assignment)
+
+            {:noreply,
+             socket
+             |> assign(:working_assignments, updated_working)
+             |> assign(:show_pad_context_menu, false)
+             |> assign(:pad_context_menu_pad, nil)
+             |> put_flash(:info, "Cleared cluster for pad R#{row + 1}, C#{col + 1}")}
+
+          _ ->
+            {:noreply,
+             socket
+             |> assign(:show_pad_context_menu, false)
+             |> assign(:pad_context_menu_pad, nil)
+             |> put_flash(:error, "Assign a chord to this pad before clearing its cluster")}
+        end
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "No pad selected for cluster update")}
+    end
+  end
+
+  @impl true
   def handle_event("select_candidate", %{"index" => index_value}, socket) do
     case parse_candidate_index(index_value, socket.assigns.candidate_specs) do
       {:ok, index} ->
@@ -187,7 +247,19 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
       if MapSet.member?(socket.assigns.locked_pads, {row, col}) do
         {:noreply, put_flash(socket, :error, "Pad is locked. Unlock it first to reassign.")}
       else
-        updated_working = Map.put(socket.assigns.working_assignments, {row, col}, chord_spec)
+        existing_assignment = Map.get(socket.assigns.working_assignments, {row, col})
+
+        updated_assignment =
+          case existing_assignment do
+            %ChordMatrix.Pad{} = assignment ->
+              %ChordMatrix.Pad{assignment | chord_spec: chord_spec}
+
+            _ ->
+              %ChordMatrix.Pad{chord_spec: chord_spec, cluster: nil}
+          end
+
+        updated_working =
+          Map.put(socket.assigns.working_assignments, {row, col}, updated_assignment)
 
         {:noreply,
          socket
@@ -286,7 +358,9 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
                 </div>
 
                 <%= for col <- Enum.to_list(0..(@matrix_record.chord_matrix.number_columns - 1)) do %>
-                  <% assigned_spec = Map.get(@working_assignments, {row, col}) %>
+                  <% assignment = Map.get(@working_assignments, {row, col}) %>
+                  <% assigned_spec = if assignment, do: assignment.chord_spec, else: nil %>
+                  <% cluster = if assignment, do: assignment.cluster, else: nil %>
                   <% pad_locked = MapSet.member?(@locked_pads, {row, col}) %>
                   <button
                     type="button"
@@ -311,6 +385,12 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
                       class="pointer-events-none absolute right-1 top-1 z-20 rounded-sm border border-amber-400/80 bg-amber-950/55 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-amber-100"
                     >
                       Lock
+                    </span>
+                    <span
+                      :if={is_binary(cluster) and cluster != ""}
+                      class="pointer-events-none absolute left-1 top-1 z-20 rounded-sm border border-violet-400/80 bg-violet-950/60 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-violet-100"
+                    >
+                      {"CL #{cluster}"}
                     </span>
                     <span
                       :if={assigned_spec}
@@ -355,6 +435,32 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
               >
                 <span>{pad_lock_toggle_label(@locked_pads, @pad_context_menu_pad)}</span>
                 <span class="text-[10px] text-amber-300">Pad</span>
+              </button>
+
+              <p class="mt-2 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                Cluster
+              </p>
+
+              <div class="grid grid-cols-4 gap-1 px-1">
+                <button
+                  :for={cluster <- cluster_options()}
+                  type="button"
+                  phx-click="set_optimizer_pad_cluster"
+                  phx-value-cluster={cluster}
+                  class="rounded-sm border border-violet-500/80 bg-violet-900/25 px-2 py-1 text-[10px] font-mono text-violet-100 transition-colors duration-150 hover:border-violet-300"
+                >
+                  {cluster}
+                </button>
+              </div>
+
+              <button
+                id="optimizer-context-clear-pad-cluster"
+                type="button"
+                phx-click="clear_optimizer_pad_cluster"
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1.5 text-left font-mono text-[11px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+              >
+                <span>Clear Cluster</span>
+                <span class="text-[10px] text-zinc-300">Pad</span>
               </button>
             </div>
           <% end %>
@@ -523,8 +629,8 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
 
   defp original_assignment_specs(%ChordMatrix{} = chord_matrix) do
     chord_matrix.assignments
-    |> Enum.reduce(%{}, fn {{row, col}, %ChordMatrix.Pad{chord_spec: chord_spec}}, acc ->
-      Map.put(acc, {row, col}, chord_spec)
+    |> Enum.reduce(%{}, fn {{row, col}, %ChordMatrix.Pad{} = assignment}, acc ->
+      Map.put(acc, {row, col}, assignment)
     end)
   end
 
@@ -532,9 +638,15 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
     case socket.assigns.selected_pad do
       {row, col} ->
         case Map.get(socket.assigns.original_assignments, {row, col}) do
-          %ChordSpec{} = original_spec ->
+          %ChordMatrix.Pad{chord_spec: %ChordSpec{} = original_spec} ->
             candidates = build_candidates(original_spec)
-            assigned_spec = Map.get(socket.assigns.working_assignments, {row, col})
+
+            assigned_spec =
+              case Map.get(socket.assigns.working_assignments, {row, col}) do
+                %ChordMatrix.Pad{chord_spec: %ChordSpec{} = chord_spec} -> chord_spec
+                _ -> nil
+              end
+
             selected_index = candidate_index_for_spec(candidates, assigned_spec)
 
             socket
@@ -655,12 +767,21 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   end
 
   defp upsert_working_assignments(matrix_id, working_assignments) do
-    Enum.reduce_while(working_assignments, :ok, fn {{row, col}, chord_spec}, _acc ->
+    Enum.reduce_while(working_assignments, :ok, fn {{row, col}, assignment}, _acc ->
+      chord_spec = assignment.chord_spec
+      cluster = assignment.cluster
+
       case ChordMatrices.assign_chord_to_pad(matrix_id, row, col, chord_spec, %{
              source: :optimizer
            }) do
-        {:ok, _record} -> {:cont, :ok}
-        {:error, reason} -> {:halt, {:error, reason}}
+        {:ok, _record} ->
+          case ChordMatrices.update_pad_cluster(matrix_id, row, col, cluster) do
+            {:ok, _record} -> {:cont, :ok}
+            {:error, reason} -> {:halt, {:error, reason}}
+          end
+
+        {:error, reason} ->
+          {:halt, {:error, reason}}
       end
     end)
   end
@@ -705,6 +826,18 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   end
 
   defp pad_lock_toggle_label(_locked_pads, _pad), do: "Lock Pad"
+
+  defp cluster_options do
+    ["A", "B", "C", "D", "E", "F", "G", "H"]
+  end
+
+  defp normalize_cluster_value(cluster) when is_binary(cluster) do
+    cluster
+    |> String.trim()
+    |> String.upcase()
+  end
+
+  defp normalize_cluster_value(_cluster), do: ""
 
   defp voice_count_text(nil), do: "auto"
   defp voice_count_text(value) when is_integer(value), do: Integer.to_string(value)
