@@ -8,7 +8,10 @@
       id: "set_2421",
       name: "Set 1",
       description: "",
-      matrix_ids: ["chord_matrix_2026_12_28_10_28_12_2425", "chord_matrix_2026_12_28_10_35_13_2481"],
+      matrix_ids: [
+        "chord_matrix_2026_12_28_10_28_12_2425",
+        "chord_matrix_2026_12_28_10_35_13_2481"
+      ],
       leader_matrix_id: "chord_matrix_2026_12_28_10_28_12_2425",
       inserted_at: "2026-12-28T10:28:07Z",
       updated_at: "2026-12-28T13:03:10Z",

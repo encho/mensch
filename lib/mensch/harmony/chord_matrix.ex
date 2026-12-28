@@ -29,6 +29,7 @@ defmodule Mensch.Harmony.ChordMatrix do
     machine: @default_machine,
     presets: [],
     active_preset_id: @default_preset_id,
+    cluster_transitions: [],
     assignments: %{}
   ]
 
@@ -47,7 +48,14 @@ defmodule Mensch.Harmony.ChordMatrix do
           machine: %{blueprint_id: String.t(), additional_params: map()},
           presets: [map()],
           active_preset_id: String.t(),
+          cluster_transitions: [cluster_transition()],
           assignments: %{optional(pad_key()) => pad_assignment()}
+        }
+
+  @type cluster_transition :: %{
+          from: String.t(),
+          to: String.t(),
+          weight: float()
         }
 
   @spec new(map()) :: {:ok, t()} | {:error, term()}
@@ -73,6 +81,8 @@ defmodule Mensch.Harmony.ChordMatrix do
          {:ok, active_preset_id} <-
            parse_active_preset_id(Map.get(attrs_map, :active_preset_id), presets),
          {:ok, active_preset} <- fetch_preset(presets, active_preset_id),
+         {:ok, cluster_transitions} <-
+           parse_cluster_transitions(Map.get(attrs_map, :cluster_transitions, [])),
          {:ok, assignments} <-
            parse_assignments(
              Map.get(attrs_map, :assignments, %{}),
@@ -91,6 +101,7 @@ defmodule Mensch.Harmony.ChordMatrix do
          machine: active_preset.machine,
          presets: presets,
          active_preset_id: active_preset_id,
+         cluster_transitions: cluster_transitions,
          assignments: assignments
        }}
     end
@@ -262,6 +273,18 @@ defmodule Mensch.Harmony.ChordMatrix do
   end
 
   def set_machine(_chord_matrix, _machine_config), do: {:error, :invalid_machine}
+
+  @spec set_cluster_transitions(t(), [map()]) :: {:ok, t()} | {:error, term()}
+  def set_cluster_transitions(%__MODULE__{} = chord_matrix, transitions)
+      when is_list(transitions) do
+    case parse_cluster_transitions(transitions) do
+      {:ok, normalized} -> {:ok, %__MODULE__{chord_matrix | cluster_transitions: normalized}}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def set_cluster_transitions(_chord_matrix, _transitions),
+    do: {:error, :invalid_cluster_transitions}
 
   @spec set_pad_total_duration_mbeats(t(), integer()) :: {:ok, t()} | {:error, term()}
   def set_pad_total_duration_mbeats(%__MODULE__{} = chord_matrix, value) do
@@ -793,6 +816,76 @@ defmodule Mensch.Harmony.ChordMatrix do
   end
 
   defp parse_assignment(_value), do: {:error, :invalid_assignment}
+
+  defp parse_cluster_transitions(transitions) when is_list(transitions) do
+    transitions
+    |> Enum.reduce_while({:ok, []}, fn transition, {:ok, acc} ->
+      case parse_cluster_transition(transition) do
+        {:ok, normalized} -> {:cont, {:ok, acc ++ [normalized]}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+    |> case do
+      {:ok, normalized} -> {:ok, dedupe_cluster_transitions(normalized)}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp parse_cluster_transitions(_transitions), do: {:error, :invalid_cluster_transitions}
+
+  defp parse_cluster_transition(%{} = transition) do
+    from = Map.get(transition, :from) || Map.get(transition, "from")
+    to = Map.get(transition, :to) || Map.get(transition, "to")
+    weight = Map.get(transition, :weight) || Map.get(transition, "weight")
+
+    with {:ok, normalized_from} <- parse_optional_cluster(from),
+         {:ok, normalized_to} <- parse_optional_cluster(to),
+         true <- is_binary(normalized_from) and normalized_from != "",
+         true <- is_binary(normalized_to) and normalized_to != "",
+         {:ok, normalized_weight} <- parse_transition_weight(weight) do
+      {:ok,
+       %{
+         from: normalized_from,
+         to: normalized_to,
+         weight: normalized_weight
+       }}
+    else
+      false -> {:error, :invalid_cluster_transition}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp parse_cluster_transition(_transition), do: {:error, :invalid_cluster_transition}
+
+  defp parse_transition_weight(weight) when is_integer(weight),
+    do: parse_transition_weight(weight * 1.0)
+
+  defp parse_transition_weight(weight) when is_float(weight) do
+    if weight > 0.0 do
+      {:ok, weight}
+    else
+      {:error, :invalid_cluster_transition_weight}
+    end
+  end
+
+  defp parse_transition_weight(weight) when is_binary(weight) do
+    case Float.parse(String.trim(weight)) do
+      {parsed, ""} -> parse_transition_weight(parsed)
+      _ -> {:error, :invalid_cluster_transition_weight}
+    end
+  end
+
+  defp parse_transition_weight(_weight), do: {:error, :invalid_cluster_transition_weight}
+
+  defp dedupe_cluster_transitions(transitions) do
+    transitions
+    |> Enum.reduce([], fn transition, acc ->
+      case Enum.find_index(acc, &(&1.from == transition.from and &1.to == transition.to)) do
+        nil -> acc ++ [transition]
+        index -> List.replace_at(acc, index, transition)
+      end
+    end)
+  end
 
   defp parse_optional_cluster(nil), do: {:ok, nil}
 

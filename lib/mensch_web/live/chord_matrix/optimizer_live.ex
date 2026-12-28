@@ -26,6 +26,10 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
      |> assign(:pad_context_menu_x, 0)
      |> assign(:pad_context_menu_y, 0)
      |> assign(:pad_context_menu_pad, nil)
+     |> assign(:cluster_transitions, [])
+     |> assign(:transition_from_cluster, "A")
+     |> assign(:transition_to_cluster, "B")
+     |> assign(:transition_weight, "1.0")
      |> assign(:candidate_specs, [])
      |> assign(:selected_candidate_index, nil)
      |> assign(:selected_result, nil)
@@ -208,6 +212,98 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   end
 
   @impl true
+  def handle_event("add_cluster_transition", %{"transition" => params}, socket) do
+    from = params |> Map.get("from", "") |> normalize_cluster_value()
+    to = params |> Map.get("to", "") |> normalize_cluster_value()
+    weight_value = params |> Map.get("weight", "") |> to_string()
+
+    socket =
+      socket
+      |> assign(:transition_from_cluster, from)
+      |> assign(:transition_to_cluster, to)
+      |> assign(:transition_weight, weight_value)
+
+    with true <- from != "" and to != "",
+         {:ok, weight} <- parse_positive_float(weight_value) do
+      transition = %{from: from, to: to, weight: weight}
+      transitions = upsert_transition(socket.assigns.cluster_transitions, transition)
+
+      {:noreply,
+       socket
+       |> assign(:cluster_transitions, transitions)
+       |> put_flash(:info, "Cluster transition saved")}
+    else
+      false ->
+        {:noreply, put_flash(socket, :error, "Select both source and target clusters")}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Transition weight must be a positive number")}
+    end
+  end
+
+  @impl true
+  def handle_event("add_cluster_transition", _params, socket) do
+    {:noreply, put_flash(socket, :error, "Invalid transition parameters")}
+  end
+
+  @impl true
+  def handle_event("remove_cluster_transition", %{"index" => index_value}, socket) do
+    case parse_transition_index(index_value, socket.assigns.cluster_transitions) do
+      {:ok, index} ->
+        transitions = List.delete_at(socket.assigns.cluster_transitions, index)
+        {:noreply, assign(socket, :cluster_transitions, transitions)}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Invalid transition index")}
+    end
+  end
+
+  @impl true
+  def handle_event(
+        "update_cluster_transition_weight",
+        %{"index" => index_value, "weight" => weight_value},
+        socket
+      ) do
+    with {:ok, index} <- parse_transition_index(index_value, socket.assigns.cluster_transitions),
+         {:ok, weight} <- parse_positive_float(weight_value),
+         transition when is_map(transition) <- Enum.at(socket.assigns.cluster_transitions, index) do
+      updated_transition = Map.put(transition, :weight, weight)
+      updated = List.replace_at(socket.assigns.cluster_transitions, index, updated_transition)
+
+      {:noreply, assign(socket, :cluster_transitions, updated)}
+    else
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Weight must be a positive number")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Invalid transition update")}
+    end
+  end
+
+  @impl true
+  def handle_event("auto_fill_cluster_transitions", _params, socket) do
+    clusters = detected_clusters(socket.assigns.working_assignments)
+
+    transitions =
+      for from <- clusters,
+          to <- clusters,
+          from != "" and to != "",
+          from != to do
+        %{from: from, to: to, weight: 1.0}
+      end
+
+    {:noreply,
+     socket
+     |> assign(:cluster_transitions, transitions)
+     |> put_flash(:info, "Auto-filled #{length(transitions)} cluster transitions")}
+  end
+
+  @impl true
+  def handle_event("clear_cluster_transitions", _params, socket) do
+    {:noreply, assign(socket, :cluster_transitions, [])}
+  end
+
+  @impl true
   def handle_event("select_candidate", %{"index" => index_value}, socket) do
     case parse_candidate_index(index_value, socket.assigns.candidate_specs) do
       {:ok, index} ->
@@ -277,6 +373,7 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   def handle_event("apply_optimized_matrix", _params, socket) do
     with %{} = matrix_record <- socket.assigns.matrix_record,
          :ok <- persist_working_assignments(matrix_record.id, socket.assigns.working_assignments),
+         :ok <- persist_cluster_transitions(matrix_record.id, socket.assigns.cluster_transitions),
          {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group_id) do
       {:noreply,
        socket
@@ -334,6 +431,184 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
         <p class="font-mono text-xs text-zinc-400">
           Select a pad, browse candidates from the original pad harmonic identity, preview, assign, and apply.
         </p>
+
+        <div class="ui-radius-table border border-violet-600/40 bg-violet-950/15 p-3">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-mono text-sm text-violet-100">Cluster Transition Weighting</h2>
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                phx-click="auto_fill_cluster_transitions"
+                class="rounded-sm border border-violet-500/80 bg-violet-900/30 px-2 py-1 font-mono text-[10px] text-violet-100 transition-colors duration-150 hover:border-violet-300"
+              >
+                Auto Fill
+              </button>
+              <button
+                type="button"
+                phx-click="clear_cluster_transitions"
+                class="rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <p class="mb-2 font-mono text-[11px] text-zinc-300">
+            Configure directed cluster edges and their optimizer weighting.
+          </p>
+
+          <form
+            id="optimizer-cluster-transition-form"
+            phx-submit="add_cluster_transition"
+            class="mb-3 grid grid-cols-1 gap-2 md:grid-cols-[1fr_auto_1fr_auto_auto] md:items-end"
+          >
+            <label class="space-y-1">
+              <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-300">From</span>
+              <select
+                name="transition[from]"
+                class="w-full rounded-sm border border-zinc-600 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+              >
+                <option
+                  :for={cluster <- transition_cluster_options(@working_assignments)}
+                  value={cluster}
+                  selected={@transition_from_cluster == cluster}
+                >
+                  {cluster}
+                </option>
+              </select>
+            </label>
+
+            <div class="pb-1 font-mono text-xs text-zinc-400">-></div>
+
+            <label class="space-y-1">
+              <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-300">To</span>
+              <select
+                name="transition[to]"
+                class="w-full rounded-sm border border-zinc-600 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+              >
+                <option
+                  :for={cluster <- transition_cluster_options(@working_assignments)}
+                  value={cluster}
+                  selected={@transition_to_cluster == cluster}
+                >
+                  {cluster}
+                </option>
+              </select>
+            </label>
+
+            <label class="space-y-1">
+              <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-300">Weight</span>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                name="transition[weight]"
+                value={@transition_weight}
+                class="w-24 rounded-sm border border-zinc-600 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+              />
+            </label>
+
+            <button
+              type="submit"
+              class="rounded-sm border border-violet-400/80 bg-violet-800/35 px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wide text-violet-100 transition-colors duration-150 hover:border-violet-300"
+            >
+              Add
+            </button>
+          </form>
+
+          <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/30">
+            <table class="min-w-[34rem] w-full text-left font-mono text-xs text-zinc-200">
+              <thead>
+                <tr class="border-b border-zinc-700/70 text-zinc-400">
+                  <th class="px-2 py-2 font-normal">From</th>
+                  <th class="px-2 py-2 font-normal">To</th>
+                  <th class="px-2 py-2 font-normal">Weight</th>
+                  <th class="px-2 py-2 font-normal">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :if={@cluster_transitions == []}>
+                  <td colspan="4" class="px-2 py-3 text-zinc-400">
+                    No cluster transitions configured.
+                  </td>
+                </tr>
+                <tr
+                  :for={{transition, index} <- Enum.with_index(@cluster_transitions)}
+                  class="border-b border-zinc-700/40 last:border-b-0"
+                >
+                  <td class="px-2 py-2">{transition.from}</td>
+                  <td class="px-2 py-2">{transition.to}</td>
+                  <td class="px-2 py-2">
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      name="weight"
+                      value={format_weight(transition.weight)}
+                      phx-blur="update_cluster_transition_weight"
+                      phx-value-index={index}
+                      class="w-24 rounded-sm border border-zinc-600 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                    />
+                  </td>
+                  <td class="px-2 py-2">
+                    <button
+                      type="button"
+                      phx-click="remove_cluster_transition"
+                      phx-value-index={index}
+                      class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                    >
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mt-3 overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/30">
+            <% permutations =
+              cluster_transition_permutations(@cluster_transitions, @working_assignments) %>
+            <table class="min-w-[60rem] w-full text-left font-mono text-xs text-zinc-200">
+              <thead>
+                <tr class="border-b border-zinc-700/70 text-zinc-400">
+                  <th class="px-2 py-2 font-normal">Edge</th>
+                  <th class="px-2 py-2 font-normal">Transition Weight</th>
+                  <th class="px-2 py-2 font-normal">Edge Weight</th>
+                  <th class="px-2 py-2 font-normal">Permutation</th>
+                  <th class="px-2 py-2 font-normal">From Pad</th>
+                  <th class="px-2 py-2 font-normal">From Symbol</th>
+                  <th class="px-2 py-2 font-normal">To Pad</th>
+                  <th class="px-2 py-2 font-normal">To Symbol</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :if={@cluster_transitions == []}>
+                  <td colspan="8" class="px-2 py-3 text-zinc-400">
+                    Add cluster transitions to generate permutations.
+                  </td>
+                </tr>
+                <tr :if={@cluster_transitions != [] and permutations == []}>
+                  <td colspan="8" class="px-2 py-3 text-zinc-400">
+                    No permutations available for the configured transitions and clustered pads.
+                  </td>
+                </tr>
+                <tr
+                  :for={row <- permutations}
+                  class="border-b border-zinc-700/40 last:border-b-0"
+                >
+                  <td class="px-2 py-2">{row.edge}</td>
+                  <td class="px-2 py-2">{row.transition_weight}</td>
+                  <td class="px-2 py-2">{row.edge_weight}</td>
+                  <td class="px-2 py-2">{row.permutation}</td>
+                  <td class="px-2 py-2">{row.from_pad}</td>
+                  <td class="px-2 py-2">{row.from_symbol}</td>
+                  <td class="px-2 py-2">{row.to_pad}</td>
+                  <td class="px-2 py-2">{row.to_symbol}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
 
         <div id="optimizer-pad-context-layer" phx-hook="OptimizerPadContextMenu" class="space-y-3">
           <h2 class="font-mono text-sm text-zinc-200">Active Chord Matrix Pads</h2>
@@ -604,6 +879,10 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
          original_assignments: assignments,
          working_assignments: assignments,
          selected_pad: {0, 0},
+         cluster_transitions: matrix_record.chord_matrix.cluster_transitions,
+         transition_from_cluster: "A",
+         transition_to_cluster: "B",
+         transition_weight: "1.0",
          candidate_specs: [],
          selected_candidate_index: nil,
          selected_result: nil,
@@ -786,6 +1065,13 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
     end)
   end
 
+  defp persist_cluster_transitions(matrix_id, transitions) do
+    case ChordMatrices.update_cluster_transitions(matrix_id, transitions) do
+      {:ok, _record} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
   defp parse_candidate_index(index_value, candidates) when is_list(candidates) do
     case Integer.parse(to_string(index_value)) do
       {index, ""} when index >= 0 and index < length(candidates) -> {:ok, index}
@@ -803,6 +1089,25 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   end
 
   defp parse_non_negative_integer(_value), do: {:error, :invalid_integer}
+
+  defp parse_positive_float(value) when is_float(value) and value > 0.0, do: {:ok, value}
+  defp parse_positive_float(value) when is_integer(value) and value > 0, do: {:ok, value * 1.0}
+
+  defp parse_positive_float(value) when is_binary(value) do
+    case Float.parse(String.trim(value)) do
+      {parsed, ""} when parsed > 0.0 -> {:ok, parsed}
+      _ -> {:error, :invalid_float}
+    end
+  end
+
+  defp parse_positive_float(_value), do: {:error, :invalid_float}
+
+  defp parse_transition_index(index_value, transitions) when is_list(transitions) do
+    case Integer.parse(to_string(index_value)) do
+      {index, ""} when index >= 0 and index < length(transitions) -> {:ok, index}
+      _ -> {:error, :invalid_index}
+    end
+  end
 
   defp within_matrix_bounds?(%{chord_matrix: chord_matrix}, row, col)
        when is_integer(row) and is_integer(col) do
@@ -830,6 +1135,113 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   defp cluster_options do
     ["A", "B", "C", "D", "E", "F", "G", "H"]
   end
+
+  defp transition_cluster_options(working_assignments) do
+    detected = detected_clusters(working_assignments)
+
+    (cluster_options() ++ detected)
+    |> Enum.uniq()
+  end
+
+  defp detected_clusters(working_assignments) when is_map(working_assignments) do
+    working_assignments
+    |> Map.values()
+    |> Enum.map(&Map.get(&1, :cluster))
+    |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  defp detected_clusters(_working_assignments), do: []
+
+  defp upsert_transition(transitions, transition)
+       when is_list(transitions) and is_map(transition) do
+    case Enum.find_index(transitions, &(&1.from == transition.from and &1.to == transition.to)) do
+      nil -> transitions ++ [transition]
+      index -> List.replace_at(transitions, index, transition)
+    end
+  end
+
+  defp cluster_transition_permutations(cluster_transitions, working_assignments)
+       when is_list(cluster_transitions) and is_map(working_assignments) do
+    pads_index = pads_by_cluster(working_assignments)
+
+    cluster_transitions
+    |> Enum.flat_map(fn transition ->
+      from_pads = Map.get(pads_index, transition.from, [])
+      to_pads = Map.get(pads_index, transition.to, [])
+
+      permutations =
+        for {from_pad, from_index} <- Enum.with_index(from_pads),
+            {to_pad, to_index} <- Enum.with_index(to_pads),
+            include_permutation?(transition, from_pad.coord, to_pad.coord) do
+          {from_pad, from_index, to_pad, to_index}
+        end
+
+      count = length(permutations)
+      edge_weight = normalized_edge_weight(transition.weight, count)
+
+      for {from_pad, from_index, to_pad, to_index} <- permutations do
+        %{
+          edge: "#{transition.from} -> #{transition.to}",
+          transition_weight: format_weight(transition.weight),
+          edge_weight: format_weight(edge_weight),
+          permutation: "#{from_index + 1} x #{to_index + 1}",
+          from_pad: permutation_pad_label(from_pad.coord),
+          from_symbol: ChordSpec.symbol_label(from_pad.chord_spec),
+          to_pad: permutation_pad_label(to_pad.coord),
+          to_symbol: ChordSpec.symbol_label(to_pad.chord_spec)
+        }
+      end
+    end)
+  end
+
+  defp cluster_transition_permutations(_cluster_transitions, _working_assignments), do: []
+
+  defp pads_by_cluster(working_assignments) when is_map(working_assignments) do
+    working_assignments
+    |> Enum.reduce(%{}, fn {{row, col} = coord, assignment}, acc ->
+      cluster = Map.get(assignment, :cluster)
+      chord_spec = Map.get(assignment, :chord_spec)
+
+      if is_binary(cluster) and cluster != "" and match?(%ChordSpec{}, chord_spec) do
+        current = Map.get(acc, cluster, [])
+        next = current ++ [%{coord: coord, chord_spec: chord_spec, row: row, col: col}]
+        Map.put(acc, cluster, next)
+      else
+        acc
+      end
+    end)
+    |> Map.new(fn {cluster, pads} ->
+      {cluster, Enum.sort_by(pads, &{&1.row, &1.col})}
+    end)
+  end
+
+  defp include_permutation?(%{from: from, to: to}, {from_row, from_col}, {to_row, to_col}) do
+    if from == to do
+      from_row != to_row or from_col != to_col
+    else
+      true
+    end
+  end
+
+  defp permutation_pad_label({row, col}) when is_integer(row) and is_integer(col),
+    do: "R#{row + 1}C#{col + 1}"
+
+  defp permutation_pad_label(_coord), do: "-"
+
+  defp normalized_edge_weight(transition_weight, count)
+       when is_number(transition_weight) and is_integer(count) and count > 0 do
+    transition_weight / count
+  end
+
+  defp normalized_edge_weight(_transition_weight, _count), do: 0.0
+
+  defp format_weight(weight) when is_float(weight),
+    do: :erlang.float_to_binary(weight, decimals: 2)
+
+  defp format_weight(weight) when is_integer(weight), do: Integer.to_string(weight)
+  defp format_weight(_weight), do: "1.00"
 
   defp normalize_cluster_value(cluster) when is_binary(cluster) do
     cluster
