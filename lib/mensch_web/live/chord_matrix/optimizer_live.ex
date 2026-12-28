@@ -237,15 +237,26 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
     ~H"""
     <Layouts.app flash={@flash} midi_status={@midi_status} nav_active={:chord_matrix}>
       <section class="mx-auto w-full max-w-7xl space-y-4">
-        <div class="flex items-center justify-between gap-3">
-          <.link
-            navigate={~p"/chord-matrix-groups/#{@group_id}?matrix_id=#{@matrix_id}"}
-            class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-          >
-            Back To Group Detail
-          </.link>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <.link
+              navigate={~p"/chord-matrix-groups/#{@group_id}?matrix_id=#{@matrix_id}"}
+              class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+            >
+              Back To Group Detail
+            </.link>
 
-          <h1 class="font-mono text-lg text-zinc-100">Chord Matrix Optimizer</h1>
+            <h1 class="font-mono text-lg text-zinc-100">Chord Matrix Optimizer</h1>
+          </div>
+
+          <button
+            id="optimizer-apply-top"
+            type="button"
+            phx-click="apply_optimized_matrix"
+            class="rounded-sm border-2 border-emerald-300 bg-emerald-700/80 px-5 py-3 font-mono text-sm font-bold uppercase tracking-wide text-emerald-50 shadow-lg shadow-emerald-900/40 transition-colors duration-150 hover:border-emerald-200 hover:bg-emerald-600"
+          >
+            Apply Optimized Chord Matrix
+          </button>
         </div>
 
         <p class="font-mono text-xs text-zinc-400">
@@ -467,14 +478,6 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
             </table>
           </div>
         </div>
-
-        <button
-          type="button"
-          phx-click="apply_optimized_matrix"
-          class="w-full rounded-sm border border-emerald-400/80 bg-emerald-800/35 px-4 py-3 font-mono text-sm font-semibold uppercase tracking-wide text-emerald-100 transition-colors duration-150 hover:border-emerald-300 hover:bg-emerald-700/45"
-        >
-          Apply Optimized Chord Matrix
-        </button>
       </section>
     </Layouts.app>
     """
