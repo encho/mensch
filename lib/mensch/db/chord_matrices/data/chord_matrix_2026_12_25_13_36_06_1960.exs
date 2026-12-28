@@ -1,11 +1,11 @@
 %{
   id: "chord_matrix_2026_12_25_13_36_06_1960",
-  name: "Matrix 2026-12-25 13:36:06",
+  name: "Cmajor(7)Diatonic",
   version: 9,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 2,
     number_columns: 8,
-    bpm: 120,
+    bpm: 110,
     frame_mbeats: 50,
     pad_total_duration_mbeats: 4000,
     pad_sound_mbeats: 4000,
@@ -346,5 +346,5 @@
     }
   },
   inserted_at: "2026-12-25T13:36:06Z",
-  updated_at: "2026-12-25T13:36:26Z"
+  updated_at: "2026-12-25T20:40:01Z"
 }
