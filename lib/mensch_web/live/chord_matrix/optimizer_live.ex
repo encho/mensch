@@ -36,6 +36,10 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
      |> assign(:inner_transition_weight, "1.0")
      |> assign(:selected_profile_id, default_profile_id())
      |> assign(:show_profile_tables_dialog, false)
+     |> assign(:optimization_steps, [])
+     |> assign(:optimization_step_counter, 0)
+     |> assign(:show_step_inspect_dialog, false)
+     |> assign(:inspected_step_id, nil)
      |> assign(:candidate_specs, [])
      |> assign(:selected_candidate_index, nil)
      |> assign(:selected_result, nil)
@@ -306,7 +310,12 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
 
   @impl true
   def handle_event("clear_cluster_transitions", _params, socket) do
-    {:noreply, assign(socket, :cluster_transitions, [])}
+    transitions = default_cluster_transitions(socket.assigns.working_assignments)
+
+    {:noreply,
+     socket
+     |> assign(:cluster_transitions, transitions)
+     |> put_flash(:info, "Reset to #{length(transitions)} default cluster transitions")}
   end
 
   @impl true
@@ -397,7 +406,12 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
 
   @impl true
   def handle_event("clear_inner_cluster_transitions", _params, socket) do
-    {:noreply, assign(socket, :inner_cluster_transitions, [])}
+    transitions = default_inner_cluster_transitions(socket.assigns.working_assignments)
+
+    {:noreply,
+     socket
+     |> assign(:inner_cluster_transitions, transitions)
+     |> put_flash(:info, "Reset to #{length(transitions)} default inner-cluster transitions")}
   end
 
   @impl true
@@ -422,6 +436,52 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   @impl true
   def handle_event("close_profile_tables_dialog", _params, socket) do
     {:noreply, assign(socket, :show_profile_tables_dialog, false)}
+  end
+
+  @impl true
+  def handle_event("start_optimization", _params, socket) do
+    step_number = socket.assigns.optimization_step_counter + 1
+
+    step =
+      materialize_optimization_step(
+        step_number,
+        socket.assigns.working_assignments,
+        socket.assigns.locked_pads,
+        socket.assigns.cluster_transitions,
+        socket.assigns.inner_cluster_transitions,
+        socket.assigns.pad_candidate_index_lookup,
+        socket.assigns.selected_profile_id
+      )
+
+    {:noreply,
+     socket
+     |> assign(:optimization_step_counter, step_number)
+     |> assign(:optimization_steps, [step | socket.assigns.optimization_steps])
+     |> put_flash(:info, "Optimization step #{step_number} computed")}
+  end
+
+  @impl true
+  def handle_event("inspect_optimization_step", params, socket) do
+    step_id = Map.get(params, "step_id") || Map.get(params, "step-id")
+
+    case find_optimization_step(socket.assigns.optimization_steps, step_id) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Optimization step not found")}
+
+      _step ->
+        {:noreply,
+         socket
+         |> assign(:show_step_inspect_dialog, true)
+         |> assign(:inspected_step_id, step_id)}
+    end
+  end
+
+  @impl true
+  def handle_event("close_optimization_step_dialog", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_step_inspect_dialog, false)
+     |> assign(:inspected_step_id, nil)}
   end
 
   @impl true
@@ -552,6 +612,15 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
           >
             Apply Optimized Chord Matrix
           </button>
+
+          <button
+            id="optimizer-start-run"
+            type="button"
+            phx-click="start_optimization"
+            class="rounded-sm border-2 border-cyan-300 bg-cyan-700/80 px-5 py-3 font-mono text-sm font-bold uppercase tracking-wide text-cyan-50 shadow-lg shadow-cyan-900/40 transition-colors duration-150 hover:border-cyan-200 hover:bg-cyan-600"
+          >
+            Start Optimization
+          </button>
         </div>
 
         <p class="font-mono text-xs text-zinc-400">
@@ -595,6 +664,60 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
           <p class="mt-2 font-mono text-[11px] text-cyan-100/90">
             Active profile: {profile_label(@selected_profile_id)}
           </p>
+        </div>
+
+        <div class="ui-radius-table border border-emerald-600/35 bg-emerald-950/10 p-3">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-mono text-sm text-emerald-100">Optimization Steps</h2>
+            <p class="font-mono text-[11px] text-zinc-300">
+              Each step captures a materialized score snapshot for current pad assignments.
+            </p>
+          </div>
+
+          <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/30">
+            <table class="min-w-[58rem] w-full text-left font-mono text-xs text-zinc-200">
+              <thead>
+                <tr class="border-b border-zinc-700/70 text-zinc-400">
+                  <th class="px-2 py-2 font-normal">Step</th>
+                  <th class="px-2 py-2 font-normal">Profile</th>
+                  <th class="px-2 py-2 font-normal">Aggregate Score</th>
+                  <th class="px-2 py-2 font-normal">Leaf Count</th>
+                  <th class="px-2 py-2 font-normal">Inter Transitions</th>
+                  <th class="px-2 py-2 font-normal">Inner Transitions</th>
+                  <th class="px-2 py-2 font-normal">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :if={@optimization_steps == []}>
+                  <td colspan="7" class="px-2 py-3 text-zinc-400">
+                    No optimization steps yet. Click "Start Optimization" to compute the first step.
+                  </td>
+                </tr>
+
+                <tr
+                  :for={step <- @optimization_steps}
+                  class="border-b border-zinc-700/40 last:border-b-0"
+                >
+                  <td class="px-2 py-2">{step.step_number}</td>
+                  <td class="px-2 py-2">{profile_label(step.profile_id)}</td>
+                  <td class="px-2 py-2">{format_weight(step.aggregate_score)}</td>
+                  <td class="px-2 py-2">{length(step.leaf_scores)}</td>
+                  <td class="px-2 py-2">{length(step.cluster_transition_scores)}</td>
+                  <td class="px-2 py-2">{length(step.inner_cluster_transition_scores)}</td>
+                  <td class="px-2 py-2">
+                    <button
+                      type="button"
+                      phx-click="inspect_optimization_step"
+                      phx-value-step-id={step.id}
+                      class="rounded-sm border border-emerald-500/80 bg-emerald-900/20 px-2 py-1 font-mono text-[10px] text-emerald-100 transition-colors duration-150 hover:border-emerald-300"
+                    >
+                      Inspect
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div class="ui-radius-table border border-violet-600/40 bg-violet-950/15 p-3">
@@ -991,6 +1114,178 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
           </div>
         <% end %>
 
+        <%= if @show_step_inspect_dialog do %>
+          <% step = find_optimization_step(@optimization_steps, @inspected_step_id) %>
+          <div class="fixed inset-0 z-40 bg-black/70" phx-click="close_optimization_step_dialog">
+          </div>
+
+          <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4">
+            <div class="w-full max-w-7xl rounded-sm border border-emerald-500/60 bg-zinc-950/95 p-4 shadow-2xl">
+              <div class="mb-3 flex items-center justify-between gap-3">
+                <h2 class="font-mono text-sm uppercase tracking-wide text-emerald-100">
+                  {if step, do: "Optimization Step #{step.step_number}", else: "Optimization Step"}
+                </h2>
+
+                <button
+                  type="button"
+                  phx-click="close_optimization_step_dialog"
+                  class="rounded-sm border border-zinc-600 bg-zinc-900/80 px-3 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                >
+                  Close
+                </button>
+              </div>
+
+              <%= if step do %>
+                <div class="mb-3 grid grid-cols-2 gap-2 md:grid-cols-5">
+                  <div class="rounded-sm border border-zinc-700/70 bg-black/30 px-2 py-1">
+                    <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                      Aggregate
+                    </p>
+                    <p class="font-mono text-sm text-emerald-100">
+                      {format_weight(step.aggregate_score)}
+                    </p>
+                  </div>
+                  <div class="rounded-sm border border-zinc-700/70 bg-black/30 px-2 py-1">
+                    <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                      Leaf Total
+                    </p>
+                    <p class="font-mono text-sm text-zinc-100">
+                      {format_weight(step.leaf_total_score)}
+                    </p>
+                  </div>
+                  <div class="rounded-sm border border-zinc-700/70 bg-black/30 px-2 py-1">
+                    <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                      Inter Total
+                    </p>
+                    <p class="font-mono text-sm text-zinc-100">
+                      {format_weight(step.inter_total_score)}
+                    </p>
+                  </div>
+                  <div class="rounded-sm border border-zinc-700/70 bg-black/30 px-2 py-1">
+                    <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                      Inner Total
+                    </p>
+                    <p class="font-mono text-sm text-zinc-100">
+                      {format_weight(step.inner_total_score)}
+                    </p>
+                  </div>
+                  <div class="rounded-sm border border-zinc-700/70 bg-black/30 px-2 py-1">
+                    <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                      Worst Transition
+                    </p>
+                    <p class="font-mono text-sm text-zinc-100">
+                      {format_weight(step.worst_transition_score)}
+                    </p>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 gap-3 xl:grid-cols-3">
+                  <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/30">
+                    <table class="min-w-[24rem] w-full text-left font-mono text-xs text-zinc-200">
+                      <thead>
+                        <tr class="border-b border-zinc-700/70 text-zinc-400">
+                          <th class="px-2 py-2 font-normal" colspan="6">
+                            Pad Assignments / Leaf Scores
+                          </th>
+                        </tr>
+                        <tr class="border-b border-zinc-700/70 text-zinc-500">
+                          <th class="px-2 py-1 font-normal">Pad</th>
+                          <th class="px-2 py-1 font-normal">Chord</th>
+                          <th class="px-2 py-1 font-normal">Candidate</th>
+                          <th class="px-2 py-1 font-normal">Cluster</th>
+                          <th class="px-2 py-1 font-normal">Lock</th>
+                          <th class="px-2 py-1 font-normal">Score</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr
+                          :for={leaf <- step.leaf_scores}
+                          class="border-b border-zinc-700/40 last:border-b-0"
+                        >
+                          <td class="px-2 py-1.5">{leaf.pad}</td>
+                          <td class="px-2 py-1.5">{leaf.symbol}</td>
+                          <td class="px-2 py-1.5">{leaf.candidate_label}</td>
+                          <td class="px-2 py-1.5">{leaf.cluster_label}</td>
+                          <td class="px-2 py-1.5">{leaf.lock_label}</td>
+                          <td class="px-2 py-1.5">{format_weight(leaf.score)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/30">
+                    <table class="min-w-[20rem] w-full text-left font-mono text-xs text-zinc-200">
+                      <thead>
+                        <tr class="border-b border-zinc-700/70 text-zinc-400">
+                          <th class="px-2 py-2 font-normal" colspan="4">Cluster Transition Scores</th>
+                        </tr>
+                        <tr class="border-b border-zinc-700/70 text-zinc-500">
+                          <th class="px-2 py-1 font-normal">Edge</th>
+                          <th class="px-2 py-1 font-normal">Weight</th>
+                          <th class="px-2 py-1 font-normal">Permutations</th>
+                          <th class="px-2 py-1 font-normal">Score</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr :if={step.cluster_transition_scores == []}>
+                          <td colspan="4" class="px-2 py-2 text-zinc-400">
+                            No inter-cluster transitions.
+                          </td>
+                        </tr>
+                        <tr
+                          :for={transition <- step.cluster_transition_scores}
+                          class="border-b border-zinc-700/40 last:border-b-0"
+                        >
+                          <td class="px-2 py-1.5">{transition.edge}</td>
+                          <td class="px-2 py-1.5">{format_weight(transition.weight)}</td>
+                          <td class="px-2 py-1.5">{transition.permutation_count}</td>
+                          <td class="px-2 py-1.5">{format_weight(transition.score)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/30">
+                    <table class="min-w-[20rem] w-full text-left font-mono text-xs text-zinc-200">
+                      <thead>
+                        <tr class="border-b border-zinc-700/70 text-zinc-400">
+                          <th class="px-2 py-2 font-normal" colspan="4">
+                            Inner-Cluster Transition Scores
+                          </th>
+                        </tr>
+                        <tr class="border-b border-zinc-700/70 text-zinc-500">
+                          <th class="px-2 py-1 font-normal">Edge</th>
+                          <th class="px-2 py-1 font-normal">Weight</th>
+                          <th class="px-2 py-1 font-normal">Permutations</th>
+                          <th class="px-2 py-1 font-normal">Score</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr :if={step.inner_cluster_transition_scores == []}>
+                          <td colspan="4" class="px-2 py-2 text-zinc-400">
+                            No inner-cluster transitions.
+                          </td>
+                        </tr>
+                        <tr
+                          :for={transition <- step.inner_cluster_transition_scores}
+                          class="border-b border-zinc-700/40 last:border-b-0"
+                        >
+                          <td class="px-2 py-1.5">{transition.edge}</td>
+                          <td class="px-2 py-1.5">{format_weight(transition.weight)}</td>
+                          <td class="px-2 py-1.5">{transition.permutation_count}</td>
+                          <td class="px-2 py-1.5">{format_weight(transition.score)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              <% else %>
+                <p class="font-mono text-xs text-zinc-300">Step data not found.</p>
+              <% end %>
+            </div>
+          </div>
+        <% end %>
+
         <div id="optimizer-pad-context-layer" phx-hook="OptimizerPadContextMenu" class="space-y-3">
           <h2 class="font-mono text-sm text-zinc-200">Active Chord Matrix Pads</h2>
           <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-zinc-950/45 p-2">
@@ -1260,6 +1555,20 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
       assignments = original_assignment_specs(matrix_record.chord_matrix)
       candidate_lookup = build_pad_candidate_index_lookup(assignments)
 
+      cluster_transitions =
+        case matrix_record.chord_matrix.cluster_transitions do
+          [] -> default_cluster_transitions(assignments)
+          transitions when is_list(transitions) -> transitions
+          _ -> default_cluster_transitions(assignments)
+        end
+
+      inner_cluster_transitions =
+        case matrix_record.chord_matrix.inner_cluster_transitions do
+          [] -> default_inner_cluster_transitions(assignments)
+          transitions when is_list(transitions) -> transitions
+          _ -> default_inner_cluster_transitions(assignments)
+        end
+
       {:ok,
        %{
          group: group,
@@ -1270,15 +1579,19 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
          pad_candidate_index_lookup: candidate_lookup,
          working_assignments: assignments,
          selected_pad: {0, 0},
-         cluster_transitions: matrix_record.chord_matrix.cluster_transitions,
+         cluster_transitions: cluster_transitions,
          transition_from_cluster: "A",
          transition_to_cluster: "B",
          transition_weight: "1.0",
-         inner_cluster_transitions: matrix_record.chord_matrix.inner_cluster_transitions,
+         inner_cluster_transitions: inner_cluster_transitions,
          inner_transition_cluster: "A",
          inner_transition_weight: "1.0",
          selected_profile_id: default_profile_id(),
          show_profile_tables_dialog: false,
+         optimization_steps: [],
+         optimization_step_counter: 0,
+         show_step_inspect_dialog: false,
+         inspected_step_id: nil,
          candidate_specs: [],
          selected_candidate_index: nil,
          selected_result: nil,
@@ -1507,6 +1820,397 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
       {:error, reason} -> {:error, reason}
     end
   end
+
+  defp materialize_optimization_step(
+         step_number,
+         working_assignments,
+         locked_pads,
+         cluster_transitions,
+         inner_cluster_transitions,
+         candidate_lookup,
+         profile_id
+       ) do
+    profile = selected_profile_or_default(profile_id)
+    objective_weights = Map.get(profile, :objective, %{})
+    transition_weights = Map.get(profile, :transition, %{})
+    voicing_weights = Map.get(profile, :voicing, %{})
+    note_cache = build_note_cache(working_assignments)
+    pads_index = pads_by_cluster(working_assignments)
+
+    leaf_scores =
+      materialize_leaf_scores(
+        working_assignments,
+        locked_pads,
+        candidate_lookup,
+        note_cache,
+        voicing_weights
+      )
+
+    cluster_transition_scores =
+      materialize_inter_cluster_transition_scores(
+        cluster_transitions,
+        pads_index,
+        note_cache,
+        transition_weights
+      )
+
+    inner_cluster_transition_scores =
+      materialize_inner_cluster_transition_scores(
+        inner_cluster_transitions,
+        pads_index,
+        note_cache,
+        transition_weights
+      )
+
+    leaf_total_score = sum_transition_scores(leaf_scores, :score)
+    inter_total_score = sum_transition_scores(cluster_transition_scores, :score)
+    inner_total_score = sum_transition_scores(inner_cluster_transition_scores, :score)
+
+    worst_transition_score =
+      [cluster_transition_scores, inner_cluster_transition_scores]
+      |> List.flatten()
+      |> Enum.map(&Map.get(&1, :score, 0.0))
+      |> Enum.max(fn -> 0.0 end)
+
+    diversity_score = diversity_penalty(leaf_scores)
+
+    aggregate_score =
+      Map.get(objective_weights, :individual_voicing_weight, 1.0) * leaf_total_score +
+        Map.get(objective_weights, :inter_cluster_weight, 1.0) * inter_total_score +
+        Map.get(objective_weights, :intra_cluster_weight, 1.0) * inner_total_score +
+        Map.get(objective_weights, :worst_case_transition_weight, 0.0) * worst_transition_score +
+        Map.get(objective_weights, :diversity_weight, 0.0) * diversity_score
+
+    %{
+      id: "step-#{System.unique_integer([:positive, :monotonic])}",
+      step_number: step_number,
+      profile_id: profile_id,
+      aggregate_score: aggregate_score,
+      leaf_total_score: leaf_total_score,
+      inter_total_score: inter_total_score,
+      inner_total_score: inner_total_score,
+      worst_transition_score: worst_transition_score,
+      diversity_score: diversity_score,
+      leaf_scores: leaf_scores,
+      cluster_transition_scores: cluster_transition_scores,
+      inner_cluster_transition_scores: inner_cluster_transition_scores,
+      generated_at: DateTime.utc_now() |> DateTime.to_iso8601()
+    }
+  end
+
+  defp selected_profile_or_default(profile_id) do
+    case fetch_profile(profile_id) do
+      {:ok, profile} -> profile
+      {:error, _reason} -> optimization_profiles() |> List.first()
+    end
+  end
+
+  defp build_note_cache(working_assignments) when is_map(working_assignments) do
+    working_assignments
+    |> Enum.reduce(%{}, fn {{row, col} = pad, assignment}, acc ->
+      notes =
+        case Map.get(assignment, :chord_spec) do
+          %ChordSpec{} = chord_spec ->
+            chord_spec
+            |> Resolver.resolve()
+            |> Enum.filter(&is_integer/1)
+            |> Enum.sort()
+
+          _ ->
+            []
+        end
+
+      Map.put(acc, pad, %{row: row, col: col, notes: notes})
+    end)
+  end
+
+  defp build_note_cache(_working_assignments), do: %{}
+
+  defp materialize_leaf_scores(
+         working_assignments,
+         locked_pads,
+         candidate_lookup,
+         note_cache,
+         voicing_weights
+       )
+       when is_map(working_assignments) do
+    working_assignments
+    |> Enum.map(fn {{row, col} = pad, assignment} ->
+      chord_spec = Map.get(assignment, :chord_spec)
+      cluster = Map.get(assignment, :cluster)
+
+      symbol =
+        if match?(%ChordSpec{}, chord_spec), do: ChordSpec.symbol_label(chord_spec), else: "-"
+
+      notes = note_cache |> Map.get(pad, %{notes: []}) |> Map.get(:notes, [])
+      score = individual_voicing_cost(notes, voicing_weights)
+      candidate_number = pad_candidate_number(candidate_lookup, pad, chord_spec)
+
+      %{
+        coord: pad,
+        pad: "R#{row + 1}C#{col + 1}",
+        symbol: symbol,
+        candidate_number: candidate_number,
+        candidate_label: if(is_integer(candidate_number), do: "##{candidate_number}", else: "-"),
+        cluster: cluster,
+        cluster_label: if(is_binary(cluster) and cluster != "", do: cluster, else: "-"),
+        locked: MapSet.member?(locked_pads, pad),
+        lock_label: if(MapSet.member?(locked_pads, pad), do: "yes", else: "no"),
+        note_signature: Enum.join(notes, ","),
+        score: score
+      }
+    end)
+    |> Enum.sort_by(& &1.coord)
+  end
+
+  defp materialize_inter_cluster_transition_scores(
+         cluster_transitions,
+         pads_index,
+         note_cache,
+         transition_weights
+       )
+       when is_list(cluster_transitions) do
+    Enum.map(cluster_transitions, fn transition ->
+      from = Map.get(transition, :from)
+      to = Map.get(transition, :to)
+      weight = Map.get(transition, :weight, 1.0)
+      from_pads = Map.get(pads_index, from, [])
+      to_pads = Map.get(pads_index, to, [])
+
+      pair_costs =
+        for from_pad <- from_pads,
+            to_pad <- to_pads,
+            include_permutation?(%{from: from, to: to}, from_pad.coord, to_pad.coord) do
+          transition_pair_cost(
+            notes_for_pad(note_cache, from_pad.coord),
+            notes_for_pad(note_cache, to_pad.coord),
+            transition_weights
+          )
+        end
+
+      average_cost = average(pair_costs)
+
+      %{
+        edge: "#{from} -> #{to}",
+        from: from,
+        to: to,
+        weight: weight,
+        permutation_count: length(pair_costs),
+        raw_average_cost: average_cost,
+        score: average_cost * weight
+      }
+    end)
+  end
+
+  defp materialize_inter_cluster_transition_scores(
+         _cluster_transitions,
+         _pads_index,
+         _note_cache,
+         _transition_weights
+       ),
+       do: []
+
+  defp materialize_inner_cluster_transition_scores(
+         inner_cluster_transitions,
+         pads_index,
+         note_cache,
+         transition_weights
+       )
+       when is_list(inner_cluster_transitions) do
+    Enum.map(inner_cluster_transitions, fn transition ->
+      cluster = Map.get(transition, :cluster)
+      weight = Map.get(transition, :weight, 1.0)
+      pads = Map.get(pads_index, cluster, [])
+
+      pair_costs =
+        for from_pad <- pads,
+            to_pad <- pads,
+            include_permutation?(%{from: cluster, to: cluster}, from_pad.coord, to_pad.coord) do
+          transition_pair_cost(
+            notes_for_pad(note_cache, from_pad.coord),
+            notes_for_pad(note_cache, to_pad.coord),
+            transition_weights
+          )
+        end
+
+      average_cost = average(pair_costs)
+
+      %{
+        edge: "#{cluster} -> #{cluster}",
+        cluster: cluster,
+        weight: weight,
+        permutation_count: length(pair_costs),
+        raw_average_cost: average_cost,
+        score: average_cost * weight
+      }
+    end)
+  end
+
+  defp materialize_inner_cluster_transition_scores(
+         _inner_cluster_transitions,
+         _pads_index,
+         _note_cache,
+         _transition_weights
+       ),
+       do: []
+
+  defp notes_for_pad(note_cache, pad) when is_map(note_cache) do
+    note_cache
+    |> Map.get(pad, %{notes: []})
+    |> Map.get(:notes, [])
+  end
+
+  defp notes_for_pad(_note_cache, _pad), do: []
+
+  defp transition_pair_cost(notes_a, notes_b, transition_weights)
+       when is_list(notes_a) and is_list(notes_b) and is_map(transition_weights) do
+    movement_cost = voice_movement_distance(notes_a, notes_b)
+    common_tone_loss = common_tone_loss(notes_a, notes_b)
+    soprano_cost = abs(top_note(notes_a) - top_note(notes_b))
+    bass_cost = abs(bottom_note(notes_a) - bottom_note(notes_b))
+    spacing_cost = abs(note_span(notes_a) - note_span(notes_b))
+    register_cost = abs(note_center(notes_a) - note_center(notes_b))
+    voice_count_cost = abs(length(notes_a) - length(notes_b))
+    harmonic_resolution_cost = 0.0
+
+    Map.get(transition_weights, :voice_movement, 0.0) * movement_cost / 12.0 +
+      Map.get(transition_weights, :common_tone_loss, 0.0) * common_tone_loss +
+      Map.get(transition_weights, :soprano_movement, 0.0) * soprano_cost / 12.0 +
+      Map.get(transition_weights, :bass_movement, 0.0) * bass_cost / 12.0 +
+      Map.get(transition_weights, :spacing_change, 0.0) * spacing_cost / 12.0 +
+      Map.get(transition_weights, :register_change, 0.0) * register_cost / 12.0 +
+      Map.get(transition_weights, :voice_count_change, 0.0) * voice_count_cost +
+      Map.get(transition_weights, :harmonic_resolution, 0.0) * harmonic_resolution_cost
+  end
+
+  defp transition_pair_cost(_notes_a, _notes_b, _transition_weights), do: 0.0
+
+  defp individual_voicing_cost(notes, voicing_weights)
+       when is_list(notes) and is_map(voicing_weights) do
+    register_penalty = abs(note_center(notes) - 60.0) / 12.0
+    spacing_penalty = spacing_penalty(notes)
+    muddiness_penalty = muddiness_penalty(notes)
+    density_penalty = density_penalty(notes)
+    style_deviation_penalty = 0.0
+
+    Map.get(voicing_weights, :register, 0.0) * register_penalty +
+      Map.get(voicing_weights, :spacing, 0.0) * spacing_penalty +
+      Map.get(voicing_weights, :muddiness, 0.0) * muddiness_penalty +
+      Map.get(voicing_weights, :density, 0.0) * density_penalty +
+      Map.get(voicing_weights, :style_deviation, 0.0) * style_deviation_penalty
+  end
+
+  defp individual_voicing_cost(_notes, _voicing_weights), do: 0.0
+
+  defp spacing_penalty(notes) when is_list(notes) and length(notes) >= 2 do
+    notes
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.reduce(0.0, fn [left, right], acc ->
+      interval = right - left
+      close_penalty = if interval < 3, do: (3 - interval) / 3.0, else: 0.0
+      wide_penalty = if interval > 12, do: (interval - 12) / 12.0, else: 0.0
+      acc + close_penalty + wide_penalty
+    end)
+  end
+
+  defp spacing_penalty(_notes), do: 0.0
+
+  defp muddiness_penalty([]), do: 0.0
+
+  defp muddiness_penalty(notes) when is_list(notes) do
+    low = bottom_note(notes)
+    if low < 48, do: (48 - low) / 12.0, else: 0.0
+  end
+
+  defp density_penalty(notes) when is_list(notes) and length(notes) >= 2 do
+    span = note_span(notes)
+    max(0.0, (length(notes) * 3.0 - span) / 12.0)
+  end
+
+  defp density_penalty(_notes), do: 0.0
+
+  defp diversity_penalty(leaf_scores) when is_list(leaf_scores) do
+    leaf_scores
+    |> Enum.group_by(& &1.cluster_label)
+    |> Enum.reduce(0.0, fn {_cluster, leaves}, acc ->
+      duplicates =
+        leaves
+        |> Enum.group_by(& &1.note_signature)
+        |> Enum.reduce(0, fn {_signature, entries}, dup_acc ->
+          dup_acc + max(0, length(entries) - 1)
+        end)
+
+      acc + duplicates
+    end)
+  end
+
+  defp diversity_penalty(_leaf_scores), do: 0.0
+
+  defp voice_movement_distance(notes_a, notes_b) when is_list(notes_a) and is_list(notes_b) do
+    sorted_a = Enum.sort(notes_a)
+    sorted_b = Enum.sort(notes_b)
+    pair_count = min(length(sorted_a), length(sorted_b))
+
+    paired_distance =
+      if pair_count > 0 do
+        0..(pair_count - 1)
+        |> Enum.reduce(0.0, fn idx, acc ->
+          acc + abs(Enum.at(sorted_a, idx) - Enum.at(sorted_b, idx))
+        end)
+      else
+        0.0
+      end
+
+    paired_distance + abs(length(sorted_a) - length(sorted_b)) * 7.0
+  end
+
+  defp voice_movement_distance(_notes_a, _notes_b), do: 0.0
+
+  defp common_tone_loss(notes_a, notes_b) when is_list(notes_a) and is_list(notes_b) do
+    set_a = MapSet.new(notes_a)
+    set_b = MapSet.new(notes_b)
+    intersection = MapSet.size(MapSet.intersection(set_a, set_b))
+    max(0, max(MapSet.size(set_a), MapSet.size(set_b)) - intersection)
+  end
+
+  defp common_tone_loss(_notes_a, _notes_b), do: 0
+
+  defp top_note([]), do: 0
+  defp top_note(notes) when is_list(notes), do: Enum.max(notes)
+
+  defp bottom_note([]), do: 0
+  defp bottom_note(notes) when is_list(notes), do: Enum.min(notes)
+
+  defp note_span(notes) when is_list(notes) and length(notes) >= 2,
+    do: top_note(notes) - bottom_note(notes)
+
+  defp note_span(_notes), do: 0
+
+  defp note_center([]), do: 60.0
+
+  defp note_center(notes) when is_list(notes) do
+    Enum.sum(notes) / max(length(notes), 1)
+  end
+
+  defp sum_transition_scores(items, score_key) when is_list(items) and is_atom(score_key) do
+    Enum.reduce(items, 0.0, fn item, acc ->
+      acc + Map.get(item, score_key, 0.0)
+    end)
+  end
+
+  defp sum_transition_scores(_items, _score_key), do: 0.0
+
+  defp average([]), do: 0.0
+
+  defp average(values) when is_list(values) do
+    Enum.sum(values) / max(length(values), 1)
+  end
+
+  defp find_optimization_step(steps, step_id) when is_list(steps) and is_binary(step_id) do
+    Enum.find(steps, fn step -> Map.get(step, :id) == step_id end)
+  end
+
+  defp find_optimization_step(_steps, _step_id), do: nil
 
   defp parse_candidate_index(index_value, candidates) when is_list(candidates) do
     case Integer.parse(to_string(index_value)) do
@@ -1799,6 +2503,23 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   end
 
   defp detected_clusters(_working_assignments), do: []
+
+  defp default_cluster_transitions(working_assignments) do
+    clusters = detected_clusters(working_assignments)
+
+    for from <- clusters,
+        to <- clusters,
+        from != "" and to != "",
+        from != to do
+      %{from: from, to: to, weight: 1.0}
+    end
+  end
+
+  defp default_inner_cluster_transitions(working_assignments) do
+    working_assignments
+    |> detected_clusters()
+    |> Enum.map(fn cluster -> %{cluster: cluster, weight: 1.0} end)
+  end
 
   defp upsert_transition(transitions, transition)
        when is_list(transitions) and is_map(transition) do
