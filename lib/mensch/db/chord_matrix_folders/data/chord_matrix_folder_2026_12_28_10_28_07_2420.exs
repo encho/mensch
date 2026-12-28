@@ -8,16 +8,19 @@
       id: "set_2421",
       name: "Set 1",
       description: "",
-      matrix_ids: ["chord_matrix_2026_12_28_10_28_12_2425"],
+      matrix_ids: [
+        "chord_matrix_2026_12_28_10_28_12_2425",
+        "chord_matrix_2026_12_28_10_35_13_2481"
+      ],
       leader_matrix_id: "chord_matrix_2026_12_28_10_28_12_2425",
       inserted_at: "2026-12-28T10:28:07Z",
-      updated_at: "2026-12-28T10:28:12Z",
+      updated_at: "2026-12-28T10:36:19Z",
       manual_acceptances: %{},
       validity: %{
-        status: :valid,
+        status: :invalid,
         accepted_matrix_ids: [],
-        checked_at: "2026-12-28T10:28:12Z",
-        invalid_matrix_ids: []
+        checked_at: "2026-12-28T10:36:19Z",
+        invalid_matrix_ids: ["chord_matrix_2026_12_28_10_35_13_2481"]
       }
     }
   ],
@@ -25,7 +28,7 @@
   preset_default_pad_sound_mbeats: 4000,
   preset_default_pad_total_duration_mbeats: 4000,
   inserted_at: "2026-12-28T10:28:07Z",
-  updated_at: "2026-12-28T10:28:12Z",
+  updated_at: "2026-12-28T10:36:19Z",
   validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
   active_set_id: "set_2421",
   preset_sets: [

@@ -2234,8 +2234,22 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   @impl true
   def handle_event("confirm_bulk_assign_truncate", _params, socket) do
     case socket.assigns.bulk_assign_confirm do
+      %{progression_id: progression_id, axis: axis, axis_index: axis_index} ->
+        assign_progression_to_selection(socket, progression_id, axis, axis_index, :truncate)
+
       %{progression_id: progression_id} ->
         assign_progression_to_selection(socket, progression_id, true)
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Nothing to confirm")}
+    end
+  end
+
+  @impl true
+  def handle_event("confirm_bulk_assign_continue", _params, socket) do
+    case socket.assigns.bulk_assign_confirm do
+      %{progression_id: progression_id, axis: axis, axis_index: axis_index} ->
+        assign_progression_to_selection(socket, progression_id, axis, axis_index, :continue)
 
       _ ->
         {:noreply, put_flash(socket, :error, "Nothing to confirm")}
@@ -5023,7 +5037,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                 class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
               >
                 <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <h4 class="font-mono text-sm text-zinc-100">Confirm Truncated Assignment</h4>
+                  <h4 class="font-mono text-sm text-zinc-100">Progression Overflow</h4>
                   <p class="mt-2 font-mono text-xs text-zinc-300">
                     {truncate_confirmation_message(@bulk_assign_confirm)}
                   </p>
@@ -5043,7 +5057,15 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       phx-click="confirm_bulk_assign_truncate"
                       class="rounded-sm border border-amber-500/90 bg-amber-900/30 px-2.5 py-1.5 font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
                     >
-                      Assign Available Pads
+                      Discard Remaining
+                    </button>
+                    <button
+                      id="bulk-assign-continue"
+                      type="button"
+                      phx-click="confirm_bulk_assign_continue"
+                      class="rounded-sm border border-emerald-500/90 bg-emerald-900/30 px-2.5 py-1.5 font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-300"
+                    >
+                      {continue_bulk_assign_label(@bulk_assign_confirm)}
                     </button>
                   </div>
                 </div>
@@ -5779,6 +5801,9 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                assign(socket, :bulk_assign_confirm, %{
                  progression_id: progression_id,
                  progression_name: progression.name,
+                 axis: axis,
+                 axis_index: axis_index,
+                 overflow_axis_label: overflow_axis_label(axis),
                  target_label: target_label,
                  total_chords: total_chords,
                  capacity: capacity
@@ -5800,6 +5825,43 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
           {:error, reason} ->
             {:noreply, put_flash(socket, :error, "Assignment failed: #{inspect(reason)}")}
         end
+    end
+  end
+
+  defp assign_progression_to_selection(socket, progression_id, axis, axis_index, overflow_mode)
+       when axis in [:row, :column] and overflow_mode in [:truncate, :continue] do
+    with {:ok, progression} <- fetch_progression_for_assignment(socket, progression_id),
+         {:ok, selected_matrix} <- selected_matrix_record(socket) do
+      total_chords = length(progression.chords)
+      capacity = axis_capacity(selected_matrix, axis)
+
+      case overflow_mode do
+        :truncate ->
+          persist_progression_assignment(
+            socket,
+            selected_matrix,
+            progression_id,
+            progression,
+            axis,
+            axis_index,
+            total_chords,
+            capacity
+          )
+
+        :continue ->
+          persist_progression_assignment_with_overflow(
+            socket,
+            selected_matrix,
+            progression_id,
+            progression,
+            axis,
+            axis_index,
+            total_chords
+          )
+      end
+    else
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Assignment failed: #{inspect(reason)}")}
     end
   end
 
@@ -5844,7 +5906,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
           message =
             if skipped_count > 0 do
-              "Assigned #{assigned_count} chord(s) to #{target_label}.Skipped #{skipped_count} trailing chord(s)."
+              "Assigned #{assigned_count} chord(s) to #{target_label}. Discarded #{skipped_count} trailing chord(s)."
             else
               "Assigned #{assigned_count} chord(s) to #{target_label}."
             end
@@ -5865,6 +5927,80 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
         {:noreply, put_flash(socket, :error, "Assignment failed: #{inspect(reason)}")}
     end
   end
+
+  defp persist_progression_assignment_with_overflow(
+         socket,
+         selected_matrix,
+         progression_id,
+         progression,
+         axis,
+         axis_index,
+         total_chords
+       ) do
+    result =
+      case axis do
+        :row ->
+          ChordMatrices.assign_progression_to_row_with_overflow(
+            selected_matrix.id,
+            axis_index,
+            progression_id,
+            progression.name,
+            progression.chords
+          )
+
+        :column ->
+          ChordMatrices.assign_progression_to_column_with_overflow(
+            selected_matrix.id,
+            axis_index,
+            progression_id,
+            progression.name,
+            progression.chords
+          )
+      end
+
+    case result do
+      {:ok, _record} ->
+        with {:ok, _group} <-
+               ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+          total_capacity = axis_overflow_capacity(selected_matrix, axis, axis_index)
+          assigned_count = min(total_chords, total_capacity)
+          skipped_count = max(total_chords - total_capacity, 0)
+          target_label = axis_target_label(axis, axis_index)
+
+          message =
+            if skipped_count > 0 do
+              "Assigned #{assigned_count} chord(s) starting at #{target_label} and continuing into #{overflow_axis_label(axis)}. Discarded #{skipped_count} trailing chord(s)."
+            else
+              "Assigned #{assigned_count} chord(s) starting at #{target_label} and continuing into #{overflow_axis_label(axis)}."
+            end
+
+          {:noreply,
+           socket
+           |> refresh_group_page_data(selected_matrix.id)
+           |> assign(:bulk_assign_confirm, nil)
+           |> assign_keyboard_from_selected_pad()
+           |> maybe_refresh_detail_mpe_data()
+           |> put_flash(:info, message)}
+        else
+          {:error, reason} ->
+            {:noreply, put_flash(socket, :error, "Assignment failed: #{inspect(reason)}")}
+        end
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Assignment failed: #{inspect(reason)}")}
+    end
+  end
+
+  defp axis_overflow_capacity(%{chord_matrix: chord_matrix}, :row, row_index) do
+    max(chord_matrix.number_rows - row_index, 0) * chord_matrix.number_columns
+  end
+
+  defp axis_overflow_capacity(%{chord_matrix: chord_matrix}, :column, column_index) do
+    max(chord_matrix.number_columns - column_index, 0) * chord_matrix.number_rows
+  end
+
+  defp overflow_axis_label(:row), do: "the next rows"
+  defp overflow_axis_label(:column), do: "the next columns"
 
   defp group_pad_performance(selected_matrix, group, chord_spec) do
     with {:ok, active_preset} <- ChordMatrixFolders.active_preset(group) do

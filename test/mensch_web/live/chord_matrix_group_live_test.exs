@@ -5,6 +5,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
 
   alias Mensch.ChordMatrices
   alias Mensch.ChordMatrixFolders
+  alias Mensch.ChordProgressions
   alias Mensch.Harmony.ChordSpec
 
   setup do
@@ -1016,6 +1017,210 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert active_set_record(persisted_group).manual_acceptances == %{}
   end
 
+  test "row progression overflow can discard trailing chords", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Overflow Discard")
+
+    assert {:ok, %{matrix: matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 1, 0, chord(:f, :maj7), %{})
+
+    assert {:ok, progression} =
+             ChordProgressions.create_progression(
+               "Overflow Row",
+               "",
+               [chord(:c, :maj7), chord(:d, :min7), chord(:e, :min7)]
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-row-header-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "140", "y" => "140", "row_scope" => "0"})
+
+    view
+    |> element("#context-assign-selection")
+    |> render_click()
+
+    view
+    |> form("#selection-assign-form", %{
+      "selection_assign" => %{"progression_id" => progression.id, "chord_index" => "0"}
+    })
+    |> render_submit()
+
+    assert has_element?(view, "#bulk-assign-modal")
+
+    view
+    |> element("#bulk-assign-confirm")
+    |> render_click()
+
+    assert {:ok, updated_matrix} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert pad_quality(updated_matrix, 0, 0) == :maj7
+    assert pad_root(updated_matrix, 0, 0) == :c
+    assert pad_quality(updated_matrix, 0, 1) == :min7
+    assert pad_root(updated_matrix, 0, 1) == :d
+    assert pad_quality(updated_matrix, 1, 0) == :maj7
+    assert pad_root(updated_matrix, 1, 0) == :f
+  end
+
+  test "row progression overflow can continue into next rows", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Overflow Continue")
+
+    assert {:ok, %{matrix: matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 1, 0, chord(:f, :maj7), %{})
+
+    assert {:ok, progression} =
+             ChordProgressions.create_progression(
+               "Overflow Row Continue",
+               "",
+               [chord(:c, :maj7), chord(:d, :min7), chord(:e, :min7)]
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-row-header-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "160", "y" => "160", "row_scope" => "0"})
+
+    view
+    |> element("#context-assign-selection")
+    |> render_click()
+
+    view
+    |> form("#selection-assign-form", %{
+      "selection_assign" => %{"progression_id" => progression.id, "chord_index" => "0"}
+    })
+    |> render_submit()
+
+    assert has_element?(view, "#bulk-assign-modal")
+
+    view
+    |> element("#bulk-assign-continue")
+    |> render_click()
+
+    assert {:ok, updated_matrix} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert pad_quality(updated_matrix, 0, 0) == :maj7
+    assert pad_root(updated_matrix, 0, 0) == :c
+    assert pad_quality(updated_matrix, 0, 1) == :min7
+    assert pad_root(updated_matrix, 0, 1) == :d
+    assert pad_quality(updated_matrix, 1, 0) == :min7
+    assert pad_root(updated_matrix, 1, 0) == :e
+  end
+
+  test "column progression overflow can discard trailing chords", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Column Overflow Discard")
+
+    assert {:ok, %{matrix: matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 1, chord(:f, :maj7), %{})
+
+    assert {:ok, progression} =
+             ChordProgressions.create_progression(
+               "Overflow Column",
+               "",
+               [chord(:c, :maj7), chord(:d, :min7), chord(:e, :min7)]
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-column-header-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{
+      "x" => "140",
+      "y" => "140",
+      "column_scope" => "0"
+    })
+
+    view
+    |> element("#context-assign-selection")
+    |> render_click()
+
+    view
+    |> form("#selection-assign-form", %{
+      "selection_assign" => %{"progression_id" => progression.id, "chord_index" => "0"}
+    })
+    |> render_submit()
+
+    assert has_element?(view, "#bulk-assign-modal")
+
+    view
+    |> element("#bulk-assign-confirm")
+    |> render_click()
+
+    assert {:ok, updated_matrix} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert pad_quality(updated_matrix, 0, 0) == :maj7
+    assert pad_root(updated_matrix, 0, 0) == :c
+    assert pad_quality(updated_matrix, 1, 0) == :min7
+    assert pad_root(updated_matrix, 1, 0) == :d
+    assert pad_quality(updated_matrix, 0, 1) == :maj7
+    assert pad_root(updated_matrix, 0, 1) == :f
+  end
+
+  test "column progression overflow can continue into next columns", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Column Overflow Continue")
+
+    assert {:ok, %{matrix: matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 1, chord(:f, :maj7), %{})
+
+    assert {:ok, progression} =
+             ChordProgressions.create_progression(
+               "Overflow Column Continue",
+               "",
+               [chord(:c, :maj7), chord(:d, :min7), chord(:e, :min7)]
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-column-header-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{
+      "x" => "160",
+      "y" => "160",
+      "column_scope" => "0"
+    })
+
+    view
+    |> element("#context-assign-selection")
+    |> render_click()
+
+    view
+    |> form("#selection-assign-form", %{
+      "selection_assign" => %{"progression_id" => progression.id, "chord_index" => "0"}
+    })
+    |> render_submit()
+
+    assert has_element?(view, "#bulk-assign-modal")
+
+    view
+    |> element("#bulk-assign-continue")
+    |> render_click()
+
+    assert {:ok, updated_matrix} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert pad_quality(updated_matrix, 0, 0) == :maj7
+    assert pad_root(updated_matrix, 0, 0) == :c
+    assert pad_quality(updated_matrix, 1, 0) == :min7
+    assert pad_root(updated_matrix, 1, 0) == :d
+    assert pad_quality(updated_matrix, 0, 1) == :min7
+    assert pad_root(updated_matrix, 0, 1) == :e
+  end
+
   test "toggles play mode globally on group", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set Group Play Mode")
 
@@ -1545,5 +1750,19 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
   defp active_preset_set_record(group) do
     Enum.find(group.preset_sets, &(&1.id == group.active_preset_set_id)) ||
       List.first(group.preset_sets)
+  end
+
+  defp pad_quality(matrix_record, row, column) do
+    with %{chord_spec: chord_spec} <-
+           Map.get(matrix_record.chord_matrix.assignments, {row, column}) do
+      chord_spec.harmonic_identity.quality
+    end
+  end
+
+  defp pad_root(matrix_record, row, column) do
+    with %{chord_spec: chord_spec} <-
+           Map.get(matrix_record.chord_matrix.assignments, {row, column}) do
+      chord_spec.harmonic_identity.root
+    end
   end
 end

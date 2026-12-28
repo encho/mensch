@@ -122,13 +122,19 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Assignment do
         progression_name: progression_name,
         target_label: target_label,
         total_chords: total_chords,
-        capacity: capacity
+        capacity: capacity,
+        overflow_axis_label: overflow_axis_label
       }) do
     overflow_count = max(total_chords - capacity, 0)
 
     "#{progression_name} has #{total_chords} chords but #{target_label} only has #{capacity} pads. " <>
-      "Proceed and assign the first #{capacity} chords only? The last #{overflow_count} chords will be skipped."
+      "Assign only the first #{capacity} chords and discard #{overflow_count}, " <>
+      "or continue assigning into #{overflow_axis_label}."
   end
+
+  def continue_bulk_assign_label(%{axis: :row}), do: "Continue To Next Rows"
+  def continue_bulk_assign_label(%{axis: :column}), do: "Continue To Next Columns"
+  def continue_bulk_assign_label(_), do: "Continue"
 
   def axis_capacity(record, :row), do: record.chord_matrix.number_columns
   def axis_capacity(record, :column), do: record.chord_matrix.number_rows
