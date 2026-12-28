@@ -19,6 +19,7 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
      |> assign(:group_id, nil)
      |> assign(:matrix_id, nil)
      |> assign(:original_assignments, %{})
+     |> assign(:pad_candidate_index_lookup, %{})
      |> assign(:working_assignments, %{})
      |> assign(:selected_pad, {0, 0})
      |> assign(:locked_pads, MapSet.new())
@@ -1016,6 +1017,8 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
                   <% assignment = Map.get(@working_assignments, {row, col}) %>
                   <% assigned_spec = if assignment, do: assignment.chord_spec, else: nil %>
                   <% cluster = if assignment, do: assignment.cluster, else: nil %>
+                  <% candidate_number =
+                    pad_candidate_number(@pad_candidate_index_lookup, {row, col}, assigned_spec) %>
                   <% pad_locked = MapSet.member?(@locked_pads, {row, col}) %>
                   <button
                     type="button"
@@ -1037,25 +1040,31 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
                   >
                     <span
                       :if={pad_locked}
-                      class="pointer-events-none absolute right-1 top-1 z-20 rounded-sm border border-amber-400/80 bg-amber-950/55 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-amber-100"
+                      class="pointer-events-none absolute right-1 top-1 z-20 rounded-sm border border-amber-400/80 bg-amber-950/55 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-100"
                     >
                       Lock
                     </span>
                     <span
                       :if={is_binary(cluster) and cluster != ""}
-                      class="pointer-events-none absolute left-1 top-1 z-20 rounded-sm border border-violet-400/80 bg-violet-950/60 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-violet-100"
+                      class="pointer-events-none absolute left-1 top-1 z-20 rounded-sm border border-violet-400/80 bg-violet-950/60 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-100"
                     >
                       {"CL #{cluster}"}
                     </span>
                     <span
+                      :if={is_integer(candidate_number)}
+                      class="pointer-events-none absolute bottom-1 right-1 z-20 rounded-sm border border-cyan-400/80 bg-cyan-950/60 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-cyan-100"
+                    >
+                      {"##{candidate_number}"}
+                    </span>
+                    <span
                       :if={assigned_spec}
-                      class="flex h-full w-full items-center justify-center truncate text-center font-mono text-base font-semibold leading-none"
+                      class="flex h-full w-full items-center justify-center truncate text-center font-mono text-lg font-semibold leading-none"
                     >
                       {ChordSpec.symbol_label(assigned_spec)}
                     </span>
                     <span
                       :if={is_nil(assigned_spec)}
-                      class="flex h-full w-full items-center justify-center font-mono text-[10px]"
+                      class="flex h-full w-full items-center justify-center font-mono text-xs"
                     >
                       {row},{col}
                     </span>
@@ -1249,6 +1258,7 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
          {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id),
          true <- matrix_in_group?(group, matrix_id) do
       assignments = original_assignment_specs(matrix_record.chord_matrix)
+      candidate_lookup = build_pad_candidate_index_lookup(assignments)
 
       {:ok,
        %{
@@ -1257,6 +1267,7 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
          matrix_id: matrix_id,
          matrix_record: matrix_record,
          original_assignments: assignments,
+         pad_candidate_index_lookup: candidate_lookup,
          working_assignments: assignments,
          selected_pad: {0, 0},
          cluster_transitions: matrix_record.chord_matrix.cluster_transitions,
@@ -1352,6 +1363,39 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
 
     [original_candidate | generated]
   end
+
+  defp build_pad_candidate_index_lookup(assignments) when is_map(assignments) do
+    assignments
+    |> Enum.reduce(%{}, fn {pad, assignment}, acc ->
+      lookup =
+        case Map.get(assignment, :chord_spec) do
+          %ChordSpec{} = spec ->
+            spec
+            |> build_candidates()
+            |> Enum.with_index(1)
+            |> Enum.reduce(%{}, fn {candidate, index}, candidate_acc ->
+              Map.put(candidate_acc, candidate.chord_spec, index)
+            end)
+
+          _ ->
+            %{}
+        end
+
+      Map.put(acc, pad, lookup)
+    end)
+  end
+
+  defp build_pad_candidate_index_lookup(_assignments), do: %{}
+
+  defp pad_candidate_number(_lookup, _pad, nil), do: nil
+
+  defp pad_candidate_number(lookup, pad, %ChordSpec{} = assigned_spec) when is_map(lookup) do
+    lookup
+    |> Map.get(pad, %{})
+    |> Map.get(assigned_spec)
+  end
+
+  defp pad_candidate_number(_lookup, _pad, _assigned_spec), do: nil
 
   defp candidate_from_spec(%ChordSpec{} = spec) do
     final_notes = Resolver.resolve(spec)
