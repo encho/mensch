@@ -33,6 +33,8 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
      |> assign(:inner_cluster_transitions, [])
      |> assign(:inner_transition_cluster, "A")
      |> assign(:inner_transition_weight, "1.0")
+     |> assign(:selected_profile_id, default_profile_id())
+     |> assign(:show_profile_tables_dialog, false)
      |> assign(:candidate_specs, [])
      |> assign(:selected_candidate_index, nil)
      |> assign(:selected_result, nil)
@@ -398,6 +400,30 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   end
 
   @impl true
+  def handle_event("select_optimization_profile", %{"profile_id" => profile_id}, socket) do
+    case fetch_profile(profile_id) do
+      {:ok, _profile} ->
+        {:noreply,
+         socket
+         |> assign(:selected_profile_id, profile_id)
+         |> put_flash(:info, "Optimization profile set to #{profile_label(profile_id)}")}
+
+      {:error, :unknown_profile} ->
+        {:noreply, put_flash(socket, :error, "Unknown optimization profile")}
+    end
+  end
+
+  @impl true
+  def handle_event("open_profile_tables_dialog", _params, socket) do
+    {:noreply, assign(socket, :show_profile_tables_dialog, true)}
+  end
+
+  @impl true
+  def handle_event("close_profile_tables_dialog", _params, socket) do
+    {:noreply, assign(socket, :show_profile_tables_dialog, false)}
+  end
+
+  @impl true
   def handle_event("select_candidate", %{"index" => index_value}, socket) do
     case parse_candidate_index(index_value, socket.assigns.candidate_specs) do
       {:ok, index} ->
@@ -530,6 +556,45 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
         <p class="font-mono text-xs text-zinc-400">
           Select a pad, browse candidates from the original pad harmonic identity, preview, assign, and apply.
         </p>
+
+        <div class="ui-radius-table border border-cyan-600/35 bg-cyan-950/15 p-3">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-mono text-sm text-cyan-100">Optimization Profile</h2>
+            <button
+              type="button"
+              phx-click="open_profile_tables_dialog"
+              class="rounded-sm border border-cyan-500/80 bg-cyan-900/25 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wide text-cyan-100 transition-colors duration-150 hover:border-cyan-300"
+            >
+              View Profile Tables
+            </button>
+          </div>
+
+          <p class="mb-2 font-mono text-[11px] text-zinc-300">
+            Profile presets define hard-coded scoring weights used by the optimizer configuration.
+          </p>
+
+          <form id="optimizer-profile-form" phx-change="select_optimization_profile" class="max-w-sm">
+            <label class="space-y-1">
+              <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-300">Profile</span>
+              <select
+                name="profile_id"
+                class="w-full rounded-sm border border-zinc-600 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+              >
+                <option
+                  :for={profile <- optimization_profiles()}
+                  value={profile.id}
+                  selected={@selected_profile_id == profile.id}
+                >
+                  {profile.name}
+                </option>
+              </select>
+            </label>
+          </form>
+
+          <p class="mt-2 font-mono text-[11px] text-cyan-100/90">
+            Active profile: {profile_label(@selected_profile_id)}
+          </p>
+        </div>
 
         <div class="ui-radius-table border border-violet-600/40 bg-violet-950/15 p-3">
           <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -828,6 +893,103 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
           </div>
         </div>
 
+        <%= if @show_profile_tables_dialog do %>
+          <div class="fixed inset-0 z-40 bg-black/70" phx-click="close_profile_tables_dialog"></div>
+
+          <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4">
+            <div class="w-full max-w-7xl rounded-sm border border-cyan-500/60 bg-zinc-950/95 p-4 shadow-2xl">
+              <div class="mb-3 flex items-center justify-between gap-3">
+                <h2 class="font-mono text-sm uppercase tracking-wide text-cyan-100">
+                  Optimization Profile Weights
+                </h2>
+
+                <button
+                  type="button"
+                  phx-click="close_profile_tables_dialog"
+                  class="rounded-sm border border-zinc-600 bg-zinc-900/80 px-3 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                >
+                  Close
+                </button>
+              </div>
+
+              <div class="space-y-4">
+                <%= for profile <- optimization_profiles() do %>
+                  <div class="rounded-sm border border-zinc-700/70 bg-black/25 p-3">
+                    <h3 class="mb-2 font-mono text-xs uppercase tracking-wide text-cyan-100">
+                      {profile.name}
+                    </h3>
+
+                    <div class="grid grid-cols-1 gap-3 xl:grid-cols-3">
+                      <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/35">
+                        <table class="min-w-[19rem] w-full font-mono text-[11px] text-zinc-200">
+                          <thead>
+                            <tr class="border-b border-zinc-700/70 text-zinc-400">
+                              <th class="px-2 py-2 text-left font-normal" colspan="2">
+                                Objective Weights
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr
+                              :for={{label, value} <- ordered_objective_rows(profile.objective)}
+                              class="border-b border-zinc-700/40 last:border-b-0"
+                            >
+                              <td class="px-2 py-1.5">{label}</td>
+                              <td class="px-2 py-1.5 text-right">{format_weight(value)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/35">
+                        <table class="min-w-[24rem] w-full font-mono text-[11px] text-zinc-200">
+                          <thead>
+                            <tr class="border-b border-zinc-700/70 text-zinc-400">
+                              <th class="px-2 py-2 text-left font-normal" colspan="2">
+                                Transition Weights
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr
+                              :for={{label, value} <- ordered_transition_rows(profile.transition)}
+                              class="border-b border-zinc-700/40 last:border-b-0"
+                            >
+                              <td class="px-2 py-1.5">{label}</td>
+                              <td class="px-2 py-1.5 text-right">{format_weight(value)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/35">
+                        <table class="min-w-[19rem] w-full font-mono text-[11px] text-zinc-200">
+                          <thead>
+                            <tr class="border-b border-zinc-700/70 text-zinc-400">
+                              <th class="px-2 py-2 text-left font-normal" colspan="2">
+                                Voicing Weights
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr
+                              :for={{label, value} <- ordered_voicing_rows(profile.voicing)}
+                              class="border-b border-zinc-700/40 last:border-b-0"
+                            >
+                              <td class="px-2 py-1.5">{label}</td>
+                              <td class="px-2 py-1.5 text-right">{format_weight(value)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                <% end %>
+              </div>
+            </div>
+          </div>
+        <% end %>
+
         <div id="optimizer-pad-context-layer" phx-hook="OptimizerPadContextMenu" class="space-y-3">
           <h2 class="font-mono text-sm text-zinc-200">Active Chord Matrix Pads</h2>
           <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-zinc-950/45 p-2">
@@ -1104,6 +1266,8 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
          inner_cluster_transitions: matrix_record.chord_matrix.inner_cluster_transitions,
          inner_transition_cluster: "A",
          inner_transition_weight: "1.0",
+         selected_profile_id: default_profile_id(),
+         show_profile_tables_dialog: false,
          candidate_specs: [],
          selected_candidate_index: nil,
          selected_result: nil,
@@ -1359,6 +1523,216 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   end
 
   defp pad_lock_toggle_label(_locked_pads, _pad), do: "Lock Pad"
+
+  defp default_profile_id, do: "atmospheric_pad"
+
+  defp optimization_profiles do
+    [
+      %{
+        id: "atmospheric_pad",
+        name: "Atmospheric Pad",
+        objective: %{
+          individual_voicing_weight: 1.0,
+          intra_cluster_weight: 1.1,
+          inter_cluster_weight: 1.3,
+          worst_case_transition_weight: 0.6,
+          diversity_weight: 0.5
+        },
+        transition: %{
+          voice_movement: 8.0,
+          common_tone_loss: 10.0,
+          soprano_movement: 8.0,
+          bass_movement: 5.0,
+          voice_crossing: 2.0,
+          spacing_change: 6.0,
+          register_change: 8.0,
+          voice_count_change: 3.0,
+          harmonic_resolution: 4.0
+        },
+        voicing: %{
+          register: 8.0,
+          spacing: 7.0,
+          muddiness: 9.0,
+          density: 5.0,
+          style_deviation: 6.0
+        }
+      },
+      %{
+        id: "rhodes_neo_soul",
+        name: "Rhodes / Neo Soul",
+        objective: %{
+          individual_voicing_weight: 1.1,
+          intra_cluster_weight: 1.2,
+          inter_cluster_weight: 1.2,
+          worst_case_transition_weight: 0.7,
+          diversity_weight: 0.8
+        },
+        transition: %{
+          voice_movement: 10.0,
+          common_tone_loss: 9.0,
+          soprano_movement: 9.0,
+          bass_movement: 7.0,
+          voice_crossing: 3.0,
+          spacing_change: 7.0,
+          register_change: 7.0,
+          voice_count_change: 4.0,
+          harmonic_resolution: 6.0
+        },
+        voicing: %{
+          register: 7.0,
+          spacing: 8.0,
+          muddiness: 7.0,
+          density: 6.0,
+          style_deviation: 8.0
+        }
+      },
+      %{
+        id: "french_house",
+        name: "French House",
+        objective: %{
+          individual_voicing_weight: 1.1,
+          intra_cluster_weight: 1.4,
+          inter_cluster_weight: 1.0,
+          worst_case_transition_weight: 0.8,
+          diversity_weight: 0.4
+        },
+        transition: %{
+          voice_movement: 8.0,
+          common_tone_loss: 7.0,
+          soprano_movement: 6.0,
+          bass_movement: 5.0,
+          voice_crossing: 1.0,
+          spacing_change: 8.0,
+          register_change: 9.0,
+          voice_count_change: 6.0,
+          harmonic_resolution: 3.0
+        },
+        voicing: %{
+          register: 9.0,
+          spacing: 7.0,
+          muddiness: 10.0,
+          density: 9.0,
+          style_deviation: 7.0
+        }
+      },
+      %{
+        id: "expressive_strings",
+        name: "Expressive Strings",
+        objective: %{
+          individual_voicing_weight: 1.0,
+          intra_cluster_weight: 1.2,
+          inter_cluster_weight: 1.3,
+          worst_case_transition_weight: 0.9,
+          diversity_weight: 0.6
+        },
+        transition: %{
+          voice_movement: 9.0,
+          common_tone_loss: 9.0,
+          soprano_movement: 10.0,
+          bass_movement: 8.0,
+          voice_crossing: 6.0,
+          spacing_change: 7.0,
+          register_change: 8.0,
+          voice_count_change: 3.0,
+          harmonic_resolution: 6.0
+        },
+        voicing: %{
+          register: 8.0,
+          spacing: 8.0,
+          muddiness: 6.0,
+          density: 5.0,
+          style_deviation: 7.0
+        }
+      },
+      %{
+        id: "cinematic",
+        name: "Cinematic",
+        objective: %{
+          individual_voicing_weight: 0.9,
+          intra_cluster_weight: 0.9,
+          inter_cluster_weight: 1.1,
+          worst_case_transition_weight: 0.5,
+          diversity_weight: 1.0
+        },
+        transition: %{
+          voice_movement: 6.0,
+          common_tone_loss: 5.0,
+          soprano_movement: 5.0,
+          bass_movement: 4.0,
+          voice_crossing: 1.0,
+          spacing_change: 3.0,
+          register_change: 3.0,
+          voice_count_change: 2.0,
+          harmonic_resolution: 4.0
+        },
+        voicing: %{
+          register: 5.0,
+          spacing: 4.0,
+          muddiness: 4.0,
+          density: 3.0,
+          style_deviation: 5.0
+        }
+      }
+    ]
+  end
+
+  defp fetch_profile(profile_id) when is_binary(profile_id) do
+    case Enum.find(optimization_profiles(), &(&1.id == profile_id)) do
+      nil -> {:error, :unknown_profile}
+      profile -> {:ok, profile}
+    end
+  end
+
+  defp fetch_profile(_profile_id), do: {:error, :unknown_profile}
+
+  defp profile_label(profile_id) when is_binary(profile_id) do
+    case fetch_profile(profile_id) do
+      {:ok, profile} -> profile.name
+      {:error, :unknown_profile} -> "Unknown"
+    end
+  end
+
+  defp profile_label(_profile_id), do: "Unknown"
+
+  defp ordered_objective_rows(weights) when is_map(weights) do
+    [
+      {"individual_voicing_weight", Map.get(weights, :individual_voicing_weight, 0.0)},
+      {"intra_cluster_weight", Map.get(weights, :intra_cluster_weight, 0.0)},
+      {"inter_cluster_weight", Map.get(weights, :inter_cluster_weight, 0.0)},
+      {"worst_case_transition_weight", Map.get(weights, :worst_case_transition_weight, 0.0)},
+      {"diversity_weight", Map.get(weights, :diversity_weight, 0.0)}
+    ]
+  end
+
+  defp ordered_objective_rows(_weights), do: []
+
+  defp ordered_transition_rows(weights) when is_map(weights) do
+    [
+      {"voice_movement", Map.get(weights, :voice_movement, 0.0)},
+      {"common_tone_loss", Map.get(weights, :common_tone_loss, 0.0)},
+      {"soprano_movement", Map.get(weights, :soprano_movement, 0.0)},
+      {"bass_movement", Map.get(weights, :bass_movement, 0.0)},
+      {"voice_crossing", Map.get(weights, :voice_crossing, 0.0)},
+      {"spacing_change", Map.get(weights, :spacing_change, 0.0)},
+      {"register_change", Map.get(weights, :register_change, 0.0)},
+      {"voice_count_change", Map.get(weights, :voice_count_change, 0.0)},
+      {"harmonic_resolution", Map.get(weights, :harmonic_resolution, 0.0)}
+    ]
+  end
+
+  defp ordered_transition_rows(_weights), do: []
+
+  defp ordered_voicing_rows(weights) when is_map(weights) do
+    [
+      {"register", Map.get(weights, :register, 0.0)},
+      {"spacing", Map.get(weights, :spacing, 0.0)},
+      {"muddiness", Map.get(weights, :muddiness, 0.0)},
+      {"density", Map.get(weights, :density, 0.0)},
+      {"style_deviation", Map.get(weights, :style_deviation, 0.0)}
+    ]
+  end
+
+  defp ordered_voicing_rows(_weights), do: []
 
   defp cluster_options do
     ["A", "B", "C", "D", "E", "F", "G", "H"]
