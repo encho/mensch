@@ -25,6 +25,7 @@ defmodule MenschWeb.Router do
     live "/chord-progressions/:id", ChordProgressions.ShowLive
     live "/chord-matrix", ChordMatrix.IndexLive
     live "/chord-matrix-groups/:group_id", ChordMatrix.GroupLive
+    live "/chord-matrix-groups/:group_id/matrices/:matrix_id/optimizer", ChordMatrix.OptimizerLive
     live "/chord-matrix/:id/samples/:sample_id", ChordMatrix.SampleLive
     live "/scale-lab", Labs.ScaleLive
     live "/scale-chord-lab", Labs.ScaleChordLive

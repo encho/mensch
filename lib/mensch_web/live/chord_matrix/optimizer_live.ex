@@ -1,0 +1,811 @@
+defmodule MenschWeb.ChordMatrix.OptimizerLive do
+  use MenschWeb, :live_view
+
+  alias Mensch.ChordMatrices
+  alias Mensch.ChordMatrixFolders
+  alias Mensch.Harmony.ChordMatrix
+  alias Mensch.Harmony.ChordSpec
+  alias Mensch.Harmony.Resolver
+  alias Mensch.Optimization.CandidateGenerator
+  alias MenschWeb.FullPianoKeyboard
+
+  @impl true
+  def mount(_params, _session, socket) do
+    {:ok,
+     socket
+     |> assign(:midi_status, Mensch.Midi.Connection.status())
+     |> assign(:group, nil)
+     |> assign(:matrix_record, nil)
+     |> assign(:group_id, nil)
+     |> assign(:matrix_id, nil)
+     |> assign(:original_assignments, %{})
+     |> assign(:working_assignments, %{})
+     |> assign(:selected_pad, {0, 0})
+     |> assign(:locked_pads, MapSet.new())
+     |> assign(:show_pad_context_menu, false)
+     |> assign(:pad_context_menu_x, 0)
+     |> assign(:pad_context_menu_y, 0)
+     |> assign(:pad_context_menu_pad, nil)
+     |> assign(:candidate_specs, [])
+     |> assign(:selected_candidate_index, nil)
+     |> assign(:selected_result, nil)
+     |> assign(:keyboard_keys, FullPianoKeyboard.key_maps())
+     |> assign(:keyboard_degree_labels, %{})
+     |> assign(:preview_note_channels, [])
+     |> assign(:preview_stop_ref, nil)
+     |> assign(:error_message, nil)}
+  end
+
+  @impl true
+  def handle_params(%{"group_id" => group_id, "matrix_id" => matrix_id}, _uri, socket) do
+    case load_optimizer_page(group_id, matrix_id) do
+      {:ok, assigns} ->
+        socket =
+          socket
+          |> assign(assigns)
+          |> load_candidates_for_selected_pad()
+
+        {:noreply, socket}
+
+      {:error, :not_found} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Group or matrix not found")
+         |> push_navigate(to: ~p"/chord-matrix")}
+
+      {:error, :matrix_not_in_group} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Selected matrix does not belong to this group")
+         |> push_navigate(to: ~p"/chord-matrix-groups/#{group_id}")}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Failed to load optimizer: #{inspect(reason)}")
+         |> push_navigate(to: ~p"/chord-matrix")}
+    end
+  end
+
+  @impl true
+  def handle_event("reconnect_midi", _params, socket) do
+    {:noreply, assign(socket, :midi_status, Mensch.Midi.Connection.reconnect())}
+  end
+
+  @impl true
+  def handle_event("select_pad", %{"row" => row_value, "col" => col_value}, socket) do
+    with {:ok, row} <- parse_non_negative_integer(row_value),
+         {:ok, col} <- parse_non_negative_integer(col_value),
+         %{} = matrix_record <- socket.assigns.matrix_record,
+         true <- row < matrix_record.chord_matrix.number_rows,
+         true <- col < matrix_record.chord_matrix.number_columns do
+      {:noreply,
+       socket
+       |> assign(:selected_pad, {row, col})
+       |> load_candidates_for_selected_pad()}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Invalid pad selection")}
+    end
+  end
+
+  @impl true
+  def handle_event("open_optimizer_pad_context_menu", params, socket) do
+    with {:ok, row} <- parse_non_negative_integer(Map.get(params, "row")),
+         {:ok, col} <- parse_non_negative_integer(Map.get(params, "col")),
+         {:ok, x} <- parse_non_negative_integer(Map.get(params, "x")),
+         {:ok, y} <- parse_non_negative_integer(Map.get(params, "y")),
+         true <- within_matrix_bounds?(socket.assigns.matrix_record, row, col) do
+      {:noreply,
+       socket
+       |> assign(:selected_pad, {row, col})
+       |> load_candidates_for_selected_pad()
+       |> assign(:show_pad_context_menu, true)
+       |> assign(:pad_context_menu_x, x)
+       |> assign(:pad_context_menu_y, y)
+       |> assign(:pad_context_menu_pad, {row, col})}
+    else
+      _ -> {:noreply, assign(socket, :show_pad_context_menu, false)}
+    end
+  end
+
+  @impl true
+  def handle_event("close_optimizer_pad_context_menu", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_pad_context_menu, false)
+     |> assign(:pad_context_menu_pad, nil)}
+  end
+
+  @impl true
+  def handle_event("toggle_pad_lock", _params, socket) do
+    case socket.assigns.pad_context_menu_pad do
+      {row, col} = pad ->
+        locked_pads =
+          if MapSet.member?(socket.assigns.locked_pads, pad) do
+            MapSet.delete(socket.assigns.locked_pads, pad)
+          else
+            MapSet.put(socket.assigns.locked_pads, pad)
+          end
+
+        message =
+          if MapSet.member?(locked_pads, pad) do
+            "Pad R#{row + 1}, C#{col + 1} locked"
+          else
+            "Pad R#{row + 1}, C#{col + 1} unlocked"
+          end
+
+        {:noreply,
+         socket
+         |> assign(:locked_pads, locked_pads)
+         |> assign(:show_pad_context_menu, false)
+         |> assign(:pad_context_menu_pad, nil)
+         |> put_flash(:info, message)}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "No pad selected for lock toggle")}
+    end
+  end
+
+  @impl true
+  def handle_event("select_candidate", %{"index" => index_value}, socket) do
+    case parse_candidate_index(index_value, socket.assigns.candidate_specs) do
+      {:ok, index} ->
+        {:noreply,
+         socket
+         |> assign(:selected_candidate_index, index)
+         |> assign_selected_candidate_result()}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Invalid candidate selection")}
+    end
+  end
+
+  @impl true
+  def handle_event("play_candidate", %{"index" => index_value}, socket) do
+    case parse_candidate_index(index_value, socket.assigns.candidate_specs) do
+      {:ok, index} ->
+        case Enum.at(socket.assigns.candidate_specs, index) do
+          %{final_notes: notes} when is_list(notes) ->
+            play_notes_for_3s(socket, notes)
+
+          _ ->
+            {:noreply, put_flash(socket, :error, "Candidate not found")}
+        end
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Invalid candidate selection")}
+    end
+  end
+
+  @impl true
+  def handle_event("assign_candidate", %{"index" => index_value}, socket) do
+    with {:ok, index} <- parse_candidate_index(index_value, socket.assigns.candidate_specs),
+         %{chord_spec: %ChordSpec{} = chord_spec} <-
+           Enum.at(socket.assigns.candidate_specs, index),
+         {row, col} when is_integer(row) and is_integer(col) <- socket.assigns.selected_pad do
+      if MapSet.member?(socket.assigns.locked_pads, {row, col}) do
+        {:noreply, put_flash(socket, :error, "Pad is locked. Unlock it first to reassign.")}
+      else
+        updated_working = Map.put(socket.assigns.working_assignments, {row, col}, chord_spec)
+
+        {:noreply,
+         socket
+         |> assign(:working_assignments, updated_working)
+         |> assign(:selected_candidate_index, index)
+         |> assign_selected_candidate_result()
+         |> put_flash(:info, "Assigned candidate to optimizer matrix")}
+      end
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Failed to assign candidate")}
+    end
+  end
+
+  @impl true
+  def handle_event("apply_optimized_matrix", _params, socket) do
+    with %{} = matrix_record <- socket.assigns.matrix_record,
+         :ok <- persist_working_assignments(matrix_record.id, socket.assigns.working_assignments),
+         {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group_id) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Optimized chord matrix applied")
+       |> push_navigate(
+         to:
+           ~p"/chord-matrix-groups/#{socket.assigns.group_id}?matrix_id=#{socket.assigns.matrix_id}"
+       )}
+    else
+      {:error, reason} ->
+        {:noreply,
+         put_flash(socket, :error, "Failed to apply optimized matrix: #{inspect(reason)}")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Failed to apply optimized matrix")}
+    end
+  end
+
+  @impl true
+  def handle_info({:stop_preview_notes, stop_ref}, socket) do
+    if socket.assigns.preview_stop_ref == stop_ref do
+      {:noreply, stop_preview(socket)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} midi_status={@midi_status} nav_active={:chord_matrix}>
+      <section class="mx-auto w-full max-w-7xl space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <.link
+            navigate={~p"/chord-matrix-groups/#{@group_id}?matrix_id=#{@matrix_id}"}
+            class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+          >
+            Back To Group Detail
+          </.link>
+
+          <h1 class="font-mono text-lg text-zinc-100">Chord Matrix Optimizer</h1>
+        </div>
+
+        <p class="font-mono text-xs text-zinc-400">
+          Select a pad, browse candidates from the original pad harmonic identity, preview, assign, and apply.
+        </p>
+
+        <div id="optimizer-pad-context-layer" phx-hook="OptimizerPadContextMenu" class="space-y-3">
+          <h2 class="font-mono text-sm text-zinc-200">Active Chord Matrix Pads</h2>
+          <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-zinc-950/45 p-2">
+            <div
+              :if={@matrix_record}
+              class="inline-grid gap-1"
+              style={"grid-template-columns: repeat(#{@matrix_record.chord_matrix.number_columns + 1}, minmax(0, 6rem));"}
+            >
+              <div class="aspect-square w-full rounded-sm border border-zinc-800/60 bg-zinc-950/30">
+              </div>
+
+              <%= for col <- Enum.to_list(0..(@matrix_record.chord_matrix.number_columns - 1)) do %>
+                <div class="flex aspect-square items-center justify-center rounded-sm border border-zinc-700/70 bg-zinc-900/60 font-mono text-[10px] text-zinc-300">
+                  C{col + 1}
+                </div>
+              <% end %>
+
+              <%= for row <- Enum.to_list(0..(@matrix_record.chord_matrix.number_rows - 1)) do %>
+                <div class="flex aspect-square items-center justify-center rounded-sm border border-zinc-700/70 bg-zinc-900/60 font-mono text-[10px] text-zinc-300">
+                  R{row + 1}
+                </div>
+
+                <%= for col <- Enum.to_list(0..(@matrix_record.chord_matrix.number_columns - 1)) do %>
+                  <% assigned_spec = Map.get(@working_assignments, {row, col}) %>
+                  <% pad_locked = MapSet.member?(@locked_pads, {row, col}) %>
+                  <button
+                    type="button"
+                    phx-click="select_pad"
+                    phx-value-row={row}
+                    phx-value-col={col}
+                    data-pad-row={row}
+                    data-pad-col={col}
+                    class={[
+                      "relative aspect-square w-full overflow-hidden rounded-sm border px-1.5 py-1 transition-colors duration-150",
+                      @selected_pad == {row, col} &&
+                        "border-cyan-300 bg-cyan-950/55 text-cyan-100 ring-2 ring-cyan-300/70",
+                      pad_locked && "border-amber-400/90 ring-1 ring-amber-300/70",
+                      @selected_pad != {row, col} && assigned_spec &&
+                        "border-emerald-500/70 bg-emerald-950/25 text-emerald-100 hover:border-emerald-300",
+                      @selected_pad != {row, col} && is_nil(assigned_spec) &&
+                        "border-zinc-700/70 bg-zinc-900/40 text-zinc-400 hover:border-zinc-500"
+                    ]}
+                  >
+                    <span
+                      :if={pad_locked}
+                      class="pointer-events-none absolute right-1 top-1 z-20 rounded-sm border border-amber-400/80 bg-amber-950/55 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-amber-100"
+                    >
+                      Lock
+                    </span>
+                    <span
+                      :if={assigned_spec}
+                      class="flex h-full w-full items-center justify-center truncate text-center font-mono text-base font-semibold leading-none"
+                    >
+                      {ChordSpec.symbol_label(assigned_spec)}
+                    </span>
+                    <span
+                      :if={is_nil(assigned_spec)}
+                      class="flex h-full w-full items-center justify-center font-mono text-[10px]"
+                    >
+                      {row},{col}
+                    </span>
+                  </button>
+                <% end %>
+              <% end %>
+            </div>
+          </div>
+
+          <%= if @show_pad_context_menu do %>
+            <div
+              id="optimizer-pad-context-menu-overlay"
+              class="fixed inset-0 z-40"
+              phx-click="close_optimizer_pad_context_menu"
+            >
+            </div>
+
+            <div
+              id="optimizer-pad-context-menu"
+              class="fixed z-50 min-w-[14rem] rounded-sm border border-zinc-600 bg-zinc-900/95 p-1.5 shadow-2xl"
+              style={"left: #{@pad_context_menu_x}px; top: #{@pad_context_menu_y}px;"}
+            >
+              <p class="px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                {pad_context_scope_label(@pad_context_menu_pad)}
+              </p>
+
+              <button
+                id="optimizer-context-toggle-pad-lock"
+                type="button"
+                phx-click="toggle_pad_lock"
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-900/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+              >
+                <span>{pad_lock_toggle_label(@locked_pads, @pad_context_menu_pad)}</span>
+                <span class="text-[10px] text-amber-300">Pad</span>
+              </button>
+            </div>
+          <% end %>
+
+          <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-3">
+            <div class="mb-2 flex items-center justify-between">
+              <h3 class="font-mono text-sm text-zinc-200">Candidate Keyboard</h3>
+              <p class="font-mono text-[11px] text-zinc-400">
+                Selected pad: {selected_pad_label(@selected_pad)}
+              </p>
+            </div>
+
+            <FullPianoKeyboard.keyboard
+              id="optimizer-candidate-keyboard"
+              keys={@keyboard_keys}
+              bottom_labels={@keyboard_degree_labels}
+            />
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <h2 class="font-mono text-sm text-zinc-200">Pad Candidates</h2>
+
+          <div
+            :if={@error_message}
+            class="rounded-sm border border-rose-500/60 bg-rose-900/20 p-2 font-mono text-xs text-rose-100"
+          >
+            {@error_message}
+          </div>
+
+          <div
+            :if={@candidate_specs == []}
+            class="rounded-sm border border-zinc-700/70 bg-zinc-900/40 p-3 font-mono text-xs text-zinc-400"
+          >
+            No chord on this pad in the original matrix.
+          </div>
+
+          <div
+            :if={@candidate_specs != []}
+            class="ui-radius-table overflow-x-auto border border-zinc-700/60 bg-black/30"
+          >
+            <table class="min-w-[1500px] text-left font-mono text-xs text-zinc-200">
+              <thead>
+                <tr class="border-b border-zinc-700/70 text-zinc-400">
+                  <th class="px-2 py-2 font-normal">#</th>
+                  <th class="px-2 py-2 font-normal">Symbol</th>
+                  <th class="px-2 py-2 font-normal">Root</th>
+                  <th class="px-2 py-2 font-normal">Quality</th>
+                  <th class="px-2 py-2 font-normal">Foreign Bass</th>
+                  <th class="px-2 py-2 font-normal">Actions</th>
+                  <th class="px-2 py-2 font-normal">Inv</th>
+                  <th class="px-2 py-2 font-normal">Oct</th>
+                  <th class="px-2 py-2 font-normal">Voicing</th>
+                  <th class="px-2 py-2 font-normal">Mode</th>
+                  <th class="px-2 py-2 font-normal">Doubling</th>
+                  <th class="px-2 py-2 font-normal">Voice Count</th>
+                  <th class="px-2 py-2 font-normal">Center</th>
+                  <th class="px-2 py-2 font-normal">Range</th>
+                  <th class="px-2 py-2 font-normal">MIDI Notes</th>
+                  <th class="px-2 py-2 font-normal">Named Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  :for={{candidate, index} <- Enum.with_index(@candidate_specs)}
+                  phx-click="select_candidate"
+                  phx-value-index={index}
+                  class={[
+                    "border-b border-zinc-700/40 last:border-b-0 cursor-pointer",
+                    @selected_candidate_index == index && "bg-cyan-900/25"
+                  ]}
+                >
+                  <td class="px-2 py-2 text-zinc-400">{index + 1}</td>
+                  <td class="px-2 py-2 text-zinc-100">{candidate.symbol}</td>
+                  <td class="px-2 py-2">
+                    {ChordSpec.root_label(candidate.chord_spec.harmonic_identity.root)}
+                  </td>
+                  <td class="px-2 py-2">{candidate.chord_spec.harmonic_identity.quality}</td>
+                  <td class="px-2 py-2">
+                    {foreign_bass_text(candidate.chord_spec.harmonic_identity.foreign_bass)}
+                  </td>
+                  <td class="px-2 py-2">
+                    <div class="flex items-center gap-1">
+                      <button
+                        type="button"
+                        phx-click="play_candidate"
+                        phx-value-index={index}
+                        phx-stop-propagation
+                        class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                      >
+                        Play 3s
+                      </button>
+                      <button
+                        type="button"
+                        phx-click="assign_candidate"
+                        phx-value-index={index}
+                        phx-stop-propagation
+                        class="rounded-sm border border-emerald-500/80 bg-emerald-900/20 px-2 py-1 font-mono text-[10px] text-emerald-100 transition-colors duration-150 hover:border-emerald-300"
+                      >
+                        Assign
+                      </button>
+                    </div>
+                  </td>
+                  <td class="px-2 py-2">{candidate.inversion}</td>
+                  <td class="px-2 py-2">{candidate.octave}</td>
+                  <td class="px-2 py-2">{candidate.voicing_type}</td>
+                  <td class="px-2 py-2">{candidate.inversion_resolution_mode}</td>
+                  <td class="px-2 py-2">{candidate.doubling}</td>
+                  <td class="px-2 py-2">{voice_count_text(candidate.voice_count)}</td>
+                  <td class="px-2 py-2">{candidate.chord_spec.voicing.center_note}</td>
+                  <td class="px-2 py-2">
+                    {range_text(
+                      candidate.chord_spec.voicing.range_min,
+                      candidate.chord_spec.voicing.range_max
+                    )}
+                  </td>
+                  <td class="px-2 py-2">{Enum.join(candidate.final_notes, ", ")}</td>
+                  <td class="px-2 py-2">{join_named_notes(candidate.final_notes)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          phx-click="apply_optimized_matrix"
+          class="w-full rounded-sm border border-emerald-400/80 bg-emerald-800/35 px-4 py-3 font-mono text-sm font-semibold uppercase tracking-wide text-emerald-100 transition-colors duration-150 hover:border-emerald-300 hover:bg-emerald-700/45"
+        >
+          Apply Optimized Chord Matrix
+        </button>
+      </section>
+    </Layouts.app>
+    """
+  end
+
+  defp load_optimizer_page(group_id, matrix_id) do
+    with {:ok, group} <- ChordMatrixFolders.fetch_group(group_id),
+         {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id),
+         true <- matrix_in_group?(group, matrix_id) do
+      assignments = original_assignment_specs(matrix_record.chord_matrix)
+
+      {:ok,
+       %{
+         group: group,
+         group_id: group_id,
+         matrix_id: matrix_id,
+         matrix_record: matrix_record,
+         original_assignments: assignments,
+         working_assignments: assignments,
+         selected_pad: {0, 0},
+         candidate_specs: [],
+         selected_candidate_index: nil,
+         selected_result: nil,
+         keyboard_keys: FullPianoKeyboard.key_maps(),
+         keyboard_degree_labels: %{},
+         error_message: nil
+       }}
+    else
+      false -> {:error, :matrix_not_in_group}
+      {:error, :not_found} -> {:error, :not_found}
+      {:error, reason} -> {:error, reason}
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp matrix_in_group?(group, matrix_id) when is_map(group) and is_binary(matrix_id) do
+    group
+    |> Map.get(:sets, [])
+    |> Enum.any?(fn set -> matrix_id in Map.get(set, :matrix_ids, []) end)
+  end
+
+  defp matrix_in_group?(_group, _matrix_id), do: false
+
+  defp original_assignment_specs(%ChordMatrix{} = chord_matrix) do
+    chord_matrix.assignments
+    |> Enum.reduce(%{}, fn {{row, col}, %ChordMatrix.Pad{chord_spec: chord_spec}}, acc ->
+      Map.put(acc, {row, col}, chord_spec)
+    end)
+  end
+
+  defp load_candidates_for_selected_pad(socket) do
+    case socket.assigns.selected_pad do
+      {row, col} ->
+        case Map.get(socket.assigns.original_assignments, {row, col}) do
+          %ChordSpec{} = original_spec ->
+            candidates = build_candidates(original_spec)
+            assigned_spec = Map.get(socket.assigns.working_assignments, {row, col})
+            selected_index = candidate_index_for_spec(candidates, assigned_spec)
+
+            socket
+            |> assign(:candidate_specs, candidates)
+            |> assign(:selected_candidate_index, selected_index)
+            |> assign(:error_message, nil)
+            |> assign_selected_candidate_result()
+
+          _ ->
+            socket
+            |> assign(:candidate_specs, [])
+            |> assign(:selected_candidate_index, nil)
+            |> assign(:selected_result, nil)
+            |> assign(:keyboard_keys, FullPianoKeyboard.key_maps())
+            |> assign(:keyboard_degree_labels, %{})
+            |> assign(:error_message, nil)
+        end
+
+      _ ->
+        socket
+    end
+  end
+
+  defp candidate_index_for_spec(candidates, %ChordSpec{} = chord_spec) when is_list(candidates) do
+    case Enum.find_index(candidates, &(&1.chord_spec == chord_spec)) do
+      nil -> 0
+      index -> index
+    end
+  end
+
+  defp candidate_index_for_spec(_candidates, _chord_spec), do: 0
+
+  defp build_candidates(%ChordSpec{} = original_spec) do
+    original_candidate = candidate_from_spec(original_spec)
+
+    generated =
+      CandidateGenerator.generate(original_spec, max_candidates: 48)
+      |> Enum.reject(&(&1.chord_spec == original_spec))
+
+    [original_candidate | generated]
+  end
+
+  defp candidate_from_spec(%ChordSpec{} = spec) do
+    final_notes = Resolver.resolve(spec)
+
+    %{
+      chord_spec: spec,
+      final_notes: final_notes,
+      symbol: ChordSpec.symbol_label(spec),
+      inversion: spec.inversion,
+      octave: spec.octave,
+      voicing_type: spec.voicing.type,
+      inversion_resolution_mode: spec.voicing.inversion_resolution_mode,
+      voice_count: spec.voicing.voice_count,
+      doubling: spec.voicing.doubling
+    }
+  end
+
+  defp assign_selected_candidate_result(socket) do
+    candidate =
+      case socket.assigns.selected_candidate_index do
+        index when is_integer(index) and index >= 0 ->
+          Enum.at(socket.assigns.candidate_specs, index)
+
+        _ ->
+          nil
+      end
+
+    case candidate do
+      %{chord_spec: %ChordSpec{} = spec} ->
+        result = Resolver.resolve_steps(spec)
+
+        keyboard_keys =
+          FullPianoKeyboard.key_maps(
+            active_notes: Map.get(result, :final_notes, []),
+            foreign_bass_note: Map.get(result, :foreign_bass_note),
+            resolved_notes: Map.get(result, :resolved_chord_tones, []),
+            inverted_notes: Map.get(result, :inverted_chord_tones, []),
+            voiced_notes: Map.get(result, :voiced_chord_tones, []),
+            center_note: spec.voicing.center_note,
+            range_min: spec.voicing.range_min,
+            range_max: spec.voicing.range_max
+          )
+
+        socket
+        |> assign(:selected_result, result)
+        |> assign(:keyboard_keys, keyboard_keys)
+        |> assign(:keyboard_degree_labels, keyboard_degree_labels(result))
+
+      _ ->
+        socket
+        |> assign(:selected_result, nil)
+        |> assign(:keyboard_keys, FullPianoKeyboard.key_maps())
+        |> assign(:keyboard_degree_labels, %{})
+    end
+  end
+
+  defp persist_working_assignments(matrix_id, working_assignments) do
+    with {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id) do
+      existing_keys = Map.keys(matrix_record.chord_matrix.assignments)
+      working_keys = Map.keys(working_assignments)
+      keys_to_clear = existing_keys -- working_keys
+
+      with :ok <- clear_assignment_keys(matrix_id, keys_to_clear),
+           :ok <- upsert_working_assignments(matrix_id, working_assignments) do
+        :ok
+      end
+    end
+  end
+
+  defp clear_assignment_keys(matrix_id, keys_to_clear) do
+    Enum.reduce_while(keys_to_clear, :ok, fn {row, col}, _acc ->
+      case ChordMatrices.clear_pad_assignment(matrix_id, row, col) do
+        {:ok, _record} -> {:cont, :ok}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
+  defp upsert_working_assignments(matrix_id, working_assignments) do
+    Enum.reduce_while(working_assignments, :ok, fn {{row, col}, chord_spec}, _acc ->
+      case ChordMatrices.assign_chord_to_pad(matrix_id, row, col, chord_spec, %{
+             source: :optimizer
+           }) do
+        {:ok, _record} -> {:cont, :ok}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
+  defp parse_candidate_index(index_value, candidates) when is_list(candidates) do
+    case Integer.parse(to_string(index_value)) do
+      {index, ""} when index >= 0 and index < length(candidates) -> {:ok, index}
+      _ -> {:error, :invalid_index}
+    end
+  end
+
+  defp parse_non_negative_integer(value) when is_integer(value) and value >= 0, do: {:ok, value}
+
+  defp parse_non_negative_integer(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {parsed, ""} when parsed >= 0 -> {:ok, parsed}
+      _ -> {:error, :invalid_integer}
+    end
+  end
+
+  defp parse_non_negative_integer(_value), do: {:error, :invalid_integer}
+
+  defp within_matrix_bounds?(%{chord_matrix: chord_matrix}, row, col)
+       when is_integer(row) and is_integer(col) do
+    row >= 0 and col >= 0 and row < chord_matrix.number_rows and col < chord_matrix.number_columns
+  end
+
+  defp within_matrix_bounds?(_matrix_record, _row, _col), do: false
+
+  defp selected_pad_label({row, col}) when is_integer(row) and is_integer(col),
+    do: "R#{row + 1}, C#{col + 1}"
+
+  defp selected_pad_label(_), do: "-"
+
+  defp pad_context_scope_label({row, col}) when is_integer(row) and is_integer(col),
+    do: "Pad R#{row + 1}, C#{col + 1}"
+
+  defp pad_context_scope_label(_), do: "Pad"
+
+  defp pad_lock_toggle_label(locked_pads, {row, col}) when is_struct(locked_pads, MapSet) do
+    if MapSet.member?(locked_pads, {row, col}), do: "Unlock Pad", else: "Lock Pad"
+  end
+
+  defp pad_lock_toggle_label(_locked_pads, _pad), do: "Lock Pad"
+
+  defp voice_count_text(nil), do: "auto"
+  defp voice_count_text(value) when is_integer(value), do: Integer.to_string(value)
+
+  defp foreign_bass_text(nil), do: "-"
+  defp foreign_bass_text(value) when is_atom(value), do: ChordSpec.root_label(value)
+
+  defp range_text(nil, nil), do: "auto"
+
+  defp range_text(range_min, range_max) do
+    "#{optional_int_text(range_min)}..#{optional_int_text(range_max)}"
+  end
+
+  defp optional_int_text(nil), do: "*"
+  defp optional_int_text(value) when is_integer(value), do: Integer.to_string(value)
+
+  defp join_named_notes(notes) when is_list(notes) do
+    notes
+    |> Enum.map(fn note ->
+      {name, octave} = ChordSpec.note_name(note)
+      "#{ChordSpec.root_label(name)}#{octave}"
+    end)
+    |> Enum.join("  ")
+  end
+
+  defp keyboard_degree_labels(result) do
+    voiced_set = result |> Map.get(:voiced_chord_tones, []) |> MapSet.new()
+
+    result
+    |> Map.get(:final_note_details, [])
+    |> Enum.reduce(%{}, fn detail, acc ->
+      if MapSet.member?(voiced_set, detail.midi_note) do
+        Map.put(acc, detail.midi_note, detail.degree_compound_preferred)
+      else
+        acc
+      end
+    end)
+  end
+
+  defp play_notes_for_3s(socket, notes) do
+    final_notes = Enum.filter(notes, &is_integer/1)
+
+    cond do
+      final_notes == [] ->
+        {:noreply, put_flash(socket, :error, "No notes to play")}
+
+      true ->
+        socket = stop_preview(socket)
+
+        channels = Mensch.Midi.Connection.member_channels()
+
+        note_channels =
+          final_notes
+          |> Enum.uniq()
+          |> Enum.take(length(channels))
+          |> Enum.zip(channels)
+
+        if note_channels == [] do
+          {:noreply, put_flash(socket, :error, "No MIDI channels available")}
+        else
+          on_messages =
+            Enum.flat_map(note_channels, fn {note, channel} ->
+              [
+                <<0x90 + channel, note, 100>>,
+                <<0xD0 + channel, 100>>,
+                <<0xE0 + channel, 0, 64>>,
+                <<0xB0 + channel, 74, 64>>
+              ]
+            end)
+
+          case Mensch.Midi.Connection.send_messages(on_messages) do
+            :ok ->
+              stop_ref = make_ref()
+              Process.send_after(self(), {:stop_preview_notes, stop_ref}, 3000)
+
+              {:noreply,
+               socket
+               |> assign(:preview_note_channels, note_channels)
+               |> assign(:preview_stop_ref, stop_ref)}
+
+            {:error, :disconnected} ->
+              {:noreply, put_flash(socket, :error, "MIDI is disconnected")}
+          end
+        end
+    end
+  end
+
+  defp stop_preview(socket) do
+    off_messages =
+      Enum.flat_map(socket.assigns.preview_note_channels, fn {note, channel} ->
+        [
+          <<0x80 + channel, note, 0>>,
+          <<0x90 + channel, note, 0>>,
+          <<0xD0 + channel, 0>>,
+          <<0xB0 + channel, 74, 0>>
+        ]
+      end)
+
+    if off_messages != [] do
+      _ = Mensch.Midi.Connection.send_messages(off_messages)
+    end
+
+    socket
+    |> assign(:preview_note_channels, [])
+    |> assign(:preview_stop_ref, nil)
+  end
+end

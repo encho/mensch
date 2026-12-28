@@ -133,6 +133,35 @@ const hooks = {
     },
   },
 
+  OptimizerPadContextMenu: {
+    mounted() {
+      this.handleContextMenu = (event) => {
+        const padElement = event.target.closest("[data-pad-row][data-pad-col]");
+
+        if (!padElement) {
+          return;
+        }
+
+        event.preventDefault();
+
+        this.pushEvent("open_optimizer_pad_context_menu", {
+          x: Math.max(0, Math.round(event.clientX)),
+          y: Math.max(0, Math.round(event.clientY)),
+          row: padElement.dataset.padRow,
+          col: padElement.dataset.padCol,
+        });
+      };
+
+      this.el.addEventListener("contextmenu", this.handleContextMenu);
+    },
+
+    destroyed() {
+      if (this.handleContextMenu) {
+        this.el.removeEventListener("contextmenu", this.handleContextMenu);
+      }
+    },
+  },
+
   PianoRollAutoScroll: {
     mounted() {
       this.scheduleScroll(true);

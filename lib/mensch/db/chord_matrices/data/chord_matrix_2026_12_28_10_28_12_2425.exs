@@ -42,10 +42,10 @@
             quality: :maj,
             foreign_bass: nil
           },
-          octave: 3,
-          inversion: 0,
+          octave: 2,
+          inversion: -2,
           voicing: %Mensch.Harmony.ChordSpec.Voicing{
-            type: :close,
+            type: :open,
             center_note: 60,
             range_min: nil,
             range_max: nil,
@@ -390,5 +390,5 @@
     }
   },
   inserted_at: "2026-12-28T10:28:12Z",
-  updated_at: "2026-12-28T10:33:34Z"
+  updated_at: "2026-12-28T12:48:13Z"
 }

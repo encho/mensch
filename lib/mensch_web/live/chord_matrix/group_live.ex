@@ -3485,6 +3485,16 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                     </div>
                   </div>
 
+                  <.link
+                    :if={@selected_matrix_id}
+                    navigate={
+                      ~p"/chord-matrix-groups/#{@group.id}/matrices/#{@selected_matrix_id}/optimizer"
+                    }
+                    class="inline-flex items-center gap-2 rounded-sm border border-cyan-400/80 bg-cyan-900/30 px-3 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-cyan-100 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-800/35"
+                  >
+                    <.icon name="hero-sparkles" class="size-4" /> Open Chord Matrix Optimizer
+                  </.link>
+
                   <%= if @show_board_context_menu do %>
                     <div
                       id="matrix-board-context-menu-overlay"
