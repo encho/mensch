@@ -1390,6 +1390,13 @@ defmodule MenschWeb.Labs.ChordLive do
 
   defp parse_pitch_class(nil), do: {:error, "root is required"}
 
+  defp parse_pitch_class(value) when is_atom(value) do
+    case pitch_class_to_form_value(value) do
+      "" -> {:error, "invalid root pitch class"}
+      normalized -> parse_pitch_class(normalized)
+    end
+  end
+
   defp parse_pitch_class(value) when is_binary(value) do
     case Map.get(@pitch_class_from_param, value) do
       nil -> {:error, "invalid root pitch class"}
@@ -1480,6 +1487,32 @@ defmodule MenschWeb.Labs.ChordLive do
   defp current_inversion(_values), do: nil
 
   defp join_integers(notes), do: Enum.join(notes, ", ")
+
+  defp pitch_class_to_form_value(pitch_class) when is_atom(pitch_class) do
+    direct = Atom.to_string(pitch_class)
+
+    cond do
+      Map.has_key?(@pitch_class_from_param, direct) ->
+        direct
+
+      true ->
+        case ChordSpec.pitch_class_to_semitone(pitch_class) do
+          0 -> "c"
+          1 -> "d_flat"
+          2 -> "d"
+          3 -> "e_flat"
+          4 -> "e"
+          5 -> "f"
+          6 -> "g_flat"
+          7 -> "g"
+          8 -> "a_flat"
+          9 -> "a"
+          10 -> "b_flat"
+          11 -> "b"
+          _ -> ""
+        end
+    end
+  end
 
   defp join_named_notes(notes) do
     notes

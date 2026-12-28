@@ -38,7 +38,7 @@ defmodule MenschWeb.Layouts do
   attr :nav_active, :atom,
     default: nil,
     doc:
-      "active navbar destination (:chord_lab, :progression, :chord_matrix, :scale_lab, or :scale_chord_lab)"
+      "active navbar destination (:chord_lab, :chord_candidates, :progression, :chord_matrix, :scale_lab, or :scale_chord_lab)"
 
   attr :bpm, :integer,
     default: nil,
@@ -124,6 +124,17 @@ defmodule MenschWeb.Layouts do
               ]}
             >
               <.icon name="hero-musical-note" class="size-4" />
+            </.link>
+            <.link
+              navigate={~p"/chord-candidates"}
+              title="Chord Candidates"
+              aria-label="Chord Candidates"
+              class={[
+                "ui-radius-btn relative flex size-9 items-center justify-center border text-white/70 transition-colors duration-150",
+                nav_button_class(@nav_active == :chord_candidates)
+              ]}
+            >
+              <.icon name="hero-queue-list" class="size-4" />
             </.link>
             <.link
               navigate={~p"/scale-lab"}

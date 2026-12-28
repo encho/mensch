@@ -19,6 +19,7 @@ defmodule MenschWeb.Router do
 
     get "/", HomeRedirectController, :index
     live "/chord-lab", Labs.ChordLive
+    live "/chord-candidates", Labs.ChordCandidatesLive
     live "/chord-progressions", ChordProgressions.IndexLive
     live "/chord-progressions/new", ChordProgressions.NewLive
     live "/chord-progressions/:id", ChordProgressions.ShowLive
