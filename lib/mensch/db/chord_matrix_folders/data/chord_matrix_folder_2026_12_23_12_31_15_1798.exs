@@ -8,8 +8,11 @@
       id: "set_default",
       name: "C Major Cush Ionian",
       description: "",
-      matrix_ids: ["chord_matrix_2026_12_23_12_31_38_1799", "chord_matrix_2026_12_23_12_41_57_1820",
-       "chord_matrix_2026_12_24_10_05_37_8"],
+      matrix_ids: [
+        "chord_matrix_2026_12_23_12_31_38_1799",
+        "chord_matrix_2026_12_23_12_41_57_1820",
+        "chord_matrix_2026_12_24_10_05_37_8"
+      ],
       leader_matrix_id: "chord_matrix_2026_12_23_12_31_38_1799",
       inserted_at: "2026-12-23T12:31:15Z",
       updated_at: "2026-12-25T09:37:55Z",
@@ -98,8 +101,11 @@
       id: "set_470082",
       name: "C Major Cush Dorian",
       description: "",
-      matrix_ids: ["chord_matrix_2026_12_24_10_38_02_169", "chord_matrix_2026_12_24_10_38_25_179",
-       "chord_matrix_2026_12_24_10_38_30_182"],
+      matrix_ids: [
+        "chord_matrix_2026_12_24_10_38_02_169",
+        "chord_matrix_2026_12_24_10_38_25_179",
+        "chord_matrix_2026_12_24_10_38_30_182"
+      ],
       leader_matrix_id: "chord_matrix_2026_12_24_10_38_02_169",
       inserted_at: "2026-12-24T10:37:52Z",
       updated_at: "2026-12-24T13:15:18Z",
@@ -108,8 +114,10 @@
         status: :invalid,
         accepted_matrix_ids: [],
         checked_at: "2026-12-24T11:42:23Z",
-        invalid_matrix_ids: ["chord_matrix_2026_12_24_10_38_25_179",
-         "chord_matrix_2026_12_24_10_38_30_182"]
+        invalid_matrix_ids: [
+          "chord_matrix_2026_12_24_10_38_25_179",
+          "chord_matrix_2026_12_24_10_38_30_182"
+        ]
       }
     },
     %{

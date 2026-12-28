@@ -49,6 +49,7 @@ defmodule Mensch.Harmony.ChordSpec do
           | :dom7
           | :sus2
           | :sus4
+          | :add9
           | :maj9
           | :min9
           | :min7_flat9
@@ -194,6 +195,7 @@ defmodule Mensch.Harmony.ChordSpec do
     dom7: ["1", "3", "5", "b7"],
     sus2: ["1", "2", "5"],
     sus4: ["1", "4", "5"],
+    add9: ["1", "3", "5", "9"],
     maj9: ["1", "3", "5", "7", "9"],
     min9: ["1", "b3", "5", "b7", "9"],
     min7_flat9: ["1", "b3", "5", "b7", "b9"],
@@ -454,6 +456,7 @@ defmodule Mensch.Harmony.ChordSpec do
       set == MapSet.new(["1", "3", "5", "b7"]) -> "7"
       set == MapSet.new(["1", "b3", "b5", "b7"]) -> "m7♭5"
       set == MapSet.new(["1", "b3", "b5", "bb7"]) -> "dim7"
+      set == MapSet.new(["1", "3", "5", "9"]) -> "add9"
       set == MapSet.new(["1", "3", "5", "7", "9"]) -> "maj9"
       set == MapSet.new(["1", "b3", "5", "b7", "9"]) -> "m9"
       set == MapSet.new(["1", "b3", "5", "b7", "b9"]) -> "m7(♭9)"

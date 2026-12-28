@@ -169,6 +169,7 @@ defmodule Mensch.Harmony.DirectHarmonicIdentityResolver do
   defp quality_matches_shape?(quality, :ninth),
     do:
       quality in [
+        :add9,
         :maj9,
         :min9,
         :min7_flat9,

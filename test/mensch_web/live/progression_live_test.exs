@@ -73,6 +73,29 @@ defmodule MenschWeb.ChordProgressions.NewLiveTest do
     assert roots == [:c, :g]
   end
 
+  test "append chord quality change updates result immediately", %{conn: conn} do
+    assert {:ok, source} =
+             ChordProgressions.create_progression(
+               "Quality Update Source",
+               "",
+               [chord(:d)]
+             )
+
+    {:ok, view, _html} = live(conn, ~p"/chord-progressions/new?blueprint_id=#{source.id}")
+
+    view
+    |> element("button[phx-value-transform_id='append_chord']")
+    |> render_click()
+
+    refute render(view) =~ "Cmaj7"
+
+    view
+    |> element("button[phx-click='set_transform_quality'][phx-value-quality='maj7']")
+    |> render_click()
+
+    assert render(view) =~ "Cmaj7"
+  end
+
   defp chord(root) do
     ChordSpec.new!(%{
       harmonic_identity: %ChordSpec.HarmonicIdentity{root: root, quality: :maj},

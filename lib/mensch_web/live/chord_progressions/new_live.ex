@@ -221,7 +221,7 @@ defmodule MenschWeb.ChordProgressions.NewLive do
         end
       end)
 
-    {:noreply, assign(socket, :transforms, transforms)}
+    {:noreply, assign_transforms_and_run_pipeline(socket, transforms)}
   end
 
   @impl true
