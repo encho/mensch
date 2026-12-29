@@ -28,7 +28,7 @@
   preset_default_pad_sound_mbeats: 4000,
   preset_default_pad_total_duration_mbeats: 4000,
   inserted_at: "2026-12-28T10:28:07Z",
-  updated_at: "2026-12-29T13:20:07Z",
+  updated_at: "2026-12-29T13:22:17Z",
   validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
   active_set_id: "set_2421",
   preset_sets: [
@@ -61,7 +61,7 @@
               "direction_mode" => "cycle_up",
               "number_of_inversions" => "4",
               "pressure_attack_mbeats" => "0",
-              "pressure_curve" => "sine",
+              "pressure_curve" => "square",
               "pressure_curve_anchor" => "sample",
               "pressure_curve_cycles_per_bar" => "10.0",
               "pressure_curve_max" => "0.0",
@@ -69,7 +69,7 @@
               "pressure_curve_shift_mbeats" => "0.0",
               "pressure_decay_mbeats" => "280.0",
               "pressure_mode" => "add",
-              "pressure_release_mbeats" => "120.0",
+              "pressure_release_mbeats" => "0",
               "pressure_sustain_level" => "0.68"
             }
           },
@@ -94,10 +94,10 @@
           pad_total_duration_mbeats: 8000
         }
       ],
-      active_preset_id: "strum_25968_25969",
+      active_preset_id: "preset_5d0e_2675_2676",
       inserted_at: "2026-12-28T10:28:07Z",
-      updated_at: "2026-12-29T13:13:16Z",
-      validity: %{status: :valid, checked_at: "2026-12-28T20:28:40Z", invalid_preset_ids: []},
+      updated_at: "2026-12-29T13:22:17Z",
+      validity: %{status: :valid, checked_at: "2026-12-29T13:22:17Z", invalid_preset_ids: []},
       leader_preset_id: "preset_default_2422"
     }
   ],
