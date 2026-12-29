@@ -44,9 +44,9 @@
   preset_default_pad_sound_mbeats: 4000,
   preset_default_pad_total_duration_mbeats: 4000,
   inserted_at: "2026-12-28T10:28:07Z",
-  updated_at: "2026-12-29T15:23:06Z",
+  updated_at: "2026-12-29T15:29:19Z",
   validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
-  active_set_id: "set_43444",
+  active_set_id: "set_2421",
   preset_sets: [
     %{
       id: "preset_set_2423",

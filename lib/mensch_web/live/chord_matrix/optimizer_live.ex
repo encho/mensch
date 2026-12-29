@@ -809,6 +809,43 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
             </div>
           </div>
 
+          <% latest_step = latest_optimization_step(@optimization_steps) %>
+          <div class="mb-3 overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/30">
+            <table class="min-w-[48rem] w-full text-left font-mono text-xs text-zinc-200">
+              <thead>
+                <tr class="border-b border-zinc-700/70 text-zinc-400">
+                  <th class="px-2 py-2 font-normal" colspan="5">
+                    Latest Objective Breakdown (Weighted Contribution Share)
+                  </th>
+                </tr>
+                <tr class="border-b border-zinc-700/70 text-zinc-500">
+                  <th class="px-2 py-1 font-normal">Term</th>
+                  <th class="px-2 py-1 font-normal">Raw</th>
+                  <th class="px-2 py-1 font-normal">Weight</th>
+                  <th class="px-2 py-1 font-normal">Weighted</th>
+                  <th class="px-2 py-1 font-normal">Share</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :if={is_nil(latest_step)}>
+                  <td colspan="5" class="px-2 py-2 text-zinc-400">
+                    No optimization step yet.
+                  </td>
+                </tr>
+                <tr
+                  :for={row <- objective_breakdown_rows(latest_step)}
+                  class="border-b border-zinc-700/40 last:border-b-0"
+                >
+                  <td class="px-2 py-1.5">{row.term}</td>
+                  <td class="px-2 py-1.5">{format_weight(row.raw)}</td>
+                  <td class="px-2 py-1.5">{format_weight(row.weight)}</td>
+                  <td class="px-2 py-1.5">{format_weight(row.weighted)}</td>
+                  <td class="px-2 py-1.5">{format_percent(row.share)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
           <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/30">
             <table class="min-w-[58rem] w-full text-left font-mono text-xs text-zinc-200">
               <thead>
@@ -2602,6 +2639,68 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   end
 
   defp find_optimization_step(_steps, _step_id), do: nil
+
+  defp latest_optimization_step([%{} = step | _rest]), do: step
+  defp latest_optimization_step(_steps), do: nil
+
+  defp objective_breakdown_rows(%{} = step) do
+    objective_weights =
+      step.profile_id
+      |> selected_profile_or_default()
+      |> Map.get(:objective, %{})
+
+    rows = [
+      %{
+        term: "Individual Voicing",
+        raw: Map.get(step, :leaf_total_score, 0.0),
+        weight: Map.get(objective_weights, :individual_voicing_weight, 1.0)
+      },
+      %{
+        term: "Inter-Cluster Edges",
+        raw: Map.get(step, :inter_total_score, 0.0),
+        weight: Map.get(objective_weights, :inter_cluster_weight, 1.0)
+      },
+      %{
+        term: "Intra-Cluster Edges",
+        raw: Map.get(step, :inner_total_score, 0.0),
+        weight: Map.get(objective_weights, :intra_cluster_weight, 1.0)
+      },
+      %{
+        term: "Worst Transition",
+        raw: Map.get(step, :worst_transition_score, 0.0),
+        weight: Map.get(objective_weights, :worst_case_transition_weight, 0.0)
+      },
+      %{
+        term: "Diversity",
+        raw: Map.get(step, :diversity_score, 0.0),
+        weight: Map.get(objective_weights, :diversity_weight, 0.0)
+      }
+    ]
+
+    weighted_rows =
+      Enum.map(rows, fn row ->
+        weighted = row.raw * row.weight
+        Map.put(row, :weighted, weighted)
+      end)
+
+    total_abs_weighted =
+      weighted_rows
+      |> Enum.reduce(0.0, fn row, acc ->
+        acc + abs(row.weighted)
+      end)
+
+    Enum.map(weighted_rows, fn row ->
+      share = if total_abs_weighted > 0.0, do: abs(row.weighted) / total_abs_weighted, else: 0.0
+      Map.put(row, :share, share)
+    end)
+  end
+
+  defp objective_breakdown_rows(_step), do: []
+
+  defp format_percent(value) when is_number(value),
+    do: :erlang.float_to_binary(value * 100.0, decimals: 1) <> "%"
+
+  defp format_percent(_value), do: "0.0%"
 
   defp parse_candidate_index(index_value, candidates) when is_list(candidates) do
     case Integer.parse(to_string(index_value)) do

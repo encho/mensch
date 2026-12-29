@@ -84,7 +84,9 @@ const hooks = {
         const targetIsEditable =
           target instanceof HTMLElement &&
           (target.isContentEditable ||
-            target.closest("input, textarea, select, [contenteditable='true']"));
+            target.closest(
+              "input, textarea, select, [contenteditable='true']",
+            ));
 
         if (targetIsEditable) {
           return;
