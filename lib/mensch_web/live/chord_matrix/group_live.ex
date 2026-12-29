@@ -7,6 +7,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   alias Mensch.ChordProgressions
   alias Mensch.Harmony.ChordMatrix
   alias Mensch.Harmony.ChordSpec
+  alias Mensch.Harmony.ChordSpec.Parameters, as: ChordSpecParameters
+  alias Mensch.Harmony.Resolver
   alias Mensch.PerformanceAssembler
   alias Mensch.SampleContext
   alias Mensch.SampleBlueprint
@@ -26,6 +28,30 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
   @default_rows 2
   @default_columns 8
+  @pad_chord_quality_tiles [
+    %{value: "maj", label: "Maj", position: "col-start-1 row-start-1"},
+    %{value: "maj6", label: "6", position: "col-start-1 row-start-2"},
+    %{value: "maj7", label: "Maj7", position: "col-start-1 row-start-3"},
+    %{value: "maj9", label: "Maj9", position: "col-start-1 row-start-4"},
+    %{value: "maj11", label: "Maj11", position: "col-start-1 row-start-5"},
+    %{value: "six_nine", label: "6/9", position: "col-start-1 row-start-6"},
+    %{value: "min", label: "Min", position: "col-start-2 row-start-1"},
+    %{value: "min6", label: "Min6", position: "col-start-2 row-start-2"},
+    %{value: "min7", label: "Min7", position: "col-start-2 row-start-3"},
+    %{value: "min9", label: "Min9", position: "col-start-2 row-start-4"},
+    %{value: "min11", label: "Min11", position: "col-start-2 row-start-5"},
+    %{value: "min7_add11", label: "m7+11", position: "col-start-2 row-start-6"},
+    %{value: "dom7", label: "Dom7", position: "col-start-3 row-start-1"},
+    %{value: "dom9", label: "Dom9", position: "col-start-3 row-start-2"},
+    %{value: "dom13", label: "Dom13", position: "col-start-3 row-start-3"},
+    %{value: "add9", label: "Add9", position: "col-start-3 row-start-4"},
+    %{value: "sus2", label: "Sus2", position: "col-start-4 row-start-1"},
+    %{value: "sus4", label: "Sus4", position: "col-start-4 row-start-2"},
+    %{value: "dim", label: "Dim", position: "col-start-5 row-start-1"},
+    %{value: "half_dim", label: "m7b5", position: "col-start-5 row-start-2"},
+    %{value: "dim7", label: "Dim7", position: "col-start-5 row-start-3"},
+    %{value: "aug", label: "Aug", position: "col-start-5 row-start-4"}
+  ]
   @impl true
   def mount(_params, _session, socket) do
     new_preset_machine_settings =
@@ -111,6 +137,9 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
        selection_assign_form(%{"progression_id" => "", "chord_index" => "0"})
      )
      |> assign(:bulk_assign_confirm, nil)
+     |> assign(:show_specify_pad_chord_modal, false)
+     |> assign(:specify_pad_chord_form, to_form(default_pad_chord_values(), as: :pad_chord))
+     |> assign(:specify_pad_chord_error, nil)
      |> assign(:progressions, ChordProgressions.list_progressions())
      |> assign(:expanded_progression_ids, MapSet.new())
      |> assign(:progression_records, %{})
@@ -2061,6 +2090,229 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   @impl true
+  def handle_event("open_specify_pad_chord_modal_from_context", _params, socket) do
+    socket = assign(socket, :show_board_context_menu, false)
+
+    with {:pad, row, column} <- current_selection_scope(socket.assigns),
+         {:ok, selected_matrix} <- selected_matrix_record(socket) do
+      initial_values =
+        case ChordMatrix.assignment_at(selected_matrix.chord_matrix, row, column) do
+          %{chord_spec: %ChordSpec{} = chord_spec} ->
+            pad_chord_values_from_spec(chord_spec)
+
+          _ ->
+            default_pad_chord_values()
+        end
+
+      {:noreply,
+       socket
+       |> assign(:show_specify_pad_chord_modal, true)
+       |> assign(:specify_pad_chord_form, to_form(initial_values, as: :pad_chord))
+       |> assign(:specify_pad_chord_error, nil)}
+    else
+      nil ->
+        {:noreply, put_flash(socket, :error, "Select a pad first")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to open chord editor: #{inspect(reason)}")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Select a pad first")}
+    end
+  end
+
+  @impl true
+  def handle_event("close_specify_pad_chord_modal", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_specify_pad_chord_modal, false)
+     |> assign(:specify_pad_chord_error, nil)}
+  end
+
+  @impl true
+  def handle_event("specify_pad_chord_change", %{"pad_chord" => params}, socket) do
+    merged_params =
+      socket.assigns.specify_pad_chord_form
+      |> merge_pad_chord_params(params)
+      |> normalize_pad_chord_values()
+
+    {:noreply,
+     socket
+     |> assign(:specify_pad_chord_form, to_form(merged_params, as: :pad_chord))
+     |> assign(:specify_pad_chord_error, nil)}
+  end
+
+  @impl true
+  def handle_event("set_pad_chord_root_pitch_class", %{"pitch_class" => pitch_class}, socket) do
+    updated =
+      case pad_chord_pitch_class_from_keyboard(pitch_class) do
+        nil -> nil
+        root -> %{"root" => root}
+      end
+
+    {:noreply, maybe_update_specify_pad_chord_form(socket, updated)}
+  end
+
+  @impl true
+  def handle_event(
+        "set_pad_chord_foreign_bass_pitch_class",
+        %{"pitch_class" => pitch_class},
+        socket
+      ) do
+    updated =
+      case pitch_class do
+        "" ->
+          %{"foreign_bass_pitch_class" => ""}
+
+        value ->
+          case pad_chord_pitch_class_from_keyboard(value) do
+            nil -> nil
+            bass_pitch_class -> %{"foreign_bass_pitch_class" => bass_pitch_class}
+          end
+      end
+
+    {:noreply, maybe_update_specify_pad_chord_form(socket, updated)}
+  end
+
+  @impl true
+  def handle_event("set_pad_chord_quality", %{"quality" => quality}, socket) do
+    if quality in pad_chord_quality_values() do
+      {:noreply, update_specify_pad_chord_form(socket, %{"quality" => quality})}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_event("set_pad_chord_foreign_bass_mode", %{"mode" => mode}, socket) do
+    if mode in ["relative", "absolute"] do
+      {:noreply, update_specify_pad_chord_form(socket, %{"foreign_bass_mode" => mode})}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_event(
+        "set_pad_chord_inversion_resolution_mode",
+        %{"mode" => mode},
+        socket
+      ) do
+    if mode in ["per_step_centered", "anchor_then_wander"] do
+      {:noreply, update_specify_pad_chord_form(socket, %{"inversion_resolution_mode" => mode})}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_event("set_pad_chord_voicing_type", %{"voicing_type" => voicing_type}, socket) do
+    if voicing_type in ["close", "open"] do
+      {:noreply, update_specify_pad_chord_form(socket, %{"voicing_type" => voicing_type})}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_event("set_pad_chord_doubling", %{"doubling" => doubling}, socket) do
+    if doubling in pad_chord_doubling_values() do
+      {:noreply, update_specify_pad_chord_form(socket, %{"doubling" => doubling})}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_event("set_pad_chord_voice_count_auto", _params, socket) do
+    {:noreply, update_specify_pad_chord_form(socket, %{"voice_count" => ""})}
+  end
+
+  @impl true
+  def handle_event("play_specify_pad_chord_preview", _params, socket) do
+    pad_values = pad_chord_form_values(socket.assigns.specify_pad_chord_form)
+
+    with {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, chord_spec} <- pad_chord_spec_from_values(pad_values),
+         {:ok, performance} <-
+           group_pad_performance(selected_matrix, socket.assigns.group, chord_spec) do
+      case ChordMatrixPadPlayer.play_performance(performance) do
+        :ok ->
+          {:noreply,
+           socket
+           |> maybe_refresh_detail_mpe_data()
+           |> put_flash(:info, "Previewing #{ChordSpec.symbol_label(chord_spec)}")}
+
+        {:error, :disconnected} ->
+          {:noreply, put_flash(socket, :error, "MIDI is disconnected")}
+
+        {:error, reason} ->
+          {:noreply, put_flash(socket, :error, "Preview failed: #{inspect(reason)}")}
+      end
+    else
+      {:error, reason} when is_binary(reason) ->
+        {:noreply, put_flash(socket, :error, "Preview failed: #{reason}")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Preview failed: #{inspect(reason)}")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Invalid chord preview")}
+    end
+  end
+
+  @impl true
+  def handle_event("submit_specify_pad_chord", %{"pad_chord" => params}, socket) do
+    merged_params =
+      socket.assigns.specify_pad_chord_form
+      |> merge_pad_chord_params(params)
+      |> normalize_pad_chord_values()
+
+    with {:pad, row, column} <- current_selection_scope(socket.assigns),
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, chord_params} <- ChordSpecParameters.from_values_map(merged_params),
+         {:ok, chord_spec} <- ChordSpec.new(ChordSpecParameters.to_chord_spec_attrs(chord_params)),
+         {:ok, _record} <-
+           ChordMatrices.assign_chord_to_pad(selected_matrix.id, row, column, chord_spec, %{
+             source: :manual_editor
+           }),
+         {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(selected_matrix.id)
+       |> assign(:show_specify_pad_chord_modal, false)
+       |> assign(:specify_pad_chord_error, nil)
+       |> assign_keyboard_from_selected_pad()
+       |> maybe_refresh_detail_mpe_data()
+       |> put_flash(:info, "Chord saved for selected pad")}
+    else
+      {:error, reason} when is_binary(reason) ->
+        {:noreply,
+         socket
+         |> assign(:specify_pad_chord_form, to_form(merged_params, as: :pad_chord))
+         |> assign(:specify_pad_chord_error, reason)}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> assign(:specify_pad_chord_form, to_form(merged_params, as: :pad_chord))
+         |> assign(:specify_pad_chord_error, "Failed to save chord: #{inspect(reason)}")}
+
+      nil ->
+        {:noreply,
+         socket
+         |> assign(:specify_pad_chord_form, to_form(merged_params, as: :pad_chord))
+         |> assign(:specify_pad_chord_error, "Select a pad first")}
+
+      _ ->
+        {:noreply,
+         socket
+         |> assign(:specify_pad_chord_form, to_form(merged_params, as: :pad_chord))
+         |> assign(:specify_pad_chord_error, "Invalid chord values")}
+    end
+  end
+
+  @impl true
   def handle_event("selection_assign_change", %{"selection_assign" => params}, socket) do
     merged_params = merge_selection_assign_params(socket.assigns.selection_assign_form, params)
     progression_id = Map.get(merged_params, "progression_id", "")
@@ -3583,9 +3835,21 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                         phx-click="assign_current_selection"
                         class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500"
                       >
-                        <span>Assign Chord(s)...</span>
+                        <span>Add Chord(s) From Progression...</span>
                         <span class="text-[10px] text-emerald-300">Enter</span>
                       </button>
+
+                      <button
+                        :if={match?({:pad, _, _}, current_selection_scope(assigns))}
+                        id="context-specify-pad-chord"
+                        type="button"
+                        phx-click="open_specify_pad_chord_modal_from_context"
+                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-cyan-100 transition-colors duration-150 hover:border-cyan-400"
+                      >
+                        <span>{pad_chord_context_action_label(assigns)}</span>
+                        <.icon name="hero-pencil-square" class="size-3" />
+                      </button>
+
                       <button
                         id="context-clear-selection"
                         type="button"
@@ -5343,6 +5607,529 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                 </div>
               </div>
             <% end %>
+
+            <%= if @show_specify_pad_chord_modal do %>
+              <% pad_values = pad_chord_form_values(@specify_pad_chord_form) %>
+              <% min_voice_count = pad_chord_minimum_voice_count(pad_values) %>
+              <% voice_count_slider_value = pad_chord_voice_count_slider_value(pad_values) %>
+              <% pad_preview = pad_chord_preview_result(pad_values) %>
+              <% pad_preview_notes = pad_chord_preview_notes(pad_preview) %>
+              <div class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4">
+                <div class="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 class="font-mono text-sm text-zinc-100">
+                        {pad_chord_modal_title(assigns)}
+                      </h4>
+                      <p class="mt-1 font-mono text-xs text-zinc-400">
+                        {selection_scope_label(current_selection_scope(assigns))}
+                      </p>
+                    </div>
+
+                    <button
+                      id="specify-pad-chord-modal-close"
+                      type="button"
+                      phx-click="close_specify_pad_chord_modal"
+                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <p
+                    :if={is_binary(@specify_pad_chord_error) and @specify_pad_chord_error != ""}
+                    class="mt-3 rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 font-mono text-[11px] text-rose-100"
+                  >
+                    {@specify_pad_chord_error}
+                  </p>
+
+                  <.form
+                    for={@specify_pad_chord_form}
+                    id="specify-pad-chord-form"
+                    phx-change="specify_pad_chord_change"
+                    phx-submit="submit_specify_pad_chord"
+                    class="mt-3 space-y-4"
+                  >
+                    <input type="hidden" name="pad_chord[root]" value={pad_values["root"]} />
+                    <input type="hidden" name="pad_chord[quality]" value={pad_values["quality"]} />
+                    <input
+                      type="hidden"
+                      name="pad_chord[foreign_bass_pitch_class]"
+                      value={pad_values["foreign_bass_pitch_class"]}
+                    />
+                    <input
+                      type="hidden"
+                      name="pad_chord[foreign_bass_mode]"
+                      value={pad_values["foreign_bass_mode"]}
+                    />
+                    <input
+                      type="hidden"
+                      name="pad_chord[inversion_resolution_mode]"
+                      value={pad_values["inversion_resolution_mode"]}
+                    />
+                    <input type="hidden" name="pad_chord[doubling]" value={pad_values["doubling"]} />
+                    <input
+                      type="hidden"
+                      name="pad_chord[voicing_type]"
+                      value={pad_values["voicing_type"]}
+                    />
+
+                    <div class="grid gap-4 lg:grid-cols-3">
+                      <div class="ui-radius-table space-y-3 border border-zinc-700/60 bg-black/30 p-4">
+                        <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-3">
+                          <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                            Harmonic Identity
+                          </h3>
+                          <p class="font-mono text-[11px] text-zinc-300">
+                            {pad_chord_identity_summary(pad_values)}
+                          </p>
+                        </div>
+
+                        <div class="space-y-3">
+                          <MenschWeb.PitchClassKeyboard.mini
+                            id="pad-chord-root-pitch-class-keyboard"
+                            label="Root"
+                            event="set_pad_chord_root_pitch_class"
+                            selected_key={pad_chord_selected_root_keyboard_key(pad_values)}
+                            selected_key_color="#9bf25a"
+                          />
+
+                          <div class="space-y-1">
+                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">Quality</label>
+                            <div class="rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                              <div class="mb-1 grid grid-cols-5 gap-1">
+                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Major</span>
+                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Minor</span>
+                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dominant</span>
+                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Suspended</span>
+                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dim/Aug</span>
+                              </div>
+
+                              <div class="grid grid-cols-5 grid-rows-6 gap-1">
+                                <button
+                                  :for={tile <- pad_chord_quality_tiles()}
+                                  type="button"
+                                  phx-click="set_pad_chord_quality"
+                                  phx-value-quality={tile.value}
+                                  class={[
+                                    "h-9 rounded-md border font-mono text-[10px] font-semibold transition-colors duration-150",
+                                    tile.position,
+                                    pad_values["quality"] == tile.value &&
+                                      "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                    pad_values["quality"] != tile.value &&
+                                      "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                  ]}
+                                  title={tile.value}
+                                >
+                                  {tile.label}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                          <MenschWeb.PitchClassKeyboard.mini
+                            id="pad-chord-foreign-bass-pitch-class-keyboard"
+                            label="Foreign Bass Pitch"
+                            event="set_pad_chord_foreign_bass_pitch_class"
+                            selected_key={pad_chord_selected_foreign_bass_keyboard_key(pad_values)}
+                            selected_key_color="#ff4d6d"
+                            header_action={true}
+                            header_action_label="No Foreign Bass"
+                            header_action_value=""
+                            clear_label="No Foreign Bass"
+                          />
+                        </div>
+                      </div>
+
+                      <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-4">
+                        <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                          <div class="space-y-2">
+                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                              Bass Placement
+                            </label>
+                            <div class="grid grid-cols-2 gap-1">
+                              <button
+                                type="button"
+                                phx-click="set_pad_chord_foreign_bass_mode"
+                                phx-value-mode="relative"
+                                class={[
+                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                  pad_values["foreign_bass_mode"] == "relative" &&
+                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                  pad_values["foreign_bass_mode"] != "relative" &&
+                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                ]}
+                              >
+                                Relative
+                              </button>
+                              <button
+                                type="button"
+                                phx-click="set_pad_chord_foreign_bass_mode"
+                                phx-value-mode="absolute"
+                                class={[
+                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                  pad_values["foreign_bass_mode"] == "absolute" &&
+                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                  pad_values["foreign_bass_mode"] != "absolute" &&
+                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                ]}
+                              >
+                                Absolute
+                              </button>
+                            </div>
+
+                            <div class="space-y-1">
+                              <div class="flex items-center justify-between">
+                                <label
+                                  for="pad-chord-foreign-bass-octave"
+                                  class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
+                                >
+                                  Bass Octave
+                                </label>
+                                <span class="font-mono text-xs text-zinc-200">
+                                  {pad_values["foreign_bass_octave"]}
+                                </span>
+                              </div>
+                              <input
+                                id="pad-chord-foreign-bass-octave"
+                                name="pad_chord[foreign_bass_octave]"
+                                type="number"
+                                min={
+                                  if pad_values["foreign_bass_mode"] == "relative",
+                                    do: "0",
+                                    else: "-1"
+                                }
+                                max="9"
+                                step="1"
+                                value={pad_values["foreign_bass_octave"]}
+                                class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-4">
+                        <div class="space-y-1 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                          <div class="flex items-center justify-between">
+                            <label
+                              for="pad-chord-octave-slider"
+                              class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
+                            >
+                              Octave
+                            </label>
+                            <span class="font-mono text-xs text-zinc-200">{pad_values["octave"]}</span>
+                          </div>
+                          <input
+                            id="pad-chord-octave-slider"
+                            name="pad_chord[octave]"
+                            type="range"
+                            min="-1"
+                            max="9"
+                            step="1"
+                            value={pad_values["octave"]}
+                            class="w-full accent-emerald-400"
+                          />
+                        </div>
+
+                        <div class="mt-2 space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                            Inversion Control
+                          </label>
+
+                          <div class="space-y-1">
+                            <div class="flex items-center justify-between">
+                              <label
+                                for="pad-chord-inversion-slider"
+                                class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
+                              >
+                                Inversion
+                              </label>
+                              <span class="font-mono text-xs text-zinc-200">{pad_values["inversion"]}</span>
+                            </div>
+                            <input
+                              id="pad-chord-inversion-slider"
+                              name="pad_chord[inversion]"
+                              type="range"
+                              min="-24"
+                              max="24"
+                              step="1"
+                              value={pad_values["inversion"]}
+                              class="w-full accent-emerald-400"
+                            />
+                          </div>
+
+                          <div class="space-y-1">
+                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                              Inversion Tracking
+                            </label>
+                            <div class="grid grid-cols-2 gap-1">
+                              <button
+                                type="button"
+                                phx-click="set_pad_chord_inversion_resolution_mode"
+                                phx-value-mode="per_step_centered"
+                                class={[
+                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                  pad_values["inversion_resolution_mode"] == "per_step_centered" &&
+                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                  pad_values["inversion_resolution_mode"] != "per_step_centered" &&
+                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                ]}
+                              >
+                                Per-step centered
+                              </button>
+                              <button
+                                type="button"
+                                phx-click="set_pad_chord_inversion_resolution_mode"
+                                phx-value-mode="anchor_then_wander"
+                                class={[
+                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                  pad_values["inversion_resolution_mode"] == "anchor_then_wander" &&
+                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                  pad_values["inversion_resolution_mode"] != "anchor_then_wander" &&
+                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                ]}
+                              >
+                                Anchor then wander
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="mt-2 space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                            Voicing Control
+                          </label>
+
+                          <div class="space-y-1">
+                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                              Voicing Type
+                            </label>
+                            <div class="grid grid-cols-2 gap-1">
+                              <button
+                                type="button"
+                                phx-click="set_pad_chord_voicing_type"
+                                phx-value-voicing_type="close"
+                                class={[
+                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                  pad_values["voicing_type"] == "close" &&
+                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                  pad_values["voicing_type"] != "close" &&
+                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                ]}
+                              >
+                                Close
+                              </button>
+                              <button
+                                type="button"
+                                phx-click="set_pad_chord_voicing_type"
+                                phx-value-voicing_type="open"
+                                class={[
+                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                  pad_values["voicing_type"] == "open" &&
+                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                  pad_values["voicing_type"] != "open" &&
+                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                ]}
+                              >
+                                Open
+                              </button>
+                            </div>
+                          </div>
+
+                          <div class="space-y-1 rounded-sm border border-zinc-700/70 bg-zinc-900/50 p-2">
+                            <div class="flex items-center justify-between">
+                              <label
+                                for="pad-chord-voice-count-slider"
+                                class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
+                              >
+                                Voice Count
+                              </label>
+                              <span class="font-mono text-xs text-zinc-200">
+                                {if pad_values["voice_count"] in [nil, ""],
+                                  do: "Auto (min #{min_voice_count})",
+                                  else: pad_values["voice_count"]}
+                              </span>
+                            </div>
+                            <input
+                              id="pad-chord-voice-count-slider"
+                              name="pad_chord[voice_count]"
+                              type="range"
+                              min={min_voice_count}
+                              max="12"
+                              step="1"
+                              value={voice_count_slider_value}
+                              class="w-full accent-emerald-400"
+                            />
+                            <div class="flex items-center justify-between">
+                              <p class="font-mono text-[10px] text-zinc-500">
+                                Minimum: {min_voice_count}
+                              </p>
+                              <button
+                                type="button"
+                                phx-click="set_pad_chord_voice_count_auto"
+                                class={[
+                                  "rounded-sm border px-2 py-1 font-mono text-[10px] transition-colors duration-150",
+                                  pad_values["voice_count"] in [nil, ""] &&
+                                    "border-emerald-300 bg-emerald-400/20 text-emerald-100",
+                                  pad_values["voice_count"] not in [nil, ""] &&
+                                    "border-zinc-700 bg-zinc-900/80 text-zinc-300 hover:border-zinc-500"
+                                ]}
+                              >
+                                Auto/Min
+                              </button>
+                            </div>
+                          </div>
+
+                          <div class="space-y-1">
+                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                              Doubling
+                            </label>
+                            <div class="grid grid-cols-2 gap-1">
+                              <button
+                                :for={mode <- pad_chord_doubling_modes()}
+                                type="button"
+                                phx-click="set_pad_chord_doubling"
+                                phx-value-doubling={mode.value}
+                                class={[
+                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                  pad_values["doubling"] == mode.value &&
+                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                  pad_values["doubling"] != mode.value &&
+                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                ]}
+                              >
+                                {mode.label}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="ui-radius-table space-y-3 border border-zinc-700/60 bg-black/30 p-3">
+                      <div class="flex items-center justify-between">
+                        <h5 class="font-mono text-sm text-zinc-200">Final Notes Keyboard</h5>
+                        <div class="flex items-center gap-3">
+                          <p class="font-mono text-[11px] text-zinc-400">
+                            Highlighted: {length(pad_preview_notes)} / 88
+                          </p>
+                          <button
+                            type="button"
+                            phx-click="play_specify_pad_chord_preview"
+                            disabled={pad_preview_notes == []}
+                            class={[
+                              "rounded-sm border px-3 py-1 font-mono text-[11px] font-semibold transition-colors duration-150",
+                              pad_preview_notes == [] &&
+                                "cursor-not-allowed border-zinc-800 bg-zinc-950/70 text-zinc-600 opacity-50",
+                              pad_preview_notes != [] &&
+                                "border-emerald-300 bg-emerald-400/20 text-emerald-100 hover:bg-emerald-400/30"
+                            ]}
+                          >
+                            Play Chord
+                          </button>
+                        </div>
+                      </div>
+
+                      <div class="space-y-2">
+                        <div class="flex items-center justify-between gap-3 font-mono text-[11px] text-zinc-300">
+                          <label for="pad-chord-range-min-slider" class="text-zinc-300">Register</label>
+                          <div class="grid grid-cols-3 gap-3 text-right">
+                            <span>{pad_chord_slider_note_text(pad_values, "range_min", 21)}</span>
+                            <span>{pad_chord_slider_note_text(pad_values, "center_note", 60)}</span>
+                            <span>{pad_chord_slider_note_text(pad_values, "range_max", 108)}</span>
+                          </div>
+                        </div>
+
+                        <div class="register-slider-shell relative h-8">
+                          <div class="absolute inset-y-0 left-[0.5682%] right-[0.5682%]">
+                            <div class="pointer-events-none absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 rounded bg-zinc-700/70">
+                            </div>
+                            <div
+                              class="pointer-events-none absolute top-1/2 h-2 -translate-y-1/2 rounded bg-emerald-300/55"
+                              style={
+                                "left: #{pad_chord_slider_note_percent(pad_values, "range_min", 21)}%; width: #{pad_chord_slider_range_width_percent(pad_values)}%;"
+                              }
+                            >
+                            </div>
+                            <div
+                              class="pointer-events-none absolute top-1/2 z-10 h-4 w-1.5 -translate-y-1/2 rounded bg-emerald-500"
+                              style={"left: calc(#{pad_chord_slider_note_percent(pad_values, "center_note", 60)}% - 0.1875rem);"}
+                            >
+                            </div>
+
+                            <input
+                              id="pad-chord-range-min-slider"
+                              name="pad_chord[range_min]"
+                              type="range"
+                              min="21"
+                              max="108"
+                              step="1"
+                              value={pad_chord_slider_note_value(pad_values, "range_min", 21)}
+                              class="register-range-input register-range-min absolute inset-0"
+                            />
+                            <input
+                              id="pad-chord-center-note-slider"
+                              name="pad_chord[center_note]"
+                              type="range"
+                              min="21"
+                              max="108"
+                              step="1"
+                              value={pad_chord_slider_note_value(pad_values, "center_note", 60)}
+                              class="register-range-input register-range-center absolute inset-0"
+                            />
+                            <input
+                              id="pad-chord-range-max-slider"
+                              name="pad_chord[range_max]"
+                              type="range"
+                              min="21"
+                              max="108"
+                              step="1"
+                              value={pad_chord_slider_note_value(pad_values, "range_max", 108)}
+                              class="register-range-input register-range-max absolute inset-0"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <MenschWeb.FullPianoKeyboard.keyboard
+                        id="specify-pad-chord-preview-keyboard"
+                        keys={pad_chord_preview_keyboard_keys(pad_values, pad_preview)}
+                        height_class="h-36"
+                        color_mode={:dark}
+                      />
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2">
+                      <button
+                        id="specify-pad-chord-play"
+                        type="button"
+                        phx-click="play_specify_pad_chord_preview"
+                        disabled={pad_preview_notes == []}
+                        class={[
+                          "rounded-sm border px-3 py-1.5 font-mono text-xs font-semibold transition-colors duration-150",
+                          pad_preview_notes == [] &&
+                            "cursor-not-allowed border-zinc-800 bg-zinc-950/70 text-zinc-600 opacity-50",
+                          pad_preview_notes != [] &&
+                            "border-emerald-300 bg-emerald-400/20 text-emerald-100 hover:bg-emerald-400/30"
+                        ]}
+                      >
+                        Play Chord
+                      </button>
+                      <button
+                        id="specify-pad-chord-save"
+                        type="submit"
+                        class="rounded-sm border border-cyan-600/70 bg-cyan-900/20 px-3 py-1.5 font-mono text-xs text-cyan-100 transition-colors duration-150 hover:border-cyan-400"
+                      >
+                        Save Chord
+                      </button>
+                    </div>
+                  </.form>
+                </div>
+              </div>
+            <% end %>
           </div>
 
           <div
@@ -6120,6 +6907,412 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
   defp overflow_axis_label(:row), do: "the next rows"
   defp overflow_axis_label(:column), do: "the next columns"
+
+  defp pad_chord_context_action_label(assigns) do
+    if selected_pad_has_chord?(assigns), do: "Edit Chord...", else: "Specify Chord..."
+  end
+
+  defp pad_chord_modal_title(assigns) do
+    if selected_pad_has_chord?(assigns), do: "Edit Chord", else: "Specify Chord"
+  end
+
+  defp selected_pad_has_chord?(assigns) when is_map(assigns) do
+    match?(%{chord_spec: %ChordSpec{}}, selected_pad_assignment(assigns))
+  end
+
+  defp selected_pad_has_chord?(_assigns), do: false
+
+  defp selected_pad_assignment(%{selected_pad: {row, column}} = assigns)
+       when is_integer(row) and is_integer(column) do
+    case selected_matrix(assigns.matrices, assigns.selected_matrix_id) do
+      %{chord_matrix: chord_matrix} -> ChordMatrix.assignment_at(chord_matrix, row, column)
+      _ -> nil
+    end
+  end
+
+  defp selected_pad_assignment(_assigns), do: nil
+
+  defp merge_pad_chord_params(form, params) when is_map(params) do
+    defaults = default_pad_chord_values()
+
+    current_values =
+      defaults
+      |> Enum.reduce(%{}, fn {key, fallback}, acc ->
+        atom_key = String.to_atom(key)
+
+        value =
+          case form[atom_key] do
+            nil -> fallback
+            field -> to_string(field.value || fallback)
+          end
+
+        Map.put(acc, key, value)
+      end)
+
+    Map.merge(current_values, params)
+  end
+
+  defp maybe_update_specify_pad_chord_form(socket, nil), do: socket
+
+  defp maybe_update_specify_pad_chord_form(socket, updates) when is_map(updates) do
+    update_specify_pad_chord_form(socket, updates)
+  end
+
+  defp update_specify_pad_chord_form(socket, updates) when is_map(updates) do
+    merged_params =
+      socket.assigns.specify_pad_chord_form
+      |> merge_pad_chord_params(updates)
+      |> normalize_pad_chord_values()
+
+    socket
+    |> assign(:specify_pad_chord_form, to_form(merged_params, as: :pad_chord))
+    |> assign(:specify_pad_chord_error, nil)
+  end
+
+  defp pad_chord_form_values(form) do
+    form
+    |> merge_pad_chord_params(%{})
+    |> sanitize_pad_chord_values()
+  end
+
+  defp default_pad_chord_values do
+    %ChordSpecParameters{}
+    |> ChordSpecParameters.to_values_map()
+    |> sanitize_pad_chord_values()
+  end
+
+  defp normalize_pad_chord_values(values) when is_map(values) do
+    min_voice_count = pad_chord_minimum_voice_count(values)
+
+    values
+    |> sanitize_pad_chord_values()
+    |> normalize_pad_chord_voice_count_value(min_voice_count)
+    |> normalize_pad_chord_range_values()
+  end
+
+  defp normalize_pad_chord_values(values), do: values
+
+  defp normalize_pad_chord_voice_count_value(values, min_voice_count)
+       when is_map(values) and is_integer(min_voice_count) do
+    case parse_integer_or_nil(Map.get(values, "voice_count")) do
+      nil ->
+        values
+
+      count when count < min_voice_count ->
+        Map.put(values, "voice_count", Integer.to_string(min_voice_count))
+
+      count when count > 12 ->
+        Map.put(values, "voice_count", "12")
+
+      _ ->
+        values
+    end
+  end
+
+  defp normalize_pad_chord_voice_count_value(values, _min_voice_count), do: values
+
+  defp normalize_pad_chord_range_values(values) when is_map(values) do
+    range_min = parse_integer_or_nil(Map.get(values, "range_min"))
+    range_max = parse_integer_or_nil(Map.get(values, "range_max"))
+
+    case {range_min, range_max} do
+      {min_value, max_value}
+      when is_integer(min_value) and is_integer(max_value) and min_value > max_value ->
+        values
+        |> Map.put("range_min", Integer.to_string(max_value))
+        |> Map.put("range_max", Integer.to_string(min_value))
+
+      _ ->
+        values
+    end
+  end
+
+  defp normalize_pad_chord_range_values(values), do: values
+
+  defp sanitize_pad_chord_values(values) when is_map(values) do
+    case Map.get(values, "foreign_bass_pitch_class") do
+      value when value in ["nil", nil] -> Map.put(values, "foreign_bass_pitch_class", "")
+      _ -> values
+    end
+  end
+
+  defp sanitize_pad_chord_values(values), do: values
+
+  defp pad_chord_values_from_spec(%ChordSpec{} = chord_spec) do
+    params = %ChordSpecParameters{
+      harmonic_identity: chord_spec.harmonic_identity,
+      octave: chord_spec.octave,
+      inversion: chord_spec.inversion,
+      voicing_type: chord_spec.voicing.type,
+      inversion_resolution_mode: chord_spec.voicing.inversion_resolution_mode,
+      center_note: chord_spec.voicing.center_note,
+      range_min: chord_spec.voicing.range_min,
+      range_max: chord_spec.voicing.range_max,
+      voice_count: chord_spec.voicing.voice_count,
+      doubling: chord_spec.voicing.doubling,
+      foreign_bass_mode: foreign_bass_mode_from_spec(chord_spec),
+      foreign_bass_octave: foreign_bass_octave_from_spec(chord_spec)
+    }
+
+    params
+    |> ChordSpecParameters.to_values_map()
+    |> sanitize_pad_chord_values()
+  end
+
+  defp foreign_bass_mode_from_spec(%ChordSpec{foreign_bass: %{mode: mode}}) when is_atom(mode),
+    do: mode
+
+  defp foreign_bass_mode_from_spec(_chord_spec), do: :relative
+
+  defp foreign_bass_octave_from_spec(%ChordSpec{foreign_bass: %{octave: octave}})
+       when is_integer(octave),
+       do: octave
+
+  defp foreign_bass_octave_from_spec(_chord_spec), do: 0
+
+  defp pad_chord_quality_tiles, do: @pad_chord_quality_tiles
+
+  defp pad_chord_quality_values do
+    @pad_chord_quality_tiles
+    |> Enum.map(& &1.value)
+    |> MapSet.new()
+  end
+
+  defp pad_chord_doubling_modes do
+    [
+      %{value: "auto", label: "Auto"},
+      %{value: "root", label: "Root"},
+      %{value: "top", label: "Top"},
+      %{value: "third", label: "Third"},
+      %{value: "fifth", label: "Fifth"},
+      %{value: "guide_tones", label: "Guide"},
+      %{value: "bass", label: "Bass"}
+    ]
+  end
+
+  defp pad_chord_doubling_values do
+    pad_chord_doubling_modes()
+    |> Enum.map(& &1.value)
+    |> MapSet.new()
+  end
+
+  defp pad_chord_pitch_class_from_keyboard(value) do
+    case value do
+      "c" -> "c"
+      "d_flat" -> "d_flat"
+      "d" -> "d"
+      "e_flat" -> "e_flat"
+      "e" -> "e"
+      "f" -> "f"
+      "g_flat" -> "g_flat"
+      "g" -> "g"
+      "a_flat" -> "a_flat"
+      "a" -> "a"
+      "b_flat" -> "b_flat"
+      "b" -> "b"
+      _ -> nil
+    end
+  end
+
+  defp pad_chord_selected_root_keyboard_key(values) do
+    values
+    |> Map.get("root")
+    |> pad_chord_keyboard_root_from_param()
+  end
+
+  defp pad_chord_selected_foreign_bass_keyboard_key(values) do
+    values
+    |> Map.get("foreign_bass_pitch_class")
+    |> pad_chord_keyboard_root_from_param()
+  end
+
+  defp pad_chord_keyboard_root_from_param(root_param) when is_binary(root_param) do
+    case root_param do
+      "c" -> "c"
+      "c_sharp" -> "d_flat"
+      "d_flat" -> "d_flat"
+      "d" -> "d"
+      "d_sharp" -> "e_flat"
+      "e_flat" -> "e_flat"
+      "e" -> "e"
+      "f_flat" -> "e"
+      "e_sharp" -> "f"
+      "f" -> "f"
+      "f_sharp" -> "g_flat"
+      "g_flat" -> "g_flat"
+      "g" -> "g"
+      "g_sharp" -> "a_flat"
+      "a_flat" -> "a_flat"
+      "a" -> "a"
+      "a_sharp" -> "b_flat"
+      "b_flat" -> "b_flat"
+      "b" -> "b"
+      "b_sharp" -> "c"
+      _ -> nil
+    end
+  end
+
+  defp pad_chord_keyboard_root_from_param(_root_param), do: nil
+
+  defp pad_chord_identity_summary(values) when is_map(values) do
+    root = Map.get(values, "root", "?")
+    quality = Map.get(values, "quality", "?")
+
+    root_label =
+      case root do
+        value when is_binary(value) and value != "" ->
+          value
+          |> String.replace("_flat", "b")
+          |> String.replace("_sharp", "#")
+          |> String.upcase()
+
+        _ ->
+          "?"
+      end
+
+    slash_bass =
+      case Map.get(values, "foreign_bass_pitch_class", "") do
+        bass when is_binary(bass) and bass != "" and bass != root ->
+          "/" <>
+            (bass
+             |> String.replace("_flat", "b")
+             |> String.replace("_sharp", "#")
+             |> String.upcase())
+
+        _ ->
+          ""
+      end
+
+    symbol = "#{root_label}#{quality}#{slash_bass}"
+    "#{symbol} | Root #{root_label} | Quality #{quality}"
+  end
+
+  defp pad_chord_minimum_voice_count(values) when is_map(values) do
+    case Map.get(values, "quality") do
+      quality when is_binary(quality) ->
+        try do
+          quality
+          |> String.to_existing_atom()
+          |> ChordSpec.min_voice_count_for_quality()
+        rescue
+          ArgumentError -> 1
+          KeyError -> 1
+        end
+
+      _ ->
+        1
+    end
+  end
+
+  defp pad_chord_minimum_voice_count(_values), do: 1
+
+  defp pad_chord_voice_count_slider_value(values) do
+    min_voice_count = pad_chord_minimum_voice_count(values)
+
+    case parse_integer_or_nil(Map.get(values, "voice_count")) do
+      nil -> min_voice_count
+      count -> count |> max(min_voice_count) |> min(12)
+    end
+  end
+
+  defp pad_chord_preview_result(values) when is_map(values) do
+    case pad_chord_spec_from_values(values) do
+      {:ok, chord_spec} -> Resolver.resolve_steps(chord_spec)
+      _ -> nil
+    end
+  rescue
+    _ -> nil
+  end
+
+  defp pad_chord_preview_notes(nil), do: []
+
+  defp pad_chord_preview_notes(result) when is_map(result) do
+    result
+    |> Map.get(:final_notes, [])
+    |> Enum.filter(&is_integer/1)
+    |> Enum.uniq()
+  end
+
+  defp pad_chord_preview_notes(_result), do: []
+
+  defp pad_chord_preview_keyboard_keys(values, result) do
+    center_note = parse_integer_or_nil(Map.get(values, "center_note"))
+    range_min = parse_integer_or_nil(Map.get(values, "range_min"))
+    range_max = parse_integer_or_nil(Map.get(values, "range_max"))
+
+    MenschWeb.FullPianoKeyboard.key_maps(
+      active_notes: pad_chord_preview_notes(result),
+      resolved_notes: Map.get(result || %{}, :resolved_chord_tones, []),
+      inverted_notes: Map.get(result || %{}, :inverted_chord_tones, []),
+      voiced_notes: Map.get(result || %{}, :voiced_chord_tones, []),
+      foreign_bass_note: Map.get(result || %{}, :foreign_bass_note),
+      center_note: center_note,
+      range_min: range_min,
+      range_max: range_max
+    )
+  end
+
+  defp pad_chord_slider_note_value(values, key, default_value)
+       when is_map(values) and is_binary(key) do
+    case Map.get(values, key) do
+      nil ->
+        default_value
+
+      "" ->
+        default_value
+
+      value when is_integer(value) ->
+        value
+
+      value when is_binary(value) ->
+        case Integer.parse(value) do
+          {parsed, ""} -> parsed
+          _ -> default_value
+        end
+
+      _ ->
+        default_value
+    end
+  end
+
+  defp pad_chord_slider_note_text(values, key, default_value) do
+    midi_note = pad_chord_slider_note_value(values, key, default_value)
+    {note_name, octave} = ChordSpec.note_name(midi_note)
+    "#{ChordSpec.root_label(note_name)}#{octave}"
+  end
+
+  defp pad_chord_slider_note_percent(values, key, default_value) do
+    note = pad_chord_slider_note_value(values, key, default_value)
+    (note - 21) / 87 * 100
+  end
+
+  defp pad_chord_slider_range_width_percent(values) do
+    left = pad_chord_slider_note_percent(values, "range_min", 21)
+    right = pad_chord_slider_note_percent(values, "range_max", 108)
+    max(right - left, 0.5)
+  end
+
+  defp pad_chord_spec_from_values(values) when is_map(values) do
+    with {:ok, chord_params} <- ChordSpecParameters.from_values_map(values),
+         {:ok, chord_spec} <- ChordSpec.new(ChordSpecParameters.to_chord_spec_attrs(chord_params)) do
+      {:ok, chord_spec}
+    end
+  end
+
+  defp pad_chord_spec_from_values(_values), do: {:error, :invalid_params}
+
+  defp parse_integer_or_nil(nil), do: nil
+  defp parse_integer_or_nil(""), do: nil
+  defp parse_integer_or_nil(value) when is_integer(value), do: value
+
+  defp parse_integer_or_nil(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {parsed, ""} -> parsed
+      _ -> nil
+    end
+  end
+
+  defp parse_integer_or_nil(_value), do: nil
 
   defp group_pad_performance(selected_matrix, group, chord_spec) do
     with {:ok, active_preset} <- ChordMatrixFolders.active_preset(group) do
