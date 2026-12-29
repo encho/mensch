@@ -38,6 +38,9 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
      |> assign(:show_profile_tables_dialog, false)
      |> assign(:optimization_steps, [])
      |> assign(:optimization_step_counter, 0)
+     |> assign(:optimization_running, false)
+     |> assign(:optimization_max_steps, 64)
+     |> assign(:optimization_runtime, nil)
      |> assign(:show_step_inspect_dialog, false)
      |> assign(:inspected_step_id, nil)
      |> assign(:candidate_specs, [])
@@ -418,9 +421,14 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   def handle_event("select_optimization_profile", %{"profile_id" => profile_id}, socket) do
     case fetch_profile(profile_id) do
       {:ok, _profile} ->
+        candidate_lookup =
+          build_pad_candidate_index_lookup(socket.assigns.original_assignments, profile_id)
+
         {:noreply,
          socket
          |> assign(:selected_profile_id, profile_id)
+         |> assign(:pad_candidate_index_lookup, candidate_lookup)
+         |> load_candidates_for_selected_pad()
          |> put_flash(:info, "Optimization profile set to #{profile_label(profile_id)}")}
 
       {:error, :unknown_profile} ->
@@ -440,24 +448,44 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
 
   @impl true
   def handle_event("start_optimization", _params, socket) do
-    step_number = socket.assigns.optimization_step_counter + 1
+    if socket.assigns.optimization_running do
+      {:noreply, socket}
+    else
+      runtime = initialize_optimization_runtime(socket)
+      send(self(), :optimization_tick)
 
-    step =
-      materialize_optimization_step(
-        step_number,
-        socket.assigns.working_assignments,
-        socket.assigns.locked_pads,
-        socket.assigns.cluster_transitions,
-        socket.assigns.inner_cluster_transitions,
-        socket.assigns.pad_candidate_index_lookup,
-        socket.assigns.selected_profile_id
-      )
+      {:noreply,
+       socket
+       |> assign(:optimization_running, true)
+       |> assign(:optimization_runtime, runtime)
+       |> put_flash(:info, "Optimization run started")}
+    end
+  end
 
+  @impl true
+  def handle_event("stop_optimization", _params, socket) do
     {:noreply,
      socket
-     |> assign(:optimization_step_counter, step_number)
-     |> assign(:optimization_steps, [step | socket.assigns.optimization_steps])
-     |> put_flash(:info, "Optimization step #{step_number} computed")}
+     |> assign(:optimization_running, false)
+     |> assign(:optimization_runtime, nil)
+     |> put_flash(:info, "Optimization run stopped")}
+  end
+
+  @impl true
+  def handle_event("set_optimization_max_steps", params, socket) do
+    value =
+      case params do
+        %{"optimization" => %{"max_steps" => max_steps}} -> max_steps
+        %{"max_steps" => max_steps} -> max_steps
+        _ -> nil
+      end
+
+    with {:ok, parsed} <- parse_non_negative_integer(to_string(value)),
+         true <- parsed > 0 do
+      {:noreply, assign(socket, :optimization_max_steps, parsed)}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Max steps must be a positive integer")}
+    end
   end
 
   @impl true
@@ -553,20 +581,25 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   @impl true
   def handle_event("apply_optimized_matrix", _params, socket) do
     with %{} = matrix_record <- socket.assigns.matrix_record,
-         :ok <- persist_working_assignments(matrix_record.id, socket.assigns.working_assignments),
-         :ok <- persist_cluster_transitions(matrix_record.id, socket.assigns.cluster_transitions),
+         {:ok, target_set_id} <- target_set_id_for_matrix(socket.assigns.group, matrix_record.id),
+         {:ok, cloned_record} <- ChordMatrices.clone_chord_matrix(matrix_record.id),
+         :ok <- persist_working_assignments(cloned_record.id, socket.assigns.working_assignments),
+         :ok <- persist_cluster_transitions(cloned_record.id, socket.assigns.cluster_transitions),
          :ok <-
            persist_inner_cluster_transitions(
-             matrix_record.id,
+             cloned_record.id,
              socket.assigns.inner_cluster_transitions
            ),
+         {:ok, _renamed_record} <-
+           ChordMatrices.update_name(cloned_record.id, optimized_matrix_name(matrix_record.name)),
+         {:ok, _group} <-
+           add_matrix_to_group_set(socket.assigns.group_id, target_set_id, cloned_record.id),
          {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group_id) do
       {:noreply,
        socket
-       |> put_flash(:info, "Optimized chord matrix applied")
+       |> put_flash(:info, "Optimized chord matrix saved as a new matrix")
        |> push_navigate(
-         to:
-           ~p"/chord-matrix-groups/#{socket.assigns.group_id}?matrix_id=#{socket.assigns.matrix_id}"
+         to: ~p"/chord-matrix-groups/#{socket.assigns.group_id}?matrix_id=#{cloned_record.id}"
        )}
     else
       {:error, reason} ->
@@ -575,6 +608,67 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
 
       _ ->
         {:noreply, put_flash(socket, :error, "Failed to apply optimized matrix")}
+    end
+  end
+
+  @impl true
+  def handle_info(:optimization_tick, socket) do
+    cond do
+      not socket.assigns.optimization_running ->
+        {:noreply, socket}
+
+      socket.assigns.optimization_step_counter >= socket.assigns.optimization_max_steps ->
+        {:noreply,
+         socket
+         |> assign(:optimization_running, false)
+         |> assign(:optimization_runtime, nil)
+         |> put_flash(:info, "Optimization reached max step limit")}
+
+      true ->
+        runtime = socket.assigns.optimization_runtime || initialize_optimization_runtime(socket)
+
+        {updated_assignments, runtime_after_tick} = coordinate_descent_tick(socket, runtime)
+
+        step_number = socket.assigns.optimization_step_counter + 1
+
+        step =
+          materialize_optimization_step(
+            step_number,
+            updated_assignments,
+            socket.assigns.locked_pads,
+            socket.assigns.cluster_transitions,
+            socket.assigns.inner_cluster_transitions,
+            socket.assigns.pad_candidate_index_lookup,
+            socket.assigns.selected_profile_id
+          )
+
+        socket =
+          socket
+          |> assign(:working_assignments, updated_assignments)
+          |> assign(:optimization_step_counter, step_number)
+          |> assign(:optimization_steps, [step | socket.assigns.optimization_steps])
+          |> assign(:optimization_runtime, runtime_after_tick)
+          |> load_candidates_for_selected_pad()
+
+        cond do
+          step_number >= socket.assigns.optimization_max_steps ->
+            {:noreply,
+             socket
+             |> assign(:optimization_running, false)
+             |> assign(:optimization_runtime, nil)
+             |> put_flash(:info, "Optimization reached max step limit")}
+
+          runtime_after_tick.converged ->
+            {:noreply,
+             socket
+             |> assign(:optimization_running, false)
+             |> assign(:optimization_runtime, nil)
+             |> put_flash(:info, "Optimization converged with no further improvements")}
+
+          true ->
+            send(self(), :optimization_tick)
+            {:noreply, socket}
+        end
     end
   end
 
@@ -610,16 +704,27 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
             phx-click="apply_optimized_matrix"
             class="rounded-sm border-2 border-emerald-300 bg-emerald-700/80 px-5 py-3 font-mono text-sm font-bold uppercase tracking-wide text-emerald-50 shadow-lg shadow-emerald-900/40 transition-colors duration-150 hover:border-emerald-200 hover:bg-emerald-600"
           >
-            Apply Optimized Chord Matrix
+            Save Optimized Chord Matrix
           </button>
 
           <button
             id="optimizer-start-run"
             type="button"
             phx-click="start_optimization"
+            disabled={@optimization_running}
             class="rounded-sm border-2 border-cyan-300 bg-cyan-700/80 px-5 py-3 font-mono text-sm font-bold uppercase tracking-wide text-cyan-50 shadow-lg shadow-cyan-900/40 transition-colors duration-150 hover:border-cyan-200 hover:bg-cyan-600"
           >
-            Start Optimization
+            {if @optimization_running, do: "Optimization Running", else: "Start Optimization"}
+          </button>
+
+          <button
+            id="optimizer-stop-run"
+            type="button"
+            phx-click="stop_optimization"
+            disabled={not @optimization_running}
+            class="rounded-sm border-2 border-rose-300 bg-rose-700/80 px-5 py-3 font-mono text-sm font-bold uppercase tracking-wide text-rose-50 shadow-lg shadow-rose-900/40 transition-colors duration-150 hover:border-rose-200 hover:bg-rose-600"
+          >
+            Stop Optimization
           </button>
         </div>
 
@@ -670,8 +775,35 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
           <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 class="font-mono text-sm text-emerald-100">Optimization Steps</h2>
             <p class="font-mono text-[11px] text-zinc-300">
-              Each step captures a materialized score snapshot for current pad assignments.
+              Coordinate descent runs until stop, convergence, or max-step limit.
             </p>
+          </div>
+
+          <div class="mb-2 grid grid-cols-1 gap-2 md:grid-cols-[auto_auto_1fr] md:items-end">
+            <form
+              id="optimizer-max-steps-form"
+              phx-change="set_optimization_max_steps"
+              class="max-w-[13rem]"
+            >
+              <label class="space-y-1">
+                <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-300">Max Steps</span>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  name="optimization[max_steps]"
+                  value={@optimization_max_steps}
+                  class="w-full rounded-sm border border-zinc-600 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                />
+              </label>
+            </form>
+
+            <div class="rounded-sm border border-zinc-700/70 bg-black/30 px-2 py-1">
+              <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">Status</p>
+              <p class="font-mono text-xs text-zinc-100">
+                {if @optimization_running, do: "Running", else: "Idle"}
+              </p>
+            </div>
           </div>
 
           <div class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/30">
@@ -1553,7 +1685,7 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
          {:ok, matrix_record} <- ChordMatrices.fetch_chord_matrix(matrix_id),
          true <- matrix_in_group?(group, matrix_id) do
       assignments = original_assignment_specs(matrix_record.chord_matrix)
-      candidate_lookup = build_pad_candidate_index_lookup(assignments)
+      candidate_lookup = build_pad_candidate_index_lookup(assignments, default_profile_id())
 
       cluster_transitions =
         case matrix_record.chord_matrix.cluster_transitions do
@@ -1590,6 +1722,9 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
          show_profile_tables_dialog: false,
          optimization_steps: [],
          optimization_step_counter: 0,
+         optimization_running: false,
+         optimization_max_steps: 64,
+         optimization_runtime: nil,
          show_step_inspect_dialog: false,
          inspected_step_id: nil,
          candidate_specs: [],
@@ -1627,7 +1762,7 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
       {row, col} ->
         case Map.get(socket.assigns.original_assignments, {row, col}) do
           %ChordMatrix.Pad{chord_spec: %ChordSpec{} = original_spec} ->
-            candidates = build_candidates(original_spec)
+            candidates = build_candidates(original_spec, socket.assigns.selected_profile_id)
 
             assigned_spec =
               case Map.get(socket.assigns.working_assignments, {row, col}) do
@@ -1667,24 +1802,26 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
 
   defp candidate_index_for_spec(_candidates, _chord_spec), do: 0
 
-  defp build_candidates(%ChordSpec{} = original_spec) do
+  defp build_candidates(%ChordSpec{} = original_spec, profile_id) do
+    generator_opts = candidate_generator_opts_for_profile(original_spec, profile_id)
     original_candidate = candidate_from_spec(original_spec)
 
     generated =
-      CandidateGenerator.generate(original_spec, max_candidates: 48)
+      CandidateGenerator.generate(original_spec, generator_opts)
       |> Enum.reject(&(&1.chord_spec == original_spec))
+      |> sort_candidates_for_profile(profile_id)
 
     [original_candidate | generated]
   end
 
-  defp build_pad_candidate_index_lookup(assignments) when is_map(assignments) do
+  defp build_pad_candidate_index_lookup(assignments, profile_id) when is_map(assignments) do
     assignments
     |> Enum.reduce(%{}, fn {pad, assignment}, acc ->
       lookup =
         case Map.get(assignment, :chord_spec) do
           %ChordSpec{} = spec ->
             spec
-            |> build_candidates()
+            |> build_candidates(profile_id)
             |> Enum.with_index(1)
             |> Enum.reduce(%{}, fn {candidate, index}, candidate_acc ->
               Map.put(candidate_acc, candidate.chord_spec, index)
@@ -1698,7 +1835,52 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
     end)
   end
 
-  defp build_pad_candidate_index_lookup(_assignments), do: %{}
+  defp build_pad_candidate_index_lookup(_assignments, _profile_id), do: %{}
+
+  defp candidate_generator_opts_for_profile(%ChordSpec{} = original_spec, "very_open_voicings") do
+    min_voice_count =
+      ChordSpec.min_voice_count_for_quality(original_spec.harmonic_identity.quality)
+
+    [
+      max_candidates: 220,
+      voicing_types: [:open],
+      inversion_values:
+        Enum.to_list((original_spec.inversion - 4)..(original_spec.inversion + 4)),
+      octave_values: Enum.to_list((original_spec.octave - 1)..(original_spec.octave + 4)),
+      inversion_resolution_modes: [:per_step_centered, :anchor_then_wander],
+      doubling_modes: [:top, :fifth, :third, :guide_tones, :auto],
+      voice_counts: [nil, min_voice_count + 1, min_voice_count + 2, min_voice_count + 3]
+    ]
+  end
+
+  defp candidate_generator_opts_for_profile(_original_spec, _profile_id), do: [max_candidates: 96]
+
+  defp sort_candidates_for_profile(candidates, "very_open_voicings") when is_list(candidates) do
+    Enum.sort_by(candidates, fn candidate ->
+      notes = Map.get(candidate, :final_notes, [])
+      span = candidate_note_span(notes)
+      center = candidate_note_center(notes)
+      low = candidate_low_note(notes)
+      low_penalty = if low < 38, do: 1, else: 0
+      {-span, low_penalty, abs(center - 63.0), candidate.inversion, candidate.octave}
+    end)
+  end
+
+  defp sort_candidates_for_profile(candidates, _profile_id) when is_list(candidates),
+    do: candidates
+
+  defp candidate_note_span(notes) when is_list(notes) and length(notes) >= 2,
+    do: Enum.max(notes) - Enum.min(notes)
+
+  defp candidate_note_span(_notes), do: 0
+
+  defp candidate_note_center([]), do: 60.0
+
+  defp candidate_note_center(notes) when is_list(notes),
+    do: Enum.sum(notes) / max(length(notes), 1)
+
+  defp candidate_low_note([]), do: 60
+  defp candidate_low_note(notes) when is_list(notes), do: Enum.min(notes)
 
   defp pad_candidate_number(_lookup, _pad, nil), do: nil
 
@@ -1820,6 +2002,198 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
       {:error, reason} -> {:error, reason}
     end
   end
+
+  defp target_set_id_for_matrix(group, matrix_id) when is_map(group) and is_binary(matrix_id) do
+    case Enum.find(Map.get(group, :sets, []), fn set ->
+           matrix_id in Map.get(set, :matrix_ids, [])
+         end) do
+      %{} = set -> {:ok, set.id}
+      nil -> {:error, :matrix_not_in_group_set}
+    end
+  end
+
+  defp target_set_id_for_matrix(_group, _matrix_id), do: {:error, :matrix_not_in_group_set}
+
+  defp add_matrix_to_group_set(group_id, set_id, matrix_id)
+       when is_binary(group_id) and is_binary(set_id) and is_binary(matrix_id) do
+    with {:ok, group_before} <- ChordMatrixFolders.fetch_group(group_id),
+         {:ok, _group_switched} <- ChordMatrixFolders.set_group_active_set(group_id, set_id) do
+      original_active_set_id = Map.get(group_before, :active_set_id)
+
+      add_result = ChordMatrixFolders.add_matrix_to_group(group_id, matrix_id)
+
+      if is_binary(original_active_set_id) and original_active_set_id != "" and
+           original_active_set_id != set_id do
+        _ = ChordMatrixFolders.set_group_active_set(group_id, original_active_set_id)
+      end
+
+      add_result
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp add_matrix_to_group_set(_group_id, _set_id, _matrix_id), do: {:error, :invalid_params}
+
+  defp optimized_matrix_name(name) when is_binary(name) do
+    trimmed = String.trim(name)
+
+    if trimmed == "" do
+      "Optimized Chord Matrix"
+    else
+      "#{trimmed} (Optimized)"
+    end
+  end
+
+  defp optimized_matrix_name(_name), do: "Optimized Chord Matrix"
+
+  defp initialize_optimization_runtime(socket) do
+    pad_order =
+      optimization_pad_order(socket.assigns.working_assignments, socket.assigns.locked_pads)
+
+    %{
+      initialized: false,
+      pad_order: pad_order,
+      pad_index: 0,
+      no_improvement_steps: 0,
+      converged: pad_order == []
+    }
+  end
+
+  defp optimization_pad_order(working_assignments, locked_pads)
+       when is_map(working_assignments) and is_struct(locked_pads, MapSet) do
+    working_assignments
+    |> Enum.filter(fn {{row, col} = pad, assignment} ->
+      is_integer(row) and is_integer(col) and
+        not MapSet.member?(locked_pads, pad) and
+        match?(%ChordSpec{}, Map.get(assignment, :chord_spec))
+    end)
+    |> Enum.map(fn {pad, _assignment} -> pad end)
+    |> Enum.sort()
+  end
+
+  defp optimization_pad_order(_working_assignments, _locked_pads), do: []
+
+  defp coordinate_descent_tick(socket, runtime) do
+    assignments = socket.assigns.working_assignments
+
+    if not runtime.initialized do
+      {assignments, %{runtime | initialized: true, converged: runtime.pad_order == []}}
+    else
+      coordinate_descent_step(socket, assignments, runtime)
+    end
+  end
+
+  defp coordinate_descent_step(socket, assignments, runtime) do
+    pad_order = runtime.pad_order
+
+    if pad_order == [] do
+      {assignments, %{runtime | converged: true}}
+    else
+      pad = Enum.at(pad_order, runtime.pad_index) || List.first(pad_order)
+      current_score = objective_score_for_assignments(socket, assignments)
+      candidates = candidate_specs_for_pad(socket, pad, assignments)
+
+      {best_spec, best_score} =
+        Enum.reduce(
+          candidates,
+          {current_chord_spec(assignments, pad), current_score},
+          fn candidate_spec, {best_spec_acc, best_score_acc} ->
+            candidate_assignments = update_assignment_chord(assignments, pad, candidate_spec)
+            candidate_score = objective_score_for_assignments(socket, candidate_assignments)
+
+            if candidate_score < best_score_acc do
+              {candidate_spec, candidate_score}
+            else
+              {best_spec_acc, best_score_acc}
+            end
+          end
+        )
+
+      current_spec = current_chord_spec(assignments, pad)
+      improved = best_score + 1.0e-9 < current_score and best_spec != current_spec
+
+      updated_assignments =
+        if improved do
+          update_assignment_chord(assignments, pad, best_spec)
+        else
+          assignments
+        end
+
+      next_pad_index = rem(runtime.pad_index + 1, max(length(pad_order), 1))
+
+      no_improvement_steps =
+        if improved do
+          0
+        else
+          runtime.no_improvement_steps + 1
+        end
+
+      converged = no_improvement_steps >= length(pad_order)
+
+      {updated_assignments,
+       %{
+         runtime
+         | pad_index: next_pad_index,
+           no_improvement_steps: no_improvement_steps,
+           converged: converged
+       }}
+    end
+  end
+
+  defp objective_score_for_assignments(socket, assignments) do
+    materialize_optimization_step(
+      0,
+      assignments,
+      socket.assigns.locked_pads,
+      socket.assigns.cluster_transitions,
+      socket.assigns.inner_cluster_transitions,
+      socket.assigns.pad_candidate_index_lookup,
+      socket.assigns.selected_profile_id
+    )
+    |> Map.get(:aggregate_score, 0.0)
+  end
+
+  defp candidate_specs_for_pad(socket, pad, assignments) do
+    if MapSet.member?(socket.assigns.locked_pads, pad) do
+      case current_chord_spec(assignments, pad) do
+        %ChordSpec{} = chord_spec -> [chord_spec]
+        _ -> []
+      end
+    else
+      case Map.get(socket.assigns.original_assignments, pad) do
+        %ChordMatrix.Pad{chord_spec: %ChordSpec{} = original_spec} ->
+          original_spec
+          |> build_candidates(socket.assigns.selected_profile_id)
+          |> Enum.map(& &1.chord_spec)
+
+        _ ->
+          []
+      end
+    end
+  end
+
+  defp current_chord_spec(assignments, pad) when is_map(assignments) do
+    case Map.get(assignments, pad) do
+      %ChordMatrix.Pad{chord_spec: %ChordSpec{} = chord_spec} -> chord_spec
+      _ -> nil
+    end
+  end
+
+  defp current_chord_spec(_assignments, _pad), do: nil
+
+  defp update_assignment_chord(assignments, pad, %ChordSpec{} = chord_spec)
+       when is_map(assignments) do
+    case Map.get(assignments, pad) do
+      %ChordMatrix.Pad{} = assignment ->
+        Map.put(assignments, pad, %ChordMatrix.Pad{assignment | chord_spec: chord_spec})
+
+      _ ->
+        assignments
+    end
+  end
+
+  defp update_assignment_chord(assignments, _pad, _chord_spec), do: assignments
 
   defp materialize_optimization_step(
          step_number,
@@ -2088,32 +2462,49 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
   defp individual_voicing_cost(notes, voicing_weights)
        when is_list(notes) and is_map(voicing_weights) do
     register_penalty = abs(note_center(notes) - 60.0) / 12.0
-    spacing_penalty = spacing_penalty(notes)
+    spacing_penalty = spacing_penalty(notes, voicing_weights)
     muddiness_penalty = muddiness_penalty(notes)
     density_penalty = density_penalty(notes)
     style_deviation_penalty = 0.0
+    open_span_target = Map.get(voicing_weights, :open_span_target, 12.0)
+    openness_bonus_weight = Map.get(voicing_weights, :openness_bonus, 0.0)
+    openness_bonus = max(0.0, note_span(notes) - open_span_target) / 12.0
 
     Map.get(voicing_weights, :register, 0.0) * register_penalty +
       Map.get(voicing_weights, :spacing, 0.0) * spacing_penalty +
       Map.get(voicing_weights, :muddiness, 0.0) * muddiness_penalty +
       Map.get(voicing_weights, :density, 0.0) * density_penalty +
-      Map.get(voicing_weights, :style_deviation, 0.0) * style_deviation_penalty
+      Map.get(voicing_weights, :style_deviation, 0.0) * style_deviation_penalty -
+      openness_bonus_weight * openness_bonus
   end
 
   defp individual_voicing_cost(_notes, _voicing_weights), do: 0.0
 
-  defp spacing_penalty(notes) when is_list(notes) and length(notes) >= 2 do
+  defp spacing_penalty(notes, voicing_weights) when is_list(notes) and is_map(voicing_weights) do
+    max_adjacent_interval = Map.get(voicing_weights, :max_adjacent_interval_before_penalty, 12.0)
+    spacing_penalty_with_threshold(notes, max_adjacent_interval)
+  end
+
+  defp spacing_penalty(notes, _voicing_weights), do: spacing_penalty_with_threshold(notes, 12.0)
+
+  defp spacing_penalty_with_threshold(notes, max_adjacent_interval)
+       when is_list(notes) and length(notes) >= 2 and is_number(max_adjacent_interval) do
     notes
     |> Enum.chunk_every(2, 1, :discard)
     |> Enum.reduce(0.0, fn [left, right], acc ->
       interval = right - left
       close_penalty = if interval < 3, do: (3 - interval) / 3.0, else: 0.0
-      wide_penalty = if interval > 12, do: (interval - 12) / 12.0, else: 0.0
+
+      wide_penalty =
+        if interval > max_adjacent_interval,
+          do: (interval - max_adjacent_interval) / max(max_adjacent_interval, 1.0),
+          else: 0.0
+
       acc + close_penalty + wide_penalty
     end)
   end
 
-  defp spacing_penalty(_notes), do: 0.0
+  defp spacing_penalty_with_threshold(_notes, _max_adjacent_interval), do: 0.0
 
   defp muddiness_penalty([]), do: 0.0
 
@@ -2390,6 +2781,38 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
           muddiness: 6.0,
           density: 5.0,
           style_deviation: 7.0
+        }
+      },
+      %{
+        id: "very_open_voicings",
+        name: "Very Open Voicings",
+        objective: %{
+          individual_voicing_weight: 1.0,
+          intra_cluster_weight: 1.0,
+          inter_cluster_weight: 1.2,
+          worst_case_transition_weight: 0.6,
+          diversity_weight: 1.1
+        },
+        transition: %{
+          voice_movement: 4.0,
+          common_tone_loss: 3.0,
+          soprano_movement: 4.0,
+          bass_movement: 4.0,
+          voice_crossing: 1.0,
+          spacing_change: 1.0,
+          register_change: 1.5,
+          voice_count_change: 2.0,
+          harmonic_resolution: 4.0
+        },
+        voicing: %{
+          register: 3.0,
+          spacing: 0.8,
+          muddiness: 3.0,
+          density: 0.5,
+          style_deviation: 3.0,
+          openness_bonus: 12.0,
+          open_span_target: 15.0,
+          max_adjacent_interval_before_penalty: 19.0
         }
       },
       %{

@@ -8,19 +8,18 @@
       id: "set_2421",
       name: "Set 1",
       description: "",
-      matrix_ids: [
-        "chord_matrix_2026_12_28_10_28_12_2425",
-        "chord_matrix_2026_12_28_10_35_13_2481"
-      ],
+      matrix_ids: ["chord_matrix_2026_12_28_10_28_12_2425",
+       "chord_matrix_2026_12_28_14_02_42_21952", "chord_matrix_2026_12_28_14_05_54_25770",
+       "chord_matrix_2026_12_29_13_12_57_33150"],
       leader_matrix_id: "chord_matrix_2026_12_28_10_28_12_2425",
       inserted_at: "2026-12-28T10:28:07Z",
-      updated_at: "2026-12-28T13:03:10Z",
+      updated_at: "2026-12-29T13:12:57Z",
       manual_acceptances: %{},
       validity: %{
-        status: :invalid,
+        status: :valid,
         accepted_matrix_ids: [],
-        checked_at: "2026-12-28T13:03:10Z",
-        invalid_matrix_ids: ["chord_matrix_2026_12_28_10_35_13_2481"]
+        checked_at: "2026-12-29T13:12:57Z",
+        invalid_matrix_ids: []
       }
     }
   ],
@@ -28,7 +27,7 @@
   preset_default_pad_sound_mbeats: 4000,
   preset_default_pad_total_duration_mbeats: 4000,
   inserted_at: "2026-12-28T10:28:07Z",
-  updated_at: "2026-12-28T13:03:10Z",
+  updated_at: "2026-12-29T13:13:16Z",
   validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
   active_set_id: "set_2421",
   preset_sets: [
@@ -43,39 +42,61 @@
             blueprint_id: "dynamic_voicing__alternating_wander",
             additional_params: %{
               "direction_mode" => "alternate",
-              "number_of_inversions" => 8,
-              "pressure_attack_mbeats" => 50.0
+              "number_of_inversions" => "8",
+              "pressure_attack_mbeats" => "50.0"
             }
           },
           name: "Default",
           color: nil,
           pad_sound_mbeats: 4000,
-          pad_total_duration_mbeats: 4000
+          pad_total_duration_mbeats: 8000
         },
         %{
           id: "preset_5d0e_2675_2676",
           machine: %{
-            blueprint_id: "strum__steady_strum",
+            blueprint_id: "dynamic_voicing__dynamic_voicing",
             additional_params: %{
-              "pressure_attack_mbeats" => "50.0",
+              "cycle_count" => "1",
+              "direction_mode" => "cycle_up",
+              "number_of_inversions" => "4",
+              "pressure_attack_mbeats" => "0",
               "pressure_curve" => "sine",
-              "velocity" => "100"
+              "pressure_curve_anchor" => "sample",
+              "pressure_curve_cycles_per_bar" => "10.0",
+              "pressure_curve_max" => "0.0",
+              "pressure_curve_min" => "0.0",
+              "pressure_curve_shift_mbeats" => "0.0",
+              "pressure_decay_mbeats" => "280.0",
+              "pressure_mode" => "add",
+              "pressure_release_mbeats" => "120.0",
+              "pressure_sustain_level" => "0.68"
             }
           },
           name: "Preset 5D0E",
           color: nil,
           pad_sound_mbeats: 4000,
           pad_total_duration_mbeats: 8000
+        },
+        %{
+          id: "strum_25968_25969",
+          machine: %{
+            blueprint_id: "strum__steady_strum",
+            additional_params: %{
+              "pressure_attack_mbeats" => "0",
+              "pressure_curve" => "sine",
+              "velocity" => "100"
+            }
+          },
+          name: "strum",
+          color: nil,
+          pad_sound_mbeats: 4000,
+          pad_total_duration_mbeats: 8000
         }
       ],
-      active_preset_id: "preset_5d0e_2675_2676",
+      active_preset_id: "strum_25968_25969",
       inserted_at: "2026-12-28T10:28:07Z",
-      updated_at: "2026-12-28T12:48:29Z",
-      validity: %{
-        status: :invalid,
-        checked_at: "2026-12-28T12:48:29Z",
-        invalid_preset_ids: ["preset_5d0e_2675_2676"]
-      },
+      updated_at: "2026-12-29T13:13:16Z",
+      validity: %{status: :valid, checked_at: "2026-12-28T20:28:40Z", invalid_preset_ids: []},
       leader_preset_id: "preset_default_2422"
     }
   ],

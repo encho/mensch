@@ -1,6 +1,6 @@
 %{
   id: "chord_matrix_2026_12_28_10_28_12_2425",
-  name: "Matrix 2026-12-28 10:28:12",
+  name: "Blueprint",
   version: 9,
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 2,
@@ -34,6 +34,8 @@
       }
     ],
     active_preset_id: "preset_default_2424",
+    cluster_transitions: [],
+    inner_cluster_transitions: [],
     assignments: %{
       {0, 0} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -406,5 +408,5 @@
     }
   },
   inserted_at: "2026-12-28T10:28:12Z",
-  updated_at: "2026-12-28T13:03:10Z"
+  updated_at: "2026-12-28T14:05:03Z"
 }
