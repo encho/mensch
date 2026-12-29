@@ -591,7 +591,10 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
              socket.assigns.inner_cluster_transitions
            ),
          {:ok, _renamed_record} <-
-           ChordMatrices.update_name(cloned_record.id, optimized_matrix_name(matrix_record.name)),
+           ChordMatrices.update_name(
+             cloned_record.id,
+             optimized_matrix_name(socket.assigns.selected_profile_id)
+           ),
          {:ok, _group} <-
            add_matrix_to_group_set(socket.assigns.group_id, target_set_id, cloned_record.id),
          {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group_id) do
@@ -2035,17 +2038,14 @@ defmodule MenschWeb.ChordMatrix.OptimizerLive do
 
   defp add_matrix_to_group_set(_group_id, _set_id, _matrix_id), do: {:error, :invalid_params}
 
-  defp optimized_matrix_name(name) when is_binary(name) do
-    trimmed = String.trim(name)
-
-    if trimmed == "" do
-      "Optimized Chord Matrix"
-    else
-      "#{trimmed} (Optimized)"
-    end
+  defp optimized_matrix_name(profile_id) do
+    "#{profile_label(profile_id)} #{short_timestamp()}"
   end
 
-  defp optimized_matrix_name(_name), do: "Optimized Chord Matrix"
+  defp short_timestamp do
+    DateTime.utc_now()
+    |> Calendar.strftime("%Y%m%d-%H%M")
+  end
 
   defp initialize_optimization_runtime(socket) do
     pad_order =
