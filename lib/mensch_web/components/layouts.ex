@@ -38,7 +38,7 @@ defmodule MenschWeb.Layouts do
   attr :nav_active, :atom,
     default: nil,
     doc:
-      "active navbar destination (:chord_lab, :chord_candidates, :progression, :chord_matrix, :scale_lab, or :scale_chord_lab)"
+      "active navbar destination (:chord_lab, :chord_candidates, :progression, :chord_matrix, :arp_experiments, :scale_lab, or :scale_chord_lab)"
 
   attr :bpm, :integer,
     default: nil,
@@ -113,6 +113,17 @@ defmodule MenschWeb.Layouts do
               ]}
             >
               <.icon name="hero-arrow-path-rounded-square" class="size-4" />
+            </.link>
+            <.link
+              navigate={~p"/arp-experiments"}
+              title="ARP Experiments"
+              aria-label="ARP Experiments"
+              class={[
+                "ui-radius-btn relative flex size-9 items-center justify-center border text-white/70 transition-colors duration-150",
+                nav_button_class(@nav_active == :arp_experiments)
+              ]}
+            >
+              <.icon name="hero-adjustments-horizontal" class="size-4" />
             </.link>
             <.link
               navigate={~p"/chord-lab"}

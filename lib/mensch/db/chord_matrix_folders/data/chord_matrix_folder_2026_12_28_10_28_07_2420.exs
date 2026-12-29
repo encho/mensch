@@ -8,10 +8,14 @@
       id: "set_2421",
       name: "Set 1",
       description: "",
-      matrix_ids: ["chord_matrix_2026_12_28_10_28_12_2425",
-       "chord_matrix_2026_12_28_14_02_42_21952", "chord_matrix_2026_12_28_14_05_54_25770",
-       "chord_matrix_2026_12_29_13_12_57_33150", "chord_matrix_2026_12_29_13_17_24_34811",
-       "chord_matrix_2026_12_29_13_20_07_43347"],
+      matrix_ids: [
+        "chord_matrix_2026_12_28_10_28_12_2425",
+        "chord_matrix_2026_12_28_14_02_42_21952",
+        "chord_matrix_2026_12_28_14_05_54_25770",
+        "chord_matrix_2026_12_29_13_12_57_33150",
+        "chord_matrix_2026_12_29_13_17_24_34811",
+        "chord_matrix_2026_12_29_13_20_07_43347"
+      ],
       leader_matrix_id: "chord_matrix_2026_12_28_10_28_12_2425",
       inserted_at: "2026-12-28T10:28:07Z",
       updated_at: "2026-12-29T13:20:07Z",
