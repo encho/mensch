@@ -6,10 +6,19 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   alias Mensch.ChordMatrixPadPlayer
   alias Mensch.ChordProgressions
   alias Mensch.Harmony.ChordMatrix
+  alias Mensch.Harmony.ChordProgression
   alias Mensch.Harmony.ChordSpec
   alias Mensch.Harmony.ChordSpec.Parameters, as: ChordSpecParameters
+  alias Mensch.Harmony.Progression.Middleware.AppendChord
+  alias Mensch.Harmony.Progression.Middleware.AppendScaleGeneratedChords
+  alias Mensch.Harmony.Progression.Middleware.DeleteChordsFromProgression
+  alias Mensch.Harmony.Progression.Middleware.EnsureBassAscending
+  alias Mensch.Harmony.Progression.Middleware.ReorderChordProgression
+  alias Mensch.Harmony.Progression.Middleware.TransposeAll
   alias Mensch.Harmony.Resolver
   alias Mensch.PerformanceAssembler
+  alias Mensch.Scale
+  alias Mensch.Scale.ScaleRegistry
   alias Mensch.SampleContext
   alias Mensch.SampleBlueprint
   alias Mensch.SampleDb
@@ -28,6 +37,37 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
   @default_rows 2
   @default_columns 8
+  @specify_progression_transform_ids [
+    "ensure_bass_ascending",
+    "transpose_all",
+    "reorder_chord_progression",
+    "delete_chords_from_progression",
+    "append_chord",
+    "append_scale_generated_chords"
+  ]
+  @pitch_classes [
+    :c,
+    :c_sharp,
+    :d,
+    :d_sharp,
+    :e,
+    :f,
+    :f_sharp,
+    :g,
+    :g_sharp,
+    :a,
+    :a_sharp,
+    :b,
+    :d_flat,
+    :e_flat,
+    :g_flat,
+    :a_flat,
+    :b_flat
+  ]
+  @pitch_class_from_param Map.new(@pitch_classes, fn pitch_class ->
+                            {Atom.to_string(pitch_class), pitch_class}
+                          end)
+  @shape_order [:triad, :seventh, :ninth, :eleventh, :thirteenth, :add6, :six_nine]
   @pad_chord_quality_tiles [
     %{value: "maj", label: "Maj", position: "col-start-1 row-start-1"},
     %{value: "maj6", label: "6", position: "col-start-1 row-start-2"},
@@ -60,6 +100,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     {:ok,
      socket
      |> assign(:midi_status, Mensch.Midi.Connection.status())
+     |> assign(:scale_families, ScaleRegistry.all())
+     |> assign(:chord_strategies, Scale.chord_strategy_options())
      |> assign(:group, nil)
      |> assign(:active_set_id, nil)
      |> assign(:active_preset_set_id, nil)
@@ -140,6 +182,10 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
      |> assign(:show_specify_pad_chord_modal, false)
      |> assign(:specify_pad_chord_form, to_form(default_pad_chord_values(), as: :pad_chord))
      |> assign(:specify_pad_chord_error, nil)
+     |> assign(:show_specify_progression_modal, false)
+     |> assign(:specify_progression_scope, nil)
+     |> assign(:specify_progression_values, default_specify_progression_values())
+     |> assign(:specify_progression_error, nil)
      |> assign(:progressions, ChordProgressions.list_progressions())
      |> assign(:expanded_progression_ids, MapSet.new())
      |> assign(:progression_records, %{})
@@ -2090,6 +2136,634 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   @impl true
+  def handle_event("open_specify_progression_modal_from_context", _params, socket) do
+    socket = assign(socket, :show_board_context_menu, false)
+
+    with {axis, axis_index} when axis in [:row, :column] <-
+           axis_selection(socket.assigns.selected_row, socket.assigns.selected_column),
+         {:ok, selected_matrix} <- selected_matrix_record(socket) do
+      initial_values =
+        build_specify_progression_values_from_selection(selected_matrix, axis, axis_index)
+
+      {:noreply,
+       socket
+       |> assign(:show_specify_progression_modal, true)
+       |> assign(:specify_progression_scope, {axis, axis_index})
+       |> assign(:specify_progression_values, initial_values)
+       |> assign(:specify_progression_error, nil)}
+    else
+      nil ->
+        {:noreply, put_flash(socket, :error, "Select a row or column first")}
+
+      {:error, reason} ->
+        {:noreply,
+         put_flash(socket, :error, "Failed to open progression editor: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("close_specify_progression_modal", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_specify_progression_modal, false)
+     |> assign(:specify_progression_scope, nil)
+     |> assign(:specify_progression_error, nil)}
+  end
+
+  @impl true
+  def handle_event("specify_progression_change", %{"specify_progression" => params}, socket) do
+    current_values = socket.assigns.specify_progression_values
+
+    {:noreply,
+     socket
+     |> assign(
+       :specify_progression_values,
+       normalize_specify_progression_values(params, current_values)
+     )
+     |> assign(:specify_progression_error, nil)}
+  end
+
+  @impl true
+  def handle_event("add_specify_progression_transform", params, socket) do
+    values = socket.assigns.specify_progression_values
+
+    transform_id =
+      params
+      |> Map.get("transform_id", "append_chord")
+      |> normalize_specify_progression_transform_id()
+
+    stage_index =
+      Map.get(params, "stage_index", max(length(Map.get(values, "transforms", [])) - 1, 0))
+
+    transforms =
+      Map.get(values, "transforms", [])
+      |> insert_specify_progression_transform_after_stage(
+        stage_index,
+        default_specify_progression_transform(transform_id)
+      )
+
+    {:noreply,
+     socket
+     |> assign(:specify_progression_values, Map.put(values, "transforms", transforms))
+     |> assign(:specify_progression_error, nil)}
+  end
+
+  @impl true
+  def handle_event("remove_specify_progression_transform", %{"index" => index}, socket) do
+    values = socket.assigns.specify_progression_values
+    transforms = Map.get(values, "transforms", [])
+
+    updated_transforms =
+      case parse_non_negative_integer(index) do
+        {:ok, parsed} ->
+          transforms
+          |> Enum.with_index()
+          |> Enum.reject(fn {_transform, transform_index} -> transform_index == parsed end)
+          |> Enum.map(&elem(&1, 0))
+
+        _ ->
+          transforms
+      end
+
+    {:noreply,
+     socket
+     |> assign(:specify_progression_values, Map.put(values, "transforms", updated_transforms))
+     |> assign(:specify_progression_error, nil)}
+  end
+
+  @impl true
+  def handle_event(
+        "set_specify_progression_transform_pitch_class",
+        %{"index" => index, "field" => field, "pitch_class" => pitch_class},
+        socket
+      ) do
+    updated_values =
+      update_specify_progression_transform_opts(
+        socket.assigns.specify_progression_values,
+        index,
+        fn opts ->
+          chord = Map.get(opts, "chord", default_pad_chord_values())
+
+          case field do
+            "root" ->
+              case pad_chord_pitch_class_from_keyboard(pitch_class) do
+                nil ->
+                  opts
+
+                root ->
+                  Map.put(
+                    opts,
+                    "chord",
+                    normalize_single_pad_chord_values(Map.put(chord, "root", root))
+                  )
+              end
+
+            "foreign_bass_pitch_class" ->
+              updated_foreign_bass =
+                case pitch_class do
+                  "" -> ""
+                  nil -> ""
+                  value -> pad_chord_pitch_class_from_keyboard(value) || ""
+                end
+
+              Map.put(
+                opts,
+                "chord",
+                normalize_single_pad_chord_values(
+                  Map.put(chord, "foreign_bass_pitch_class", updated_foreign_bass)
+                )
+              )
+
+            _ ->
+              opts
+          end
+        end
+      )
+
+    {:noreply,
+     socket
+     |> assign(:specify_progression_values, updated_values)
+     |> assign(:specify_progression_error, nil)}
+  end
+
+  @impl true
+  def handle_event(
+        "set_specify_progression_transform_quality",
+        %{"index" => index, "quality" => quality},
+        socket
+      ) do
+    updated_values =
+      update_specify_progression_transform_opts(
+        socket.assigns.specify_progression_values,
+        index,
+        fn opts ->
+          if quality in pad_chord_quality_values() do
+            chord = Map.get(opts, "chord", default_pad_chord_values())
+            Map.put(opts, "chord", Map.put(chord, "quality", quality))
+          else
+            opts
+          end
+        end
+      )
+
+    {:noreply,
+     socket
+     |> assign(:specify_progression_values, updated_values)
+     |> assign(:specify_progression_error, nil)}
+  end
+
+  @impl true
+  def handle_event(
+        "set_specify_progression_transform_integer",
+        %{"index" => index, "field" => field, "value" => value},
+        socket
+      ) do
+    updated_values =
+      update_specify_progression_transform_opts(
+        socket.assigns.specify_progression_values,
+        index,
+        fn opts ->
+          if field in [
+               "octave",
+               "inversion",
+               "foreign_bass_octave",
+               "center_note",
+               "range_min",
+               "range_max",
+               "voice_count"
+             ] do
+            chord = Map.get(opts, "chord", default_pad_chord_values())
+
+            Map.put(
+              opts,
+              "chord",
+              normalize_single_pad_chord_values(Map.put(chord, field, to_string(value || "")))
+            )
+          else
+            opts
+          end
+        end
+      )
+
+    {:noreply,
+     socket
+     |> assign(:specify_progression_values, updated_values)
+     |> assign(:specify_progression_error, nil)}
+  end
+
+  @impl true
+  def handle_event(
+        "set_specify_progression_transform_mode",
+        %{"index" => index, "field" => field, "value" => value},
+        socket
+      ) do
+    updated_values =
+      update_specify_progression_transform_opts(
+        socket.assigns.specify_progression_values,
+        index,
+        fn opts ->
+          valid_values = %{
+            "foreign_bass_mode" => ["relative", "absolute"],
+            "inversion_resolution_mode" => ["per_step_centered", "anchor_then_wander"],
+            "voicing_type" => ["close", "open"],
+            "doubling" => MapSet.to_list(pad_chord_doubling_values())
+          }
+
+          allowed = Map.get(valid_values, field, [])
+
+          if value in allowed do
+            chord = Map.get(opts, "chord", default_pad_chord_values())
+
+            Map.put(
+              opts,
+              "chord",
+              normalize_single_pad_chord_values(Map.put(chord, field, value))
+            )
+          else
+            opts
+          end
+        end
+      )
+
+    {:noreply,
+     socket
+     |> assign(:specify_progression_values, updated_values)
+     |> assign(:specify_progression_error, nil)}
+  end
+
+  @impl true
+  def handle_event(
+        "set_specify_progression_transform_voice_count_auto",
+        %{"index" => index},
+        socket
+      ) do
+    updated_values =
+      update_specify_progression_transform_opts(
+        socket.assigns.specify_progression_values,
+        index,
+        fn opts ->
+          chord = Map.get(opts, "chord", default_pad_chord_values())
+
+          Map.put(
+            opts,
+            "chord",
+            normalize_single_pad_chord_values(Map.put(chord, "voice_count", ""))
+          )
+        end
+      )
+
+    {:noreply,
+     socket
+     |> assign(:specify_progression_values, updated_values)
+     |> assign(:specify_progression_error, nil)}
+  end
+
+  @impl true
+  def handle_event("play_specify_progression_append_transform_chord", %{"index" => index}, socket) do
+    with {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, parsed_index} <- parse_non_negative_integer(index),
+         %{"id" => "append_chord", "opts" => opts} <-
+           Enum.at(
+             Map.get(socket.assigns.specify_progression_values, "transforms", []),
+             parsed_index
+           ),
+         %{} = chord_values <- Map.get(opts, "chord", nil),
+         {:ok, chord_spec} <- pad_chord_spec_from_values(chord_values),
+         {:ok, performance} <-
+           group_pad_performance(selected_matrix, socket.assigns.group, chord_spec) do
+      case ChordMatrixPadPlayer.play_performance(performance) do
+        :ok ->
+          {:noreply,
+           socket
+           |> maybe_refresh_detail_mpe_data()
+           |> put_flash(:info, "Previewing #{ChordSpec.symbol_label(chord_spec)}")}
+
+        {:error, :disconnected} ->
+          {:noreply, put_flash(socket, :error, "MIDI is disconnected")}
+
+        {:error, reason} ->
+          {:noreply, put_flash(socket, :error, "Preview failed: #{inspect(reason)}")}
+      end
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Invalid append chord settings")}
+    end
+  end
+
+  @impl true
+  def handle_event(
+        "move_specify_progression_reorder_chord",
+        %{"index" => index, "position" => position, "direction" => direction},
+        socket
+      ) do
+    updated_values =
+      update_specify_progression_transform_opts(
+        socket.assigns.specify_progression_values,
+        index,
+        fn opts ->
+          transform_index = parse_non_negative_integer_value(index)
+
+          chord_count =
+            case specify_progression_stage_progressions(socket.assigns.specify_progression_values) do
+              {:ok, stage_progressions} ->
+                stage_progressions
+                |> Enum.at(transform_index, %ChordProgression{
+                  name: "",
+                  description: "",
+                  chords: []
+                })
+                |> Map.get(:chords, [])
+                |> length()
+
+              _ ->
+                0
+            end
+
+          order = normalize_reorder_order(Map.get(opts, "order"), chord_count)
+
+          moved_order =
+            move_item_by_position(
+              order,
+              parse_non_negative_integer_value(position),
+              if(direction == "up", do: -1, else: 1)
+            )
+
+          Map.put(opts, "order", moved_order)
+        end
+      )
+
+    {:noreply,
+     socket
+     |> assign(:specify_progression_values, updated_values)
+     |> assign(:specify_progression_error, nil)}
+  end
+
+  @impl true
+  def handle_event(
+        "toggle_specify_progression_delete_chord",
+        %{"index" => index, "chord_index" => chord_index},
+        socket
+      ) do
+    updated_values =
+      update_specify_progression_transform_opts(
+        socket.assigns.specify_progression_values,
+        index,
+        fn opts ->
+          transform_index = parse_non_negative_integer_value(index)
+
+          chord_count =
+            case specify_progression_stage_progressions(socket.assigns.specify_progression_values) do
+              {:ok, stage_progressions} ->
+                stage_progressions
+                |> Enum.at(transform_index, %ChordProgression{
+                  name: "",
+                  description: "",
+                  chords: []
+                })
+                |> Map.get(:chords, [])
+                |> length()
+
+              _ ->
+                0
+            end
+
+          deleted_indices =
+            normalize_deleted_indices(Map.get(opts, "deleted_indices"), chord_count)
+
+          parsed_chord_index = parse_non_negative_integer_value(chord_index)
+
+          updated_deleted_indices =
+            if parsed_chord_index in deleted_indices do
+              Enum.reject(deleted_indices, &(&1 == parsed_chord_index))
+            else
+              normalize_deleted_indices(deleted_indices ++ [parsed_chord_index], chord_count)
+            end
+
+          Map.put(opts, "deleted_indices", updated_deleted_indices)
+        end
+      )
+
+    {:noreply,
+     socket
+     |> assign(:specify_progression_values, updated_values)
+     |> assign(:specify_progression_error, nil)}
+  end
+
+  @impl true
+  def handle_event("play_specify_progression_chord", %{"index" => index}, socket) do
+    with {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, parsed_index} <- parse_non_negative_integer(index),
+         %{} = chord_values <-
+           Enum.at(Map.get(socket.assigns.specify_progression_values, "chords", []), parsed_index),
+         {:ok, chord_spec} <- pad_chord_spec_from_values(chord_values),
+         {:ok, performance} <-
+           group_pad_performance(selected_matrix, socket.assigns.group, chord_spec) do
+      case ChordMatrixPadPlayer.play_performance(performance) do
+        :ok ->
+          {:noreply,
+           socket
+           |> maybe_refresh_detail_mpe_data()
+           |> put_flash(:info, "Previewing #{ChordSpec.symbol_label(chord_spec)}")}
+
+        {:error, :disconnected} ->
+          {:noreply, put_flash(socket, :error, "MIDI is disconnected")}
+
+        {:error, reason} ->
+          {:noreply, put_flash(socket, :error, "Preview failed: #{inspect(reason)}")}
+      end
+    else
+      {:error, :invalid_integer} ->
+        {:noreply, put_flash(socket, :error, "Invalid chord index")}
+
+      {:error, reason} when is_binary(reason) ->
+        {:noreply, put_flash(socket, :error, "Preview failed: #{reason}")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Preview failed: #{inspect(reason)}")}
+
+      nil ->
+        {:noreply, put_flash(socket, :error, "Chord not found")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Unable to preview chord")}
+    end
+  end
+
+  @impl true
+  def handle_event(
+        "play_specify_progression_stage_chord",
+        %{"stage_index" => stage_index, "chord_index" => chord_index},
+        socket
+      ) do
+    with {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, parsed_stage_index} <- parse_non_negative_integer(stage_index),
+         {:ok, parsed_chord_index} <- parse_non_negative_integer(chord_index),
+         {:ok, stage_progressions} <-
+           specify_progression_stage_progressions(socket.assigns.specify_progression_values),
+         %ChordProgression{chords: chords} <- Enum.at(stage_progressions, parsed_stage_index),
+         %ChordSpec{} = chord_spec <- Enum.at(chords, parsed_chord_index),
+         {:ok, performance} <-
+           group_pad_performance(selected_matrix, socket.assigns.group, chord_spec) do
+      case ChordMatrixPadPlayer.play_performance(performance) do
+        :ok ->
+          {:noreply,
+           socket
+           |> maybe_refresh_detail_mpe_data()
+           |> put_flash(:info, "Previewing #{ChordSpec.symbol_label(chord_spec)}")}
+
+        {:error, :disconnected} ->
+          {:noreply, put_flash(socket, :error, "MIDI is disconnected")}
+
+        {:error, reason} ->
+          {:noreply, put_flash(socket, :error, "Preview failed: #{inspect(reason)}")}
+      end
+    else
+      {:error, :invalid_integer} ->
+        {:noreply, put_flash(socket, :error, "Invalid stage or chord index")}
+
+      {:error, reason} when is_binary(reason) ->
+        {:noreply, put_flash(socket, :error, "Preview failed: #{reason}")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Preview failed: #{inspect(reason)}")}
+
+      nil ->
+        {:noreply, put_flash(socket, :error, "Chord not found")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Unable to preview chord")}
+    end
+  end
+
+  @impl true
+  def handle_event("apply_specify_progression_to_matrix", _params, socket) do
+    with {axis, axis_index} when axis in [:row, :column] <-
+           socket.assigns.specify_progression_scope,
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, stage_progressions} <-
+           specify_progression_stage_progressions(socket.assigns.specify_progression_values),
+         %ChordProgression{chords: chord_specs} <- List.last(stage_progressions),
+         true <- chord_specs != [],
+         progression_name <- specify_progression_name(socket.assigns.specify_progression_values) do
+      progression = %{name: progression_name, chords: chord_specs}
+      progression_id = "manual:#{System.unique_integer([:positive])}"
+      total_chords = length(chord_specs)
+      capacity = axis_capacity(selected_matrix, axis)
+
+      {:noreply, updated_socket} =
+        persist_progression_assignment(
+          socket,
+          selected_matrix,
+          progression_id,
+          progression,
+          axis,
+          axis_index,
+          total_chords,
+          capacity
+        )
+
+      {:noreply,
+       updated_socket
+       |> assign(:show_specify_progression_modal, false)
+       |> assign(:specify_progression_scope, nil)
+       |> assign(:specify_progression_error, nil)}
+    else
+      false ->
+        {:noreply, assign(socket, :specify_progression_error, "Add at least one valid chord")}
+
+      {:error, {:invalid_chord, index, reason}} ->
+        {:noreply,
+         assign(
+           socket,
+           :specify_progression_error,
+           "Chord #{index + 1} is invalid: #{format_specify_progression_reason(reason)}"
+         )}
+
+      {:error, {:invalid_transform, index, reason}} ->
+        {:noreply,
+         assign(
+           socket,
+           :specify_progression_error,
+           "Transform #{index + 1} is invalid: #{format_specify_progression_reason(reason)}"
+         )}
+
+      {:error, reason} when is_binary(reason) ->
+        {:noreply, assign(socket, :specify_progression_error, reason)}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, :specify_progression_error, "Apply failed: #{inspect(reason)}")}
+
+      _ ->
+        {:noreply, assign(socket, :specify_progression_error, "Select a row or column first")}
+    end
+  end
+
+  @impl true
+  def handle_event(
+        "apply_specify_progression_stage_to_matrix",
+        %{"stage_index" => stage_index},
+        socket
+      ) do
+    with {axis, axis_index} when axis in [:row, :column] <-
+           socket.assigns.specify_progression_scope,
+         {:ok, selected_matrix} <- selected_matrix_record(socket),
+         {:ok, parsed_stage_index} <- parse_non_negative_integer(stage_index),
+         {:ok, stage_progressions} <-
+           specify_progression_stage_progressions(socket.assigns.specify_progression_values),
+         %ChordProgression{chords: chord_specs} <- Enum.at(stage_progressions, parsed_stage_index),
+         true <- chord_specs != [],
+         progression_name <-
+           "#{specify_progression_name(socket.assigns.specify_progression_values)} · stage #{parsed_stage_index}" do
+      progression = %{name: progression_name, chords: chord_specs}
+      progression_id = "manual:#{System.unique_integer([:positive])}"
+      total_chords = length(chord_specs)
+      capacity = axis_capacity(selected_matrix, axis)
+
+      {:noreply, updated_socket} =
+        persist_progression_assignment(
+          socket,
+          selected_matrix,
+          progression_id,
+          progression,
+          axis,
+          axis_index,
+          total_chords,
+          capacity
+        )
+
+      {:noreply,
+       updated_socket
+       |> assign(:show_specify_progression_modal, false)
+       |> assign(:specify_progression_scope, nil)
+       |> assign(:specify_progression_error, nil)}
+    else
+      {:error, {:invalid_transform, index, reason}} ->
+        {:noreply,
+         assign(
+           socket,
+           :specify_progression_error,
+           "Transform #{index + 1} is invalid: #{format_specify_progression_reason(reason)}"
+         )}
+
+      false ->
+        {:noreply,
+         assign(socket, :specify_progression_error, "This stage has no chords to apply")}
+
+      {:error, :invalid_integer} ->
+        {:noreply, assign(socket, :specify_progression_error, "Invalid stage index")}
+
+      {:error, reason} when is_binary(reason) ->
+        {:noreply, assign(socket, :specify_progression_error, reason)}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, :specify_progression_error, "Apply failed: #{inspect(reason)}")}
+
+      _ ->
+        {:noreply, assign(socket, :specify_progression_error, "Select a row or column first")}
+    end
+  end
+
+  @impl true
   def handle_event("open_specify_pad_chord_modal_from_context", _params, socket) do
     socket = assign(socket, :show_board_context_menu, false)
 
@@ -3851,6 +4525,22 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       </button>
 
                       <button
+                        :if={
+                          match?(
+                            {axis, _} when axis in [:row, :column],
+                            current_selection_scope(assigns)
+                          )
+                        }
+                        id="context-specify-progression"
+                        type="button"
+                        phx-click="open_specify_progression_modal_from_context"
+                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-600/80 bg-amber-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-400"
+                      >
+                        <span>{progression_context_action_label(assigns)}</span>
+                        <.icon name="hero-list-bullet" class="size-3" />
+                      </button>
+
+                      <button
                         id="context-clear-selection"
                         type="button"
                         phx-click="clear_current_selection"
@@ -5608,6 +6298,974 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
               </div>
             <% end %>
 
+            <%= if @show_specify_progression_modal do %>
+              <% progression_values = @specify_progression_values %>
+              <% progression_transforms = Map.get(progression_values, "transforms", []) %>
+              <% stage_progressions_result =
+                specify_progression_stage_progressions(progression_values) %>
+              <div class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4">
+                <div class="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 class="font-mono text-sm text-zinc-100">
+                        {progression_modal_title(assigns)}
+                      </h4>
+                      <p class="mt-1 font-mono text-xs text-zinc-400">
+                        {selection_scope_label(@specify_progression_scope)}
+                      </p>
+                    </div>
+
+                    <button
+                      id="specify-progression-modal-close"
+                      type="button"
+                      phx-click="close_specify_progression_modal"
+                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <p
+                    :if={is_binary(@specify_progression_error) and @specify_progression_error != ""}
+                    class="mt-3 rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 font-mono text-[11px] text-rose-100"
+                  >
+                    {@specify_progression_error}
+                  </p>
+
+                  <form
+                    id="specify-progression-form"
+                    phx-change="specify_progression_change"
+                    class="mt-3 space-y-3"
+                  >
+                    <%= case stage_progressions_result do %>
+                      <% {:ok, stage_progressions} -> %>
+                        <div class="space-y-4">
+                          <div
+                            :for={
+                              {stage_progression, stage_index} <- Enum.with_index(stage_progressions)
+                            }
+                            class="space-y-3"
+                          >
+                            <div class="ui-radius-table border border-zinc-700/70 bg-zinc-950/55 p-3">
+                              <div class="mb-2 flex items-center justify-between gap-2">
+                                <div>
+                                  <h5 class="font-mono text-xs uppercase tracking-wide text-zinc-300">
+                                    <%= if stage_index == 0 do %>
+                                      Stage 0 - Initial Progression
+                                    <% else %>
+                                      Stage {stage_index} - Result
+                                    <% end %>
+                                  </h5>
+                                  <p class="mt-1 font-mono text-[11px] text-zinc-500">
+                                    <%= if stage_index == 0 do %>
+                                      <%= if stage_progression.chords == [] do %>
+                                        Empty source list. Add transforms to build progressively.
+                                      <% else %>
+                                        Loaded from current row/column assignments.
+                                      <% end %>
+                                    <% else %>
+                                      Built from {specify_progression_transform_label(
+                                        Map.get(
+                                          Enum.at(progression_transforms, stage_index - 1, %{}),
+                                          "id",
+                                          ""
+                                        )
+                                      )}
+                                    <% end %>
+                                  </p>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  phx-click="apply_specify_progression_stage_to_matrix"
+                                  phx-value-stage_index={stage_index}
+                                  disabled={stage_progression.chords == []}
+                                  class="rounded-sm border border-cyan-600/80 bg-cyan-900/25 px-2.5 py-1.5 font-mono text-[11px] text-cyan-100 transition-colors duration-150 enabled:hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  Apply Stage {stage_index} To Chord Matrix
+                                </button>
+                              </div>
+
+                              <div
+                                :if={stage_progression.chords == []}
+                                class="rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-3"
+                              >
+                                <p class="font-mono text-xs text-zinc-400">
+                                  No chords in this stage yet.
+                                </p>
+                              </div>
+
+                              <div :if={stage_progression.chords != []} class="grid gap-2">
+                                <%= for {chord_spec, chord_index} <- Enum.with_index(stage_progression.chords) do %>
+                                  <% chord_values = pad_chord_values_from_spec(chord_spec) %>
+                                  <% preview = pad_chord_preview_result(chord_values) %>
+                                  <% preview_notes = pad_chord_preview_notes(preview) %>
+                                  <div class="rounded-sm border border-zinc-800/80 bg-zinc-950/70 p-2">
+                                    <div class="mb-1 flex items-center justify-between">
+                                      <p class="font-mono text-xs text-zinc-200">
+                                        {ChordSpec.symbol_label(chord_spec)}
+                                      </p>
+                                      <button
+                                        type="button"
+                                        phx-click="play_specify_progression_stage_chord"
+                                        phx-value-stage_index={stage_index}
+                                        phx-value-chord_index={chord_index}
+                                        disabled={preview_notes == []}
+                                        class={[
+                                          "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                          preview_notes == [] &&
+                                            "cursor-not-allowed border-zinc-800 bg-zinc-950/70 text-zinc-600 opacity-50",
+                                          preview_notes != [] &&
+                                            "border-emerald-300 bg-emerald-400/20 text-emerald-100 hover:bg-emerald-400/30"
+                                        ]}
+                                      >
+                                        Play
+                                      </button>
+                                    </div>
+                                    <MenschWeb.FullPianoKeyboard.keyboard
+                                      id={"specify-progression-stage-#{stage_index}-#{chord_index}"}
+                                      keys={pad_chord_preview_keyboard_keys(chord_values, preview)}
+                                      height_class="h-24"
+                                      color_mode={:dark}
+                                    />
+                                  </div>
+                                <% end %>
+                              </div>
+                            </div>
+
+                            <%= if stage_index == length(progression_transforms) do %>
+                              <div class="ui-radius-table border border-zinc-700/70 bg-zinc-950/45 p-3">
+                                <h5 class="mb-2 font-mono text-xs uppercase tracking-wide text-zinc-400">
+                                  Transforms
+                                </h5>
+                                <div class="flex flex-wrap items-start gap-3">
+                                  <div
+                                    :for={
+                                      {group, group_index} <-
+                                        Enum.with_index(specify_progression_transform_groups())
+                                    }
+                                    class={[
+                                      "space-y-2",
+                                      group_index > 0 && "border-l border-zinc-700/70 pl-3"
+                                    ]}
+                                  >
+                                    <p class="font-mono text-[11px] uppercase tracking-wide text-zinc-500">
+                                      {group.label}
+                                    </p>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                      <button
+                                        :for={id <- group.ids}
+                                        type="button"
+                                        phx-click="add_specify_progression_transform"
+                                        phx-value-stage_index={stage_index}
+                                        phx-value-transform_id={id}
+                                        title={specify_progression_transform_label(id)}
+                                        class="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-zinc-600 bg-zinc-900/70 text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                                      >
+                                        <.icon
+                                          name={specify_progression_transform_icon(id)}
+                                          class="h-4 w-4"
+                                        />
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            <% end %>
+
+                            <%= if stage_index < length(progression_transforms) do %>
+                              <% transform = Enum.at(progression_transforms, stage_index) %>
+                              <% transform_id = Map.get(transform, "id", "append_chord") %>
+                              <% opts = Map.get(transform, "opts", %{}) %>
+                              <div class="ui-radius-table border border-zinc-700/70 bg-zinc-950/45 p-3">
+                                <div class="mb-2 flex items-center justify-between gap-2">
+                                  <h5 class="font-mono text-xs uppercase tracking-wide text-zinc-300">
+                                    Transform {stage_index + 1}: {specify_progression_transform_label(
+                                      transform_id
+                                    )}
+                                  </h5>
+                                  <button
+                                    type="button"
+                                    phx-click="remove_specify_progression_transform"
+                                    phx-value-index={stage_index}
+                                    class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+
+                                <label class="block space-y-1">
+                                  <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">Type</span>
+                                  <select
+                                    name={"specify_progression[transforms][#{stage_index}][id]"}
+                                    class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
+                                  >
+                                    <option
+                                      :for={id <- specify_progression_transform_ids()}
+                                      value={id}
+                                      selected={id == transform_id}
+                                    >
+                                      {specify_progression_transform_label(id)}
+                                    </option>
+                                  </select>
+                                </label>
+
+                                <%= if transform_id == "append_chord" do %>
+                                  <% append_chord = Map.get(opts, "chord", default_pad_chord_values()) %>
+                                  <% append_min_voice_count =
+                                    pad_chord_minimum_voice_count(append_chord) %>
+                                  <% append_voice_count_slider_value =
+                                    pad_chord_voice_count_slider_value(append_chord) %>
+                                  <% append_preview = pad_chord_preview_result(append_chord) %>
+                                  <% append_preview_notes = pad_chord_preview_notes(append_preview) %>
+                                  <div class="mt-2 space-y-3">
+                                    <input
+                                      type="hidden"
+                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][root]"}
+                                      value={append_chord["root"]}
+                                    />
+                                    <input
+                                      type="hidden"
+                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][quality]"}
+                                      value={append_chord["quality"]}
+                                    />
+                                    <input
+                                      type="hidden"
+                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][foreign_bass_pitch_class]"}
+                                      value={append_chord["foreign_bass_pitch_class"]}
+                                    />
+                                    <input
+                                      type="hidden"
+                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][foreign_bass_mode]"}
+                                      value={append_chord["foreign_bass_mode"]}
+                                    />
+                                    <input
+                                      type="hidden"
+                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][inversion_resolution_mode]"}
+                                      value={append_chord["inversion_resolution_mode"]}
+                                    />
+                                    <input
+                                      type="hidden"
+                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][doubling]"}
+                                      value={append_chord["doubling"]}
+                                    />
+                                    <input
+                                      type="hidden"
+                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][voicing_type]"}
+                                      value={append_chord["voicing_type"]}
+                                    />
+
+                                    <div class="grid gap-4 lg:grid-cols-3">
+                                      <div class="ui-radius-table space-y-3 border border-zinc-700/60 bg-black/30 p-4">
+                                        <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-3">
+                                          <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                            Harmonic Identity
+                                          </h3>
+                                          <p class="font-mono text-[11px] text-zinc-300">
+                                            {pad_chord_identity_summary(append_chord)}
+                                          </p>
+                                        </div>
+
+                                        <div class="space-y-3">
+                                          <MenschWeb.PitchClassKeyboard.mini
+                                            id={"progression-append-root-#{stage_index}"}
+                                            label="Root"
+                                            event="set_specify_progression_transform_pitch_class"
+                                            selected_key={
+                                              pad_chord_selected_root_keyboard_key(append_chord)
+                                            }
+                                            selected_key_color="#9bf25a"
+                                            value_index={stage_index}
+                                            value_field="root"
+                                          />
+
+                                          <div class="space-y-1">
+                                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">Quality</label>
+                                            <div class="rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                              <div class="mb-1 grid grid-cols-5 gap-1">
+                                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Major</span>
+                                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Minor</span>
+                                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dominant</span>
+                                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Suspended</span>
+                                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dim/Aug</span>
+                                              </div>
+
+                                              <div class="grid grid-cols-5 grid-rows-6 gap-1">
+                                                <button
+                                                  :for={tile <- pad_chord_quality_tiles()}
+                                                  type="button"
+                                                  phx-click="set_specify_progression_transform_quality"
+                                                  phx-value-index={stage_index}
+                                                  phx-value-quality={tile.value}
+                                                  class={[
+                                                    "h-9 rounded-md border font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                    tile.position,
+                                                    append_chord["quality"] == tile.value &&
+                                                      "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                    append_chord["quality"] != tile.value &&
+                                                      "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                                  ]}
+                                                  title={tile.value}
+                                                >
+                                                  {tile.label}
+                                                </button>
+                                              </div>
+                                            </div>
+                                          </div>
+                                        </div>
+
+                                        <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                          <MenschWeb.PitchClassKeyboard.mini
+                                            id={"progression-append-foreign-bass-#{stage_index}"}
+                                            label="Foreign Bass Pitch"
+                                            event="set_specify_progression_transform_pitch_class"
+                                            selected_key={
+                                              pad_chord_selected_foreign_bass_keyboard_key(
+                                                append_chord
+                                              )
+                                            }
+                                            selected_key_color="#ff4d6d"
+                                            value_index={stage_index}
+                                            value_field="foreign_bass_pitch_class"
+                                            header_action={true}
+                                            header_action_label="No Foreign Bass"
+                                            header_action_value=""
+                                            clear_label="No Foreign Bass"
+                                          />
+                                        </div>
+                                      </div>
+
+                                      <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-4">
+                                        <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                          <div class="space-y-2">
+                                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                              Bass Placement
+                                            </label>
+                                            <div class="grid grid-cols-2 gap-1">
+                                              <button
+                                                type="button"
+                                                phx-click="set_specify_progression_transform_mode"
+                                                phx-value-index={stage_index}
+                                                phx-value-field="foreign_bass_mode"
+                                                phx-value-value="relative"
+                                                class={[
+                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                  append_chord["foreign_bass_mode"] == "relative" &&
+                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                  append_chord["foreign_bass_mode"] != "relative" &&
+                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                                ]}
+                                              >
+                                                Relative
+                                              </button>
+                                              <button
+                                                type="button"
+                                                phx-click="set_specify_progression_transform_mode"
+                                                phx-value-index={stage_index}
+                                                phx-value-field="foreign_bass_mode"
+                                                phx-value-value="absolute"
+                                                class={[
+                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                  append_chord["foreign_bass_mode"] == "absolute" &&
+                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                  append_chord["foreign_bass_mode"] != "absolute" &&
+                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                                ]}
+                                              >
+                                                Absolute
+                                              </button>
+                                            </div>
+
+                                            <div class="space-y-1">
+                                              <div class="flex items-center justify-between">
+                                                <label
+                                                  for={"progression-append-foreign-bass-octave-#{stage_index}"}
+                                                  class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
+                                                >
+                                                  Bass Octave
+                                                </label>
+                                                <span class="font-mono text-xs text-zinc-200">
+                                                  {append_chord["foreign_bass_octave"]}
+                                                </span>
+                                              </div>
+                                              <input
+                                                id={"progression-append-foreign-bass-octave-#{stage_index}"}
+                                                name={"specify_progression[transforms][#{stage_index}][opts][chord][foreign_bass_octave]"}
+                                                type="number"
+                                                min={
+                                                  if append_chord["foreign_bass_mode"] == "relative",
+                                                    do: "0",
+                                                    else: "-1"
+                                                }
+                                                max="9"
+                                                step="1"
+                                                value={append_chord["foreign_bass_octave"]}
+                                                class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                                              />
+                                            </div>
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-4">
+                                        <div class="space-y-1 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                          <div class="flex items-center justify-between">
+                                            <label
+                                              for={"progression-append-octave-slider-#{stage_index}"}
+                                              class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
+                                            >
+                                              Octave
+                                            </label>
+                                            <span class="font-mono text-xs text-zinc-200">{append_chord[
+                                              "octave"
+                                            ]}</span>
+                                          </div>
+                                          <input
+                                            id={"progression-append-octave-slider-#{stage_index}"}
+                                            name={"specify_progression[transforms][#{stage_index}][opts][chord][octave]"}
+                                            type="range"
+                                            min="-1"
+                                            max="9"
+                                            step="1"
+                                            value={append_chord["octave"]}
+                                            class="w-full accent-emerald-400"
+                                          />
+                                        </div>
+
+                                        <div class="mt-2 space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                            Inversion Control
+                                          </label>
+
+                                          <div class="space-y-1">
+                                            <div class="flex items-center justify-between">
+                                              <label
+                                                for={"progression-append-inversion-slider-#{stage_index}"}
+                                                class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
+                                              >
+                                                Inversion
+                                              </label>
+                                              <span class="font-mono text-xs text-zinc-200">{append_chord[
+                                                "inversion"
+                                              ]}</span>
+                                            </div>
+                                            <input
+                                              id={"progression-append-inversion-slider-#{stage_index}"}
+                                              name={"specify_progression[transforms][#{stage_index}][opts][chord][inversion]"}
+                                              type="range"
+                                              min="-24"
+                                              max="24"
+                                              step="1"
+                                              value={append_chord["inversion"]}
+                                              class="w-full accent-emerald-400"
+                                            />
+                                          </div>
+
+                                          <div class="space-y-1">
+                                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                              Inversion Tracking
+                                            </label>
+                                            <div class="grid grid-cols-2 gap-1">
+                                              <button
+                                                type="button"
+                                                phx-click="set_specify_progression_transform_mode"
+                                                phx-value-index={stage_index}
+                                                phx-value-field="inversion_resolution_mode"
+                                                phx-value-value="per_step_centered"
+                                                class={[
+                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                  append_chord["inversion_resolution_mode"] ==
+                                                    "per_step_centered" &&
+                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                  append_chord["inversion_resolution_mode"] !=
+                                                    "per_step_centered" &&
+                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                                ]}
+                                              >
+                                                Per-step centered
+                                              </button>
+                                              <button
+                                                type="button"
+                                                phx-click="set_specify_progression_transform_mode"
+                                                phx-value-index={stage_index}
+                                                phx-value-field="inversion_resolution_mode"
+                                                phx-value-value="anchor_then_wander"
+                                                class={[
+                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                  append_chord["inversion_resolution_mode"] ==
+                                                    "anchor_then_wander" &&
+                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                  append_chord["inversion_resolution_mode"] !=
+                                                    "anchor_then_wander" &&
+                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                                ]}
+                                              >
+                                                Anchor then wander
+                                              </button>
+                                            </div>
+                                          </div>
+                                        </div>
+
+                                        <div class="mt-2 space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                            Voicing Control
+                                          </label>
+
+                                          <div class="space-y-1">
+                                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                              Voicing Type
+                                            </label>
+                                            <div class="grid grid-cols-2 gap-1">
+                                              <button
+                                                type="button"
+                                                phx-click="set_specify_progression_transform_mode"
+                                                phx-value-index={stage_index}
+                                                phx-value-field="voicing_type"
+                                                phx-value-value="close"
+                                                class={[
+                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                  append_chord["voicing_type"] == "close" &&
+                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                  append_chord["voicing_type"] != "close" &&
+                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                                ]}
+                                              >
+                                                Close
+                                              </button>
+                                              <button
+                                                type="button"
+                                                phx-click="set_specify_progression_transform_mode"
+                                                phx-value-index={stage_index}
+                                                phx-value-field="voicing_type"
+                                                phx-value-value="open"
+                                                class={[
+                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                  append_chord["voicing_type"] == "open" &&
+                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                  append_chord["voicing_type"] != "open" &&
+                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                                ]}
+                                              >
+                                                Open
+                                              </button>
+                                            </div>
+                                          </div>
+
+                                          <div class="space-y-1 rounded-sm border border-zinc-700/70 bg-zinc-900/50 p-2">
+                                            <div class="flex items-center justify-between">
+                                              <label
+                                                for={"progression-append-voice-count-slider-#{stage_index}"}
+                                                class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
+                                              >
+                                                Voice Count
+                                              </label>
+                                              <span class="font-mono text-xs text-zinc-200">
+                                                {if append_chord["voice_count"] in [nil, ""],
+                                                  do: "Auto (min #{append_min_voice_count})",
+                                                  else: append_chord["voice_count"]}
+                                              </span>
+                                            </div>
+                                            <input
+                                              id={"progression-append-voice-count-slider-#{stage_index}"}
+                                              name={"specify_progression[transforms][#{stage_index}][opts][chord][voice_count]"}
+                                              type="range"
+                                              min={append_min_voice_count}
+                                              max="12"
+                                              step="1"
+                                              value={append_voice_count_slider_value}
+                                              class="w-full accent-emerald-400"
+                                            />
+                                            <div class="flex items-center justify-between">
+                                              <p class="font-mono text-[10px] text-zinc-500">
+                                                Minimum: {append_min_voice_count}
+                                              </p>
+                                              <button
+                                                type="button"
+                                                phx-click="set_specify_progression_transform_voice_count_auto"
+                                                phx-value-index={stage_index}
+                                                class={[
+                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] transition-colors duration-150",
+                                                  append_chord["voice_count"] in [nil, ""] &&
+                                                    "border-emerald-300 bg-emerald-400/20 text-emerald-100",
+                                                  append_chord["voice_count"] not in [nil, ""] &&
+                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-300 hover:border-zinc-500"
+                                                ]}
+                                              >
+                                                Auto/Min
+                                              </button>
+                                            </div>
+                                          </div>
+
+                                          <div class="space-y-1">
+                                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                              Doubling
+                                            </label>
+                                            <div class="grid grid-cols-2 gap-1">
+                                              <button
+                                                :for={mode <- pad_chord_doubling_modes()}
+                                                type="button"
+                                                phx-click="set_specify_progression_transform_mode"
+                                                phx-value-index={stage_index}
+                                                phx-value-field="doubling"
+                                                phx-value-value={mode.value}
+                                                class={[
+                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                  append_chord["doubling"] == mode.value &&
+                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                  append_chord["doubling"] != mode.value &&
+                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                                ]}
+                                              >
+                                                {mode.label}
+                                              </button>
+                                            </div>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div class="ui-radius-table space-y-3 border border-zinc-700/60 bg-black/30 p-3">
+                                      <div class="flex items-center justify-between gap-2">
+                                        <div class="min-w-0">
+                                          <p class="truncate font-mono text-xs text-zinc-100">
+                                            <%= case pad_chord_spec_from_values(append_chord) do %>
+                                              <% {:ok, chord_spec} -> %>
+                                                {ChordSpec.symbol_label(chord_spec)}
+                                              <% _ -> %>
+                                                Preview unavailable
+                                            <% end %>
+                                          </p>
+                                        </div>
+
+                                        <button
+                                          type="button"
+                                          phx-click="play_specify_progression_append_transform_chord"
+                                          phx-value-index={stage_index}
+                                          disabled={append_preview_notes == []}
+                                          class="rounded-sm border border-emerald-300 bg-emerald-400/20 px-3 py-1.5 font-mono text-xs font-semibold text-emerald-100 transition-colors duration-150 enabled:hover:bg-emerald-400/30 disabled:cursor-not-allowed disabled:opacity-40"
+                                        >
+                                          Play Chord
+                                        </button>
+                                      </div>
+
+                                      <div class="space-y-2">
+                                        <div class="flex items-center justify-between gap-3 font-mono text-[11px] text-zinc-300">
+                                          <label
+                                            for={"progression-append-range-min-slider-#{stage_index}"}
+                                            class="text-zinc-300"
+                                          >
+                                            Register
+                                          </label>
+                                          <div class="grid grid-cols-3 gap-3 text-right">
+                                            <span>{pad_chord_slider_note_text(
+                                              append_chord,
+                                              "range_min",
+                                              21
+                                            )}</span>
+                                            <span>{pad_chord_slider_note_text(
+                                              append_chord,
+                                              "center_note",
+                                              60
+                                            )}</span>
+                                            <span>{pad_chord_slider_note_text(
+                                              append_chord,
+                                              "range_max",
+                                              108
+                                            )}</span>
+                                          </div>
+                                        </div>
+
+                                        <div class="register-slider-shell relative h-8">
+                                          <div class="absolute inset-y-0 left-[0.5682%] right-[0.5682%]">
+                                            <div class="pointer-events-none absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 rounded bg-zinc-700/70">
+                                            </div>
+                                            <div
+                                              class="pointer-events-none absolute top-1/2 h-2 -translate-y-1/2 rounded bg-emerald-300/55"
+                                              style={
+                                                "left: #{pad_chord_slider_note_percent(append_chord, "range_min", 21)}%; width: #{pad_chord_slider_range_width_percent(append_chord)}%;"
+                                              }
+                                            >
+                                            </div>
+                                            <div
+                                              class="pointer-events-none absolute top-1/2 z-10 h-4 w-1.5 -translate-y-1/2 rounded bg-emerald-500"
+                                              style={"left: calc(#{pad_chord_slider_note_percent(append_chord, "center_note", 60)}% - 0.1875rem);"}
+                                            >
+                                            </div>
+
+                                            <input
+                                              id={"progression-append-range-min-slider-#{stage_index}"}
+                                              name={"specify_progression[transforms][#{stage_index}][opts][chord][range_min]"}
+                                              type="range"
+                                              min="21"
+                                              max="108"
+                                              step="1"
+                                              value={
+                                                pad_chord_slider_note_value(
+                                                  append_chord,
+                                                  "range_min",
+                                                  21
+                                                )
+                                              }
+                                              class="register-range-input register-range-min absolute inset-0"
+                                            />
+                                            <input
+                                              id={"progression-append-center-note-slider-#{stage_index}"}
+                                              name={"specify_progression[transforms][#{stage_index}][opts][chord][center_note]"}
+                                              type="range"
+                                              min="21"
+                                              max="108"
+                                              step="1"
+                                              value={
+                                                pad_chord_slider_note_value(
+                                                  append_chord,
+                                                  "center_note",
+                                                  60
+                                                )
+                                              }
+                                              class="register-range-input register-range-center absolute inset-0"
+                                            />
+                                            <input
+                                              id={"progression-append-range-max-slider-#{stage_index}"}
+                                              name={"specify_progression[transforms][#{stage_index}][opts][chord][range_max]"}
+                                              type="range"
+                                              min="21"
+                                              max="108"
+                                              step="1"
+                                              value={
+                                                pad_chord_slider_note_value(
+                                                  append_chord,
+                                                  "range_max",
+                                                  108
+                                                )
+                                              }
+                                              class="register-range-input register-range-max absolute inset-0"
+                                            />
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <MenschWeb.FullPianoKeyboard.keyboard
+                                        id={"specify-progression-append-preview-#{stage_index}"}
+                                        keys={
+                                          pad_chord_preview_keyboard_keys(
+                                            append_chord,
+                                            append_preview
+                                          )
+                                        }
+                                        height_class="h-36"
+                                        color_mode={:dark}
+                                      />
+                                    </div>
+                                  </div>
+                                <% end %>
+
+                                <%= if transform_id == "append_scale_generated_chords" do %>
+                                  <% family_options =
+                                    source_scale_family_options(@scale_families, opts) %>
+                                  <% mode_options = source_scale_mode_options(@scale_families, opts) %>
+                                  <% strategy_options =
+                                    source_strategy_options(@chord_strategies, opts) %>
+                                  <% shape_options = source_shape_options(@chord_strategies, opts) %>
+                                  <div class="mt-2 grid gap-2 md:grid-cols-2">
+                                    <input
+                                      type="text"
+                                      name={"specify_progression[transforms][#{stage_index}][opts][tonic]"}
+                                      value={Map.get(opts, "tonic", "c")}
+                                      placeholder="Tonic"
+                                      class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
+                                    />
+                                    <select
+                                      name={"specify_progression[transforms][#{stage_index}][opts][family]"}
+                                      class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
+                                    >
+                                      <option
+                                        :for={item <- family_options}
+                                        value={item.value}
+                                        selected={item.selected}
+                                      >
+                                        {item.label}
+                                      </option>
+                                    </select>
+                                    <select
+                                      name={"specify_progression[transforms][#{stage_index}][opts][scale_mode]"}
+                                      class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
+                                    >
+                                      <option
+                                        :for={item <- mode_options}
+                                        value={item.value}
+                                        selected={item.selected}
+                                      >
+                                        {item.label}
+                                      </option>
+                                    </select>
+                                    <select
+                                      name={"specify_progression[transforms][#{stage_index}][opts][strategy]"}
+                                      class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
+                                    >
+                                      <option
+                                        :for={item <- strategy_options}
+                                        value={item.value}
+                                        selected={item.selected}
+                                      >
+                                        {item.label}
+                                      </option>
+                                    </select>
+                                    <select
+                                      name={"specify_progression[transforms][#{stage_index}][opts][shape]"}
+                                      class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100 md:col-span-2"
+                                    >
+                                      <option
+                                        :for={item <- shape_options}
+                                        value={item.value}
+                                        selected={item.selected}
+                                      >
+                                        {item.label}
+                                      </option>
+                                    </select>
+                                  </div>
+                                <% end %>
+
+                                <%= if transform_id == "transpose_all" do %>
+                                  <label class="mt-2 block space-y-1">
+                                    <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">Semitones</span>
+                                    <input
+                                      type="number"
+                                      name={"specify_progression[transforms][#{stage_index}][opts][semitones]"}
+                                      value={Map.get(opts, "semitones", 12)}
+                                      class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
+                                    />
+                                  </label>
+                                <% end %>
+
+                                <%= if transform_id == "ensure_bass_ascending" do %>
+                                  <label class="mt-2 inline-flex items-center gap-2 font-mono text-xs text-zinc-200">
+                                    <input
+                                      type="checkbox"
+                                      name={"specify_progression[transforms][#{stage_index}][opts][include_foreign_bass]"}
+                                      value="true"
+                                      checked={
+                                        Map.get(opts, "include_foreign_bass", false) in [
+                                          true,
+                                          "true",
+                                          "1",
+                                          1,
+                                          "on"
+                                        ]
+                                      }
+                                      class="size-3 rounded border border-zinc-700 bg-zinc-950 text-cyan-400"
+                                    /> Include Foreign Bass
+                                  </label>
+                                <% end %>
+
+                                <%= if transform_id == "reorder_chord_progression" do %>
+                                  <% order =
+                                    normalize_reorder_order(
+                                      Map.get(opts, "order", []),
+                                      length(stage_progression.chords)
+                                    ) %>
+                                  <div class="mt-2 space-y-2">
+                                    <div
+                                      :for={
+                                        {chord_spec, position} <-
+                                          Enum.with_index(
+                                            Enum.map(order, &Enum.at(stage_progression.chords, &1))
+                                          )
+                                      }
+                                      :if={is_struct(chord_spec, ChordSpec)}
+                                      class="flex items-center gap-2 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2"
+                                    >
+                                      <span class="w-6 text-center font-mono text-xs text-zinc-400">{position +
+                                        1}</span>
+                                      <span class="min-w-0 flex-1 truncate font-mono text-xs text-zinc-100">{ChordSpec.symbol_label(
+                                        chord_spec
+                                      )}</span>
+                                      <button
+                                        type="button"
+                                        phx-click="move_specify_progression_reorder_chord"
+                                        phx-value-index={stage_index}
+                                        phx-value-position={position}
+                                        phx-value-direction="up"
+                                        disabled={position == 0}
+                                        class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 enabled:hover:border-zinc-500 disabled:opacity-40"
+                                      >Up</button>
+                                      <button
+                                        type="button"
+                                        phx-click="move_specify_progression_reorder_chord"
+                                        phx-value-index={stage_index}
+                                        phx-value-position={position}
+                                        phx-value-direction="down"
+                                        disabled={position == length(order) - 1}
+                                        class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 enabled:hover:border-zinc-500 disabled:opacity-40"
+                                      >Down</button>
+                                    </div>
+                                  </div>
+                                <% end %>
+
+                                <%= if transform_id == "delete_chords_from_progression" do %>
+                                  <% deleted_indices =
+                                    normalize_deleted_indices(
+                                      Map.get(opts, "deleted_indices", []),
+                                      length(stage_progression.chords)
+                                    ) %>
+                                  <div class="mt-2 space-y-2">
+                                    <div
+                                      :for={
+                                        {chord_spec, chord_idx} <-
+                                          Enum.with_index(stage_progression.chords)
+                                      }
+                                      class={[
+                                        "flex items-center gap-2 rounded-sm border p-2",
+                                        chord_idx in deleted_indices &&
+                                          "border-rose-700/70 bg-rose-950/20",
+                                        chord_idx not in deleted_indices &&
+                                          "border-zinc-700/70 bg-zinc-950/70"
+                                      ]}
+                                    >
+                                      <span class="w-6 text-center font-mono text-xs text-zinc-400">{chord_idx +
+                                        1}</span>
+                                      <span class="min-w-0 flex-1 truncate font-mono text-xs text-zinc-100">{ChordSpec.symbol_label(
+                                        chord_spec
+                                      )}</span>
+                                      <button
+                                        type="button"
+                                        phx-click="toggle_specify_progression_delete_chord"
+                                        phx-value-index={stage_index}
+                                        phx-value-chord_index={chord_idx}
+                                        class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 hover:border-zinc-400"
+                                      >
+                                        <%= if chord_idx in deleted_indices do %>
+                                          Keep
+                                        <% else %>
+                                          Delete
+                                        <% end %>
+                                      </button>
+                                    </div>
+                                  </div>
+                                <% end %>
+                              </div>
+                            <% end %>
+                          </div>
+                        </div>
+                      <% {:error, reason} -> %>
+                        <p class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-2 font-mono text-[11px] text-rose-100">
+                          Pipeline error: {format_specify_progression_reason(reason)}
+                        </p>
+                    <% end %>
+
+                    <div class="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        phx-click="close_specify_progression_modal"
+                        class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            <% end %>
+
             <%= if @show_specify_pad_chord_modal do %>
               <% pad_values = pad_chord_form_values(@specify_pad_chord_form) %>
               <% min_voice_count = pad_chord_minimum_voice_count(pad_values) %>
@@ -6908,9 +8566,780 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   defp overflow_axis_label(:row), do: "the next rows"
   defp overflow_axis_label(:column), do: "the next columns"
 
+  defp default_specify_progression_values do
+    %{
+      "name" => "In-place Progression",
+      "chords" => [],
+      "transforms" => []
+    }
+  end
+
+  defp default_specify_progression_transform("ensure_bass_ascending") do
+    %{"id" => "ensure_bass_ascending", "opts" => %{"include_foreign_bass" => false}}
+  end
+
+  defp default_specify_progression_transform("transpose_all") do
+    %{"id" => "transpose_all", "opts" => %{"semitones" => 12}}
+  end
+
+  defp default_specify_progression_transform("reorder_chord_progression") do
+    %{"id" => "reorder_chord_progression", "opts" => %{"order" => []}}
+  end
+
+  defp default_specify_progression_transform("delete_chords_from_progression") do
+    %{"id" => "delete_chords_from_progression", "opts" => %{"deleted_indices" => []}}
+  end
+
+  defp default_specify_progression_transform("append_chord") do
+    %{"id" => "append_chord", "opts" => %{"chord" => default_pad_chord_values()}}
+  end
+
+  defp default_specify_progression_transform("append_scale_generated_chords") do
+    %{
+      "id" => "append_scale_generated_chords",
+      "opts" => %{
+        "tonic" => "c",
+        "family" => "major",
+        "scale_mode" => "1",
+        "strategy" => "tertian",
+        "shape" => "triad"
+      }
+    }
+  end
+
+  defp default_specify_progression_transform(_),
+    do: default_specify_progression_transform("append_chord")
+
+  defp build_specify_progression_values_from_selection(selected_matrix, axis, axis_index)
+       when axis in [:row, :column] and is_integer(axis_index) do
+    chord_matrix = selected_matrix.chord_matrix
+
+    positions =
+      case axis do
+        :row ->
+          for column <- 0..(chord_matrix.number_columns - 1), do: {axis_index, column}
+
+        :column ->
+          for row <- 0..(chord_matrix.number_rows - 1), do: {row, axis_index}
+      end
+
+    seeded_chords =
+      positions
+      |> Enum.flat_map(fn {row, column} ->
+        case ChordMatrix.assignment_at(chord_matrix, row, column) do
+          %{chord_spec: %ChordSpec{} = chord_spec} -> [pad_chord_values_from_spec(chord_spec)]
+          _ -> []
+        end
+      end)
+
+    %{
+      "name" => "In-place Progression",
+      "chords" => seeded_chords,
+      "transforms" => []
+    }
+  end
+
+  defp build_specify_progression_values_from_selection(_selected_matrix, _axis, _axis_index),
+    do: default_specify_progression_values()
+
+  defp normalize_specify_progression_values(params, current_values)
+       when is_map(params) and is_map(current_values) do
+    current_name = Map.get(current_values, "name", "In-place Progression")
+
+    name =
+      params
+      |> Map.get("name", current_name)
+      |> to_string()
+      |> String.trim()
+
+    chord_params =
+      if Map.has_key?(params, "chords") do
+        Map.get(params, "chords", %{})
+      else
+        Map.get(current_values, "chords", [])
+      end
+
+    transform_params =
+      if Map.has_key?(params, "transforms") do
+        Map.get(params, "transforms", [])
+      else
+        Map.get(current_values, "transforms", [])
+      end
+
+    chords =
+      chord_params
+      |> normalize_specify_progression_chords()
+
+    %{
+      "name" => if(name == "", do: "In-place Progression", else: name),
+      "chords" => chords,
+      "transforms" => normalize_specify_progression_transforms(transform_params)
+    }
+  end
+
+  defp normalize_specify_progression_values(params, _current_values) when is_map(params),
+    do: normalize_specify_progression_values(params)
+
+  defp normalize_specify_progression_values(_params), do: default_specify_progression_values()
+
+  defp normalize_specify_progression_chords(chords) when is_list(chords) do
+    chords
+    |> Enum.map(&normalize_single_pad_chord_values/1)
+  end
+
+  defp normalize_specify_progression_chords(chords) when is_map(chords) do
+    if Map.has_key?(chords, "root") or Map.has_key?(chords, :root) do
+      [normalize_single_pad_chord_values(chords)]
+    else
+      chords
+      |> Enum.sort_by(fn {index, _values} ->
+        case Integer.parse(to_string(index)) do
+          {parsed, ""} -> parsed
+          _ -> 999_999
+        end
+      end)
+      |> Enum.map(fn {_index, values} -> values end)
+      |> normalize_specify_progression_chords()
+    end
+  end
+
+  defp normalize_specify_progression_chords(_chords), do: []
+
+  defp normalize_specify_progression_transforms(transforms) when is_list(transforms) do
+    transforms
+    |> Enum.map(fn transform ->
+      transform = Map.new(transform, fn {key, value} -> {to_string(key), value} end)
+      id = normalize_specify_progression_transform_id(Map.get(transform, "id", "append_chord"))
+      opts = normalize_specify_progression_transform_opts(id, Map.get(transform, "opts", %{}))
+      %{"id" => id, "opts" => opts}
+    end)
+  end
+
+  defp normalize_specify_progression_transforms(transforms) when is_map(transforms) do
+    transforms
+    |> Enum.sort_by(fn {index, _values} ->
+      case Integer.parse(to_string(index)) do
+        {parsed, ""} -> parsed
+        _ -> 999_999
+      end
+    end)
+    |> Enum.map(fn {_index, values} -> values end)
+    |> normalize_specify_progression_transforms()
+  end
+
+  defp normalize_specify_progression_transforms(_transforms), do: []
+
+  defp normalize_specify_progression_transform_id(id)
+       when id in @specify_progression_transform_ids,
+       do: id
+
+  defp normalize_specify_progression_transform_id(_id), do: "append_chord"
+
+  defp normalize_specify_progression_transform_opts("append_chord", opts) do
+    opts = if is_map(opts), do: opts, else: %{}
+    normalized_opts = Map.new(opts, fn {key, value} -> {to_string(key), value} end)
+
+    chord_values = normalize_single_pad_chord_values(Map.get(normalized_opts, "chord", %{}))
+
+    %{"chord" => chord_values}
+  end
+
+  defp normalize_specify_progression_transform_opts("append_scale_generated_chords", opts) do
+    opts = if is_map(opts), do: opts, else: %{}
+
+    tonic = opts |> Map.get("tonic", "c") |> to_string()
+    family = opts |> Map.get("family", "major") |> to_string()
+    scale_mode = opts |> Map.get("scale_mode", "1") |> to_string()
+    strategy = opts |> Map.get("strategy", "tertian") |> to_string()
+    shape = opts |> Map.get("shape", "triad") |> to_string()
+
+    %{
+      "tonic" => tonic,
+      "family" => family,
+      "scale_mode" => scale_mode,
+      "strategy" => strategy,
+      "shape" => shape
+    }
+  end
+
+  defp normalize_specify_progression_transform_opts("transpose_all", opts) do
+    opts = if is_map(opts), do: opts, else: %{}
+
+    semitones =
+      case Map.get(opts, "semitones") do
+        nil -> "12"
+        value -> to_string(value)
+      end
+
+    %{"semitones" => semitones}
+  end
+
+  defp normalize_specify_progression_transform_opts("ensure_bass_ascending", opts) do
+    opts = if is_map(opts), do: opts, else: %{}
+
+    include_foreign_bass =
+      case Map.get(opts, "include_foreign_bass") do
+        value when value in [true, "true", "1", 1, "on"] -> "true"
+        _ -> "false"
+      end
+
+    %{"include_foreign_bass" => include_foreign_bass == "true"}
+  end
+
+  defp normalize_specify_progression_transform_opts("reorder_chord_progression", opts) do
+    opts = if is_map(opts), do: opts, else: %{}
+
+    order =
+      opts
+      |> Map.get("order", [])
+      |> normalize_integer_list()
+
+    %{"order" => order}
+  end
+
+  defp normalize_specify_progression_transform_opts("delete_chords_from_progression", opts) do
+    opts = if is_map(opts), do: opts, else: %{}
+
+    deleted_indices =
+      opts
+      |> Map.get("deleted_indices", [])
+      |> normalize_integer_list()
+
+    %{"deleted_indices" => deleted_indices}
+  end
+
+  defp normalize_specify_progression_transform_opts(_id, _opts),
+    do: normalize_specify_progression_transform_opts("append_chord", %{})
+
+  defp specify_progression_name(values) when is_map(values) do
+    values
+    |> Map.get("name", "In-place Progression")
+    |> to_string()
+    |> String.trim()
+    |> case do
+      "" -> "In-place Progression"
+      name -> name
+    end
+  end
+
+  defp specify_progression_chord_specs(values) when is_map(values) do
+    values
+    |> Map.get("chords", [])
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, []}, fn {chord_values, index}, {:ok, acc} ->
+      case pad_chord_spec_from_values(chord_values) do
+        {:ok, chord_spec} -> {:cont, {:ok, [chord_spec | acc]}}
+        {:error, reason} -> {:halt, {:error, {:invalid_chord, index, reason}}}
+      end
+    end)
+    |> case do
+      {:ok, chord_specs} -> {:ok, Enum.reverse(chord_specs)}
+      error -> error
+    end
+  end
+
+  defp specify_progression_stage_progressions(values) when is_map(values) do
+    with {:ok, source_specs} <- specify_progression_chord_specs(values) do
+      source_progression = %ChordProgression{
+        name: "In-place Source",
+        description: "",
+        chords: source_specs
+      }
+
+      values
+      |> Map.get("transforms", [])
+      |> Enum.with_index()
+      |> Enum.reduce_while({:ok, [source_progression]}, fn {transform, transform_index},
+                                                           {:ok, acc} ->
+        current_progression = List.last(acc)
+
+        case apply_specify_progression_transform(current_progression, transform) do
+          {:ok, next_progression} -> {:cont, {:ok, acc ++ [next_progression]}}
+          {:error, reason} -> {:halt, {:error, {:invalid_transform, transform_index, reason}}}
+        end
+      end)
+    end
+  end
+
+  defp specify_progression_stage_progressions(_values),
+    do: {:error, "Invalid progression values"}
+
+  defp apply_specify_progression_transform(%ChordProgression{} = progression, %{
+         "id" => "append_chord",
+         "opts" => opts
+       }) do
+    chord_values = Map.get(opts, "chord", %{})
+
+    with true <- is_map(chord_values),
+         {:ok, chord_spec} <- pad_chord_spec_from_values(chord_values),
+         middleware <- AppendChord.middleware(chord_spec: chord_spec),
+         {:ok, %ChordProgression{} = transformed} <- middleware.(progression) do
+      {:ok, transformed}
+    else
+      false -> {:error, :invalid_chord}
+      other -> other
+    end
+  end
+
+  defp apply_specify_progression_transform(%ChordProgression{} = progression, %{
+         "id" => "transpose_all",
+         "opts" => opts
+       }) do
+    semitones = parse_integer_value(Map.get(opts, "semitones", 12), 12)
+
+    middleware = TransposeAll.middleware(semitones: semitones)
+
+    case middleware.(progression) do
+      {:ok, %ChordProgression{} = transformed} -> {:ok, transformed}
+      other -> other
+    end
+  end
+
+  defp apply_specify_progression_transform(%ChordProgression{} = progression, %{
+         "id" => "ensure_bass_ascending",
+         "opts" => opts
+       }) do
+    include_foreign_bass =
+      Map.get(opts, "include_foreign_bass", false) in [true, "true", "1", 1, "on"]
+
+    middleware = EnsureBassAscending.middleware(include_foreign_bass: include_foreign_bass)
+
+    case middleware.(progression) do
+      {:ok, %ChordProgression{} = transformed} -> {:ok, transformed}
+      other -> other
+    end
+  end
+
+  defp apply_specify_progression_transform(%ChordProgression{} = progression, %{
+         "id" => "reorder_chord_progression",
+         "opts" => opts
+       }) do
+    order =
+      opts
+      |> Map.get("order", [])
+      |> normalize_reorder_order(length(progression.chords))
+
+    middleware = ReorderChordProgression.middleware(order: order)
+
+    case middleware.(progression) do
+      {:ok, %ChordProgression{} = transformed} -> {:ok, transformed}
+      other -> other
+    end
+  end
+
+  defp apply_specify_progression_transform(%ChordProgression{} = progression, %{
+         "id" => "delete_chords_from_progression",
+         "opts" => opts
+       }) do
+    deleted_indices =
+      opts
+      |> Map.get("deleted_indices", [])
+      |> normalize_deleted_indices(length(progression.chords))
+
+    middleware = DeleteChordsFromProgression.middleware(deleted_indices: deleted_indices)
+
+    case middleware.(progression) do
+      {:ok, %ChordProgression{} = transformed} -> {:ok, transformed}
+      other -> other
+    end
+  end
+
+  defp apply_specify_progression_transform(%ChordProgression{} = progression, %{
+         "id" => "append_scale_generated_chords",
+         "opts" => opts
+       }) do
+    with {:ok, tonic} <- parse_tonic(Map.get(opts, "tonic")),
+         {:ok, family} <- parse_family(Map.get(opts, "family"), ScaleRegistry.all()),
+         {:ok, mode} <- parse_scale_mode(Map.get(opts, "scale_mode")),
+         {:ok, strategy} <-
+           parse_strategy(Map.get(opts, "strategy"), Scale.chord_strategy_options()),
+         {:ok, shape} <-
+           parse_shape_for_strategy(
+             Map.get(opts, "shape"),
+             Map.get(opts, "strategy"),
+             Scale.chord_strategy_options()
+           ) do
+      middleware =
+        AppendScaleGeneratedChords.middleware(
+          scale: %{tonic: tonic, family: family, mode: mode},
+          strategy: strategy,
+          shape: shape,
+          spelling_mode: :practical,
+          render_defaults: %{octave: 3, inversion: 0}
+        )
+
+      case middleware.(progression) do
+        {:ok, %ChordProgression{} = transformed} -> {:ok, transformed}
+        other -> other
+      end
+    end
+  end
+
+  defp apply_specify_progression_transform(_progression, _transform),
+    do: {:error, :invalid_transform}
+
+  defp insert_specify_progression_transform_after_stage(transforms, stage_index_param, transform)
+       when is_list(transforms) do
+    max_stage_index = max(length(transforms), 0)
+
+    stage_index =
+      min(max(parse_non_negative_integer_value(stage_index_param), 0), max_stage_index)
+
+    insert_index = min(max(stage_index + 1, 0), length(transforms))
+    List.insert_at(transforms, insert_index, transform)
+  end
+
+  defp insert_specify_progression_transform_after_stage(
+         _transforms,
+         _stage_index_param,
+         transform
+       ),
+       do: [transform]
+
+  defp update_specify_progression_transform_opts(values, index_param, updater)
+       when is_map(values) and is_function(updater, 1) do
+    transforms = Map.get(values, "transforms", [])
+    target_index = parse_non_negative_integer_value(index_param)
+
+    updated_transforms =
+      transforms
+      |> Enum.with_index()
+      |> Enum.map(fn {transform, index} ->
+        if index == target_index do
+          Map.put(transform, "opts", updater.(Map.get(transform, "opts", %{})))
+        else
+          transform
+        end
+      end)
+
+    Map.put(values, "transforms", updated_transforms)
+  end
+
+  defp update_specify_progression_transform_opts(values, _index_param, _updater), do: values
+
+  defp normalize_reorder_order(order, chord_count)
+       when is_integer(chord_count) and chord_count >= 0 do
+    base =
+      order
+      |> normalize_integer_list()
+      |> Enum.filter(&(&1 >= 0 and &1 < chord_count))
+      |> Enum.uniq()
+
+    missing =
+      if chord_count > 0 do
+        Enum.to_list(0..(chord_count - 1))
+      else
+        []
+      end
+      |> Enum.reject(&(&1 in base))
+
+    base ++ missing
+  end
+
+  defp normalize_reorder_order(_order, _chord_count), do: []
+
+  defp normalize_deleted_indices(indices, chord_count)
+       when is_integer(chord_count) and chord_count >= 0 do
+    indices
+    |> normalize_integer_list()
+    |> Enum.filter(&(&1 >= 0 and &1 < chord_count))
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  defp normalize_deleted_indices(_indices, _chord_count), do: []
+
+  defp normalize_integer_list(values) when is_list(values) do
+    values
+    |> Enum.map(&parse_non_negative_integer_value(&1, -1))
+    |> Enum.filter(&(&1 >= 0))
+  end
+
+  defp normalize_integer_list(values) when is_map(values) do
+    values
+    |> Map.values()
+    |> normalize_integer_list()
+  end
+
+  defp normalize_integer_list(_values), do: []
+
+  defp normalize_single_pad_chord_values(chord_values) when is_map(chord_values) do
+    normalized_values =
+      Map.new(chord_values, fn {key, value} -> {to_string(key), to_string(value || "")} end)
+
+    default_pad_chord_values()
+    |> Map.merge(normalized_values)
+    |> normalize_pad_chord_values()
+  end
+
+  defp normalize_single_pad_chord_values(_), do: default_pad_chord_values()
+
+  defp move_item_by_position(items, position, delta) when is_list(items) do
+    target = position + delta
+
+    if position >= 0 and position < length(items) and target >= 0 and target < length(items) do
+      value = Enum.at(items, position)
+
+      items
+      |> List.delete_at(position)
+      |> List.insert_at(target, value)
+    else
+      items
+    end
+  end
+
+  defp move_item_by_position(items, _position, _delta), do: items
+
+  defp parse_non_negative_integer_value(value, default \\ 0) do
+    case Integer.parse(to_string(value)) do
+      {parsed, ""} when parsed >= 0 -> parsed
+      _ -> default
+    end
+  end
+
+  defp parse_integer_value(value, default) do
+    case Integer.parse(to_string(value)) do
+      {parsed, ""} -> parsed
+      _ -> default
+    end
+  end
+
+  defp parse_tonic(value) when is_binary(value) do
+    case Map.get(@pitch_class_from_param, value) do
+      nil -> {:error, :invalid_tonic}
+      tonic -> {:ok, tonic}
+    end
+  end
+
+  defp parse_tonic(_), do: {:error, :invalid_tonic}
+
+  defp parse_family(value, families) when is_binary(value) and is_list(families) do
+    case Enum.find(families, &(Atom.to_string(&1.id) == value)) do
+      %{id: id} -> {:ok, id}
+      _ -> {:error, :invalid_family}
+    end
+  end
+
+  defp parse_family(_, _), do: {:error, :invalid_family}
+
+  defp parse_scale_mode(value) when is_integer(value) and value > 0, do: {:ok, value}
+
+  defp parse_scale_mode(value) do
+    case Integer.parse(to_string(value)) do
+      {mode, ""} when mode > 0 -> {:ok, mode}
+      _ -> {:error, :invalid_scale_mode}
+    end
+  end
+
+  defp parse_strategy(value, strategies) when is_binary(value) and is_list(strategies) do
+    case Enum.find(strategies, &(Atom.to_string(&1.id) == value)) do
+      %{id: id} -> {:ok, id}
+      _ -> {:error, :invalid_strategy}
+    end
+  end
+
+  defp parse_strategy(_, _), do: {:error, :invalid_strategy}
+
+  defp parse_shape_for_strategy(shape_value, selected_strategy, strategies) do
+    with {:ok, shape} <- parse_shape(shape_value),
+         {:ok, allowed_shapes} <- strategy_shapes(selected_strategy, strategies),
+         true <- shape in allowed_shapes do
+      {:ok, shape}
+    else
+      _ -> {:error, :invalid_shape}
+    end
+  end
+
+  defp parse_shape(value) do
+    case Enum.find(@shape_order, &(Atom.to_string(&1) == to_string(value))) do
+      nil -> {:error, :invalid_shape}
+      shape -> {:ok, shape}
+    end
+  end
+
+  defp strategy_shapes(selected_strategy, strategies) when is_binary(selected_strategy) do
+    case Enum.find(strategies, &(Atom.to_string(&1.id) == selected_strategy)) do
+      nil -> {:error, :invalid_strategy}
+      strategy -> {:ok, Map.get(strategy, :shapes, [])}
+    end
+  end
+
+  defp strategy_shapes(_, _), do: {:error, :invalid_strategy}
+
+  defp source_scale_family_options(families, opts) do
+    selected_family = Map.get(opts, "family", "major")
+
+    Enum.map(families, fn family ->
+      %{
+        value: Atom.to_string(family.id),
+        label: family.name,
+        selected: Atom.to_string(family.id) == selected_family
+      }
+    end)
+  end
+
+  defp source_scale_mode_options(families, opts) do
+    selected_family = Map.get(opts, "family", "major")
+    selected_mode = Map.get(opts, "scale_mode", "1")
+
+    case Enum.find(families, &(Atom.to_string(&1.id) == selected_family)) do
+      %{mode_names: mode_names} when is_map(mode_names) and map_size(mode_names) > 0 ->
+        mode_names
+        |> Enum.sort_by(fn {mode_idx, _name} -> mode_idx end)
+        |> Enum.map(fn {mode_idx, mode_name} ->
+          mode_value = Integer.to_string(mode_idx)
+
+          %{
+            value: mode_value,
+            label: "#{mode_idx} - #{mode_name}",
+            selected: mode_value == selected_mode
+          }
+        end)
+
+      _ ->
+        []
+    end
+  end
+
+  defp source_strategy_options(strategies, opts) do
+    selected_strategy = Map.get(opts, "strategy", "tertian")
+
+    Enum.map(strategies, fn strategy ->
+      %{
+        value: Atom.to_string(strategy.id),
+        label: strategy.label,
+        selected: Atom.to_string(strategy.id) == selected_strategy
+      }
+    end)
+  end
+
+  defp source_shape_options(strategies, opts) do
+    selected_strategy = Map.get(opts, "strategy", "tertian")
+    selected_shape = Map.get(opts, "shape", "triad")
+
+    case Enum.find(strategies, &(Atom.to_string(&1.id) == selected_strategy)) do
+      nil ->
+        []
+
+      strategy ->
+        strategy.shapes
+        |> order_shapes()
+        |> Enum.map(fn shape ->
+          %{
+            value: Atom.to_string(shape),
+            label: chord_kind_label(shape),
+            selected: Atom.to_string(shape) == selected_shape
+          }
+        end)
+    end
+  end
+
+  defp order_shapes(shapes) when is_list(shapes) do
+    Enum.sort_by(shapes, fn shape ->
+      Enum.find_index(@shape_order, &(&1 == shape)) || 999
+    end)
+  end
+
+  defp order_shapes(_), do: []
+
+  defp chord_kind_label(:triad), do: "Triad"
+  defp chord_kind_label(:seventh), do: "Seventh"
+  defp chord_kind_label(:add6), do: "Add 6"
+  defp chord_kind_label(:six_nine), do: "6/9"
+  defp chord_kind_label(:ninth), do: "9th"
+  defp chord_kind_label(:eleventh), do: "11th"
+  defp chord_kind_label(:thirteenth), do: "13th"
+  defp chord_kind_label(_), do: "Chord"
+
+  defp specify_progression_transform_groups do
+    [
+      %{label: "GENERATION", ids: ["append_chord", "append_scale_generated_chords"]},
+      %{label: "HARMONY", ids: ["ensure_bass_ascending", "transpose_all"]},
+      %{label: "STRUCTURE", ids: ["reorder_chord_progression", "delete_chords_from_progression"]}
+    ]
+  end
+
+  defp specify_progression_transform_ids, do: @specify_progression_transform_ids
+
+  defp specify_progression_transform_icon("ensure_bass_ascending"), do: "hero-arrow-trending-up"
+  defp specify_progression_transform_icon("transpose_all"), do: "hero-arrows-up-down"
+  defp specify_progression_transform_icon("reorder_chord_progression"), do: "hero-queue-list"
+  defp specify_progression_transform_icon("delete_chords_from_progression"), do: "hero-trash"
+  defp specify_progression_transform_icon("append_chord"), do: "hero-plus-circle"
+  defp specify_progression_transform_icon("append_scale_generated_chords"), do: "hero-sparkles"
+  defp specify_progression_transform_icon(_), do: "hero-cog-6-tooth"
+
+  defp specify_progression_transform_label("append_chord"), do: "Append Chord"
+
+  defp specify_progression_transform_label("append_scale_generated_chords"),
+    do: "Append Scale-Generated Chords"
+
+  defp specify_progression_transform_label("transpose_all"), do: "Transpose All"
+  defp specify_progression_transform_label("ensure_bass_ascending"), do: "Ensure Bass Ascending"
+
+  defp specify_progression_transform_label("reorder_chord_progression"),
+    do: "Reorder Chord Progression"
+
+  defp specify_progression_transform_label("delete_chords_from_progression"),
+    do: "Delete Chords From Progression"
+
+  defp specify_progression_transform_label(_), do: "Unknown"
+
+  defp format_specify_progression_reason(reason) when is_binary(reason), do: reason
+  defp format_specify_progression_reason(reason), do: inspect(reason)
+
   defp pad_chord_context_action_label(assigns) do
     if selected_pad_has_chord?(assigns), do: "Edit Chord...", else: "Specify Chord..."
   end
+
+  defp progression_context_action_label(assigns) do
+    if selection_axis_has_chords?(assigns),
+      do: "Edit Chord Progression...",
+      else: "Specify Chord Progression..."
+  end
+
+  defp progression_modal_title(assigns) do
+    if selection_axis_has_chords?(assigns),
+      do: "Edit Chord Progression",
+      else: "Specify Chord Progression"
+  end
+
+  defp selection_axis_has_chords?(assigns) when is_map(assigns) do
+    case current_selection_scope(assigns) do
+      {axis, axis_index} when axis in [:row, :column] and is_integer(axis_index) ->
+        axis_selection_seed_chords(assigns, axis, axis_index) != []
+
+      _ ->
+        false
+    end
+  end
+
+  defp selection_axis_has_chords?(_assigns), do: false
+
+  defp axis_selection_seed_chords(assigns, axis, axis_index)
+       when axis in [:row, :column] and is_integer(axis_index) do
+    case selected_matrix(assigns.matrices, assigns.selected_matrix_id) do
+      %{chord_matrix: chord_matrix} ->
+        positions =
+          case axis do
+            :row -> for column <- 0..(chord_matrix.number_columns - 1), do: {axis_index, column}
+            :column -> for row <- 0..(chord_matrix.number_rows - 1), do: {row, axis_index}
+          end
+
+        positions
+        |> Enum.flat_map(fn {row, column} ->
+          case ChordMatrix.assignment_at(chord_matrix, row, column) do
+            %{chord_spec: %ChordSpec{} = chord_spec} -> [pad_chord_values_from_spec(chord_spec)]
+            _ -> []
+          end
+        end)
+
+      _ ->
+        []
+    end
+  end
+
+  defp axis_selection_seed_chords(_assigns, _axis, _axis_index), do: []
 
   defp pad_chord_modal_title(assigns) do
     if selected_pad_has_chord?(assigns), do: "Edit Chord", else: "Specify Chord"

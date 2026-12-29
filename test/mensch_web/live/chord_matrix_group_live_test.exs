@@ -1735,6 +1735,128 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert default_preset_id in active_set_after_leader.validity.invalid_preset_ids
   end
 
+  test "specify progression modal generation transforms do not crash", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Generation Transforms")
+
+    assert {:ok, %{matrix: _matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-row-header-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "120", "y" => "120"})
+
+    view
+    |> element("#context-specify-progression")
+    |> render_click()
+
+    assert has_element?(view, "#specify-progression-form")
+
+    view
+    |> element("button[title='Append Chord']")
+    |> render_click()
+
+    assert render(view) =~ "Transform 1: Append Chord"
+
+    view
+    |> element("button[title='Append Scale-Generated Chords']")
+    |> render_click()
+
+    assert render(view) =~ "Append Scale-Generated Chords"
+  end
+
+  test "specify progression transpose_all accepts negative semitones", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Transpose Negative")
+
+    assert {:ok, %{matrix: matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-row-header-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "140", "y" => "140"})
+
+    view
+    |> element("#context-specify-progression")
+    |> render_click()
+
+    view
+    |> element("button[title='Append Chord']")
+    |> render_click()
+
+    view
+    |> element("button[title='Transpose All']")
+    |> render_click()
+
+    view
+    |> form("#specify-progression-form", %{
+      "specify_progression" => %{
+        "transforms" => %{
+          "0" => %{"id" => "append_chord"},
+          "1" => %{"id" => "transpose_all", "opts" => %{"semitones" => "-2"}}
+        }
+      }
+    })
+    |> render_change()
+
+    view
+    |> element("button", "Apply Stage 2 To Chord Matrix")
+    |> render_click()
+
+    assert {:ok, updated_matrix} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert pad_root(updated_matrix, 0, 0) == :a_sharp
+  end
+
+  test "specify progression keeps stage 0 seeded chords when transpose value changes", %{
+    conn: conn
+  } do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Stage 0 Seed Persistence")
+
+    assert {:ok, %{matrix: matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 0, chord(:c, :maj7), %{})
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-row-header-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "160", "y" => "160"})
+
+    view
+    |> element("#context-specify-progression")
+    |> render_click()
+
+    assert render(view) =~ "Loaded from current row/column assignments."
+    assert render(view) =~ "Cmaj7"
+
+    view
+    |> element("button[title='Transpose All']")
+    |> render_click()
+
+    view
+    |> form("#specify-progression-form", %{
+      "specify_progression" => %{
+        "transforms" => %{
+          "0" => %{"id" => "transpose_all", "opts" => %{"semitones" => "-2"}}
+        }
+      }
+    })
+    |> render_change()
+
+    assert render(view) =~ "Loaded from current row/column assignments."
+    assert render(view) =~ "Cmaj7"
+  end
+
   defp chord(root, quality) do
     ChordSpec.new!(%{
       harmonic_identity: %{root: root, quality: quality},
