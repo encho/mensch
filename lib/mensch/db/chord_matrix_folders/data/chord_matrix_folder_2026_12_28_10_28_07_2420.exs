@@ -30,12 +30,12 @@
       matrix_ids: ["chord_matrix_2026_12_29_13_31_05_43447"],
       leader_matrix_id: "chord_matrix_2026_12_29_13_31_05_43447",
       inserted_at: "2026-12-29T13:31:03Z",
-      updated_at: "2026-12-29T15:03:04Z",
+      updated_at: "2026-12-29T15:23:06Z",
       manual_acceptances: %{},
       validity: %{
         status: :valid,
         accepted_matrix_ids: [],
-        checked_at: "2026-12-29T15:03:04Z",
+        checked_at: "2026-12-29T15:23:06Z",
         invalid_matrix_ids: []
       }
     }
@@ -44,7 +44,7 @@
   preset_default_pad_sound_mbeats: 4000,
   preset_default_pad_total_duration_mbeats: 4000,
   inserted_at: "2026-12-28T10:28:07Z",
-  updated_at: "2026-12-29T15:03:04Z",
+  updated_at: "2026-12-29T15:23:06Z",
   validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
   active_set_id: "set_43444",
   preset_sets: [

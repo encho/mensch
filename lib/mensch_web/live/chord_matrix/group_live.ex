@@ -179,6 +179,9 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
        selection_assign_form(%{"progression_id" => "", "chord_index" => "0"})
      )
      |> assign(:bulk_assign_confirm, nil)
+     |> assign(:copied_board_scope, nil)
+     |> assign(:copied_board_chords, [])
+     |> assign(:board_paste_confirm, nil)
      |> assign(:show_specify_pad_chord_modal, false)
      |> assign(:specify_pad_chord_form, to_form(default_pad_chord_values(), as: :pad_chord))
      |> assign(:specify_pad_chord_error, nil)
@@ -2112,6 +2115,84 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   @impl true
   def handle_event("close_board_context_menu", _params, socket) do
     {:noreply, assign(socket, :show_board_context_menu, false)}
+  end
+
+  @impl true
+  def handle_event("copy_board_selection", _params, socket) do
+    case selection_clipboard_data(socket.assigns) do
+      {:ok, copied_scope, copied_chords} ->
+        copied_count = clipboard_entries_chord_count(copied_chords)
+
+        {:noreply,
+         socket
+         |> assign(:show_board_context_menu, false)
+         |> assign(:copied_board_scope, copied_scope)
+         |> assign(:copied_board_chords, copied_chords)
+         |> assign(:board_paste_confirm, nil)
+         |> put_flash(:info, board_copy_flash_message(copied_scope, copied_count))}
+
+      {:error, message} ->
+        {:noreply,
+         socket
+         |> assign(:show_board_context_menu, false)
+         |> put_flash(:error, message)}
+    end
+  end
+
+  @impl true
+  def handle_event("paste_board_selection", _params, socket) do
+    socket = assign(socket, :show_board_context_menu, false)
+
+    target_scope = current_selection_scope(socket.assigns)
+    copied_scope = socket.assigns.copied_board_scope
+    copied_chords = socket.assigns.copied_board_chords
+
+    cond do
+      is_nil(target_scope) ->
+        {:noreply, put_flash(socket, :error, "Select a pad, row, or column first")}
+
+      not board_clipboard_present?(socket.assigns) ->
+        {:noreply, put_flash(socket, :error, "Copy a row, column, or pad first")}
+
+      true ->
+        with {:ok, selected_matrix} <- selected_matrix_record(socket) do
+          case board_paste_confirm_payload(
+                 target_scope,
+                 copied_scope,
+                 copied_chords,
+                 selected_matrix
+               ) do
+            nil ->
+              perform_board_paste(socket, target_scope, copied_scope, copied_chords)
+
+            confirm_payload ->
+              {:noreply, assign(socket, :board_paste_confirm, confirm_payload)}
+          end
+        else
+          {:error, reason} ->
+            {:noreply, put_flash(socket, :error, "Paste failed: #{inspect(reason)}")}
+        end
+    end
+  end
+
+  @impl true
+  def handle_event("cancel_board_paste_confirm", _params, socket) do
+    {:noreply, assign(socket, :board_paste_confirm, nil)}
+  end
+
+  @impl true
+  def handle_event("confirm_board_paste", _params, socket) do
+    case socket.assigns.board_paste_confirm do
+      %{target_scope: target_scope, copied_scope: copied_scope} ->
+        copied_chords = socket.assigns.copied_board_chords
+
+        socket
+        |> assign(:board_paste_confirm, nil)
+        |> perform_board_paste(target_scope, copied_scope, copied_chords)
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Nothing to confirm")}
+    end
   end
 
   @impl true
@@ -4504,6 +4585,27 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       </p>
 
                       <button
+                        id="context-copy-selection"
+                        type="button"
+                        phx-click="copy_board_selection"
+                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                      >
+                        <span>Copy</span>
+                        <.icon name="hero-document-duplicate" class="size-3" />
+                      </button>
+
+                      <button
+                        id="context-paste-selection"
+                        type="button"
+                        phx-click="paste_board_selection"
+                        disabled={not board_paste_available?(assigns)}
+                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <span>Paste {board_clipboard_label(assigns)}</span>
+                        <.icon name="hero-clipboard-document-check" class="size-3" />
+                      </button>
+
+                      <button
                         id="context-assign-selection"
                         type="button"
                         phx-click="assign_current_selection"
@@ -6122,6 +6224,73 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       class="rounded-sm border border-emerald-500/90 bg-emerald-900/30 px-2.5 py-1.5 font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-300"
                     >
                       {continue_bulk_assign_label(@bulk_assign_confirm)}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            <% end %>
+
+            <%= if @board_paste_confirm do %>
+              <div
+                id="board-paste-confirm-modal"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+              >
+                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                  <h4 class="font-mono text-sm text-zinc-100">Confirm Paste</h4>
+                  <p class="mt-2 font-mono text-xs text-zinc-300">
+                    {board_paste_confirmation_message(@board_paste_confirm)}
+                  </p>
+
+                  <% paste_details = board_paste_confirmation_details(@board_paste_confirm) %>
+
+                  <div
+                    :if={paste_details.assign_label}
+                    class="mt-2 rounded-sm border border-zinc-700/70 bg-zinc-950/60 px-2 py-1.5"
+                  >
+                    <p class="font-mono text-[11px] text-zinc-200">
+                      Chord to assign: <span class="text-cyan-200">{paste_details.assign_label}</span>
+                    </p>
+                  </div>
+
+                  <div
+                    :if={paste_details.pasted_labels != [] or paste_details.discarded_labels != []}
+                    class="mt-2 space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2"
+                  >
+                    <div :if={paste_details.pasted_labels != []}>
+                      <p class="font-mono text-[10px] uppercase tracking-wide text-emerald-300">
+                        Will Paste ({length(paste_details.pasted_labels)})
+                      </p>
+                      <p class="mt-1 font-mono text-[11px] text-zinc-200">
+                        {Enum.join(paste_details.pasted_labels, ", ")}
+                      </p>
+                    </div>
+
+                    <div :if={paste_details.discarded_labels != []}>
+                      <p class="font-mono text-[10px] uppercase tracking-wide text-rose-300">
+                        Will Be Discarded ({length(paste_details.discarded_labels)})
+                      </p>
+                      <p class="mt-1 font-mono text-[11px] text-zinc-200">
+                        {Enum.join(paste_details.discarded_labels, ", ")}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="mt-3 flex items-center justify-end gap-2">
+                    <button
+                      id="board-paste-confirm-cancel"
+                      type="button"
+                      phx-click="cancel_board_paste_confirm"
+                      class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      id="board-paste-confirm-apply"
+                      type="button"
+                      phx-click="confirm_board_paste"
+                      class="rounded-sm border border-amber-500/90 bg-amber-900/30 px-2.5 py-1.5 font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                    >
+                      Confirm Paste
                     </button>
                   </div>
                 </div>
@@ -8183,6 +8352,521 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     suffix = :crypto.strong_rand_bytes(2) |> Base.encode16(case: :upper)
     "Preset #{suffix}"
   end
+
+  defp board_clipboard_present?(assigns) when is_map(assigns) do
+    copied_scope = Map.get(assigns, :copied_board_scope)
+    copied_chords = Map.get(assigns, :copied_board_chords, [])
+
+    copied_scope in [:pad, :row, :column] and is_list(copied_chords) and copied_chords != []
+  end
+
+  defp board_clipboard_label(assigns) do
+    case Map.get(assigns, :copied_board_scope) do
+      :pad -> "(Pad)"
+      :row -> "(Row)"
+      :column -> "(Column)"
+      _ -> ""
+    end
+  end
+
+  defp board_paste_available?(assigns) do
+    not is_nil(current_selection_scope(assigns)) and board_clipboard_present?(assigns)
+  end
+
+  defp board_copy_flash_message(:pad, 1), do: "Copied pad chord"
+
+  defp board_copy_flash_message(scope, count)
+       when scope in [:row, :column] and is_integer(count) do
+    "Copied #{scope} progression (#{count} chord#{if count == 1, do: "", else: "s"})"
+  end
+
+  defp board_copy_flash_message(_scope, _count), do: "Copied"
+
+  defp board_scope_short_label({:pad, row, column})
+       when is_integer(row) and is_integer(column),
+       do: "pad R#{row + 1}C#{column + 1}"
+
+  defp board_scope_short_label({:row, row}) when is_integer(row), do: "row #{row + 1}"
+
+  defp board_scope_short_label({:column, column}) when is_integer(column),
+    do: "column #{column + 1}"
+
+  defp board_scope_short_label(_scope), do: "selection"
+
+  defp board_paste_confirm_payload(target_scope, copied_scope, copied_chords, selected_matrix)
+       when copied_scope in [:pad, :row, :column] and is_list(copied_chords) and
+              is_map(selected_matrix) do
+    copied_count = clipboard_entries_chord_count(copied_chords)
+
+    case {target_scope, copied_scope} do
+      {{:pad, _row, _column}, scope} when scope in [:row, :column] ->
+        %{
+          target_scope: target_scope,
+          copied_scope: copied_scope,
+          copied_count: copied_count,
+          assign_label: copied_chords |> first_assigned_clipboard_entry() |> board_chord_label()
+        }
+
+      {{axis, axis_index}, :pad} when axis in [:row, :column] and is_integer(axis_index) ->
+        %{
+          target_scope: target_scope,
+          copied_scope: copied_scope,
+          copied_count: copied_count,
+          assign_label: copied_chords |> List.first() |> board_chord_label()
+        }
+
+      {{axis, axis_index}, scope}
+      when axis in [:row, :column] and scope in [:row, :column] and is_integer(axis_index) ->
+        capacity = axis_capacity(selected_matrix, axis)
+        copied_slots = length(copied_chords)
+
+        if copied_slots > capacity do
+          {pasted, discarded} = Enum.split(copied_chords, capacity)
+
+          %{
+            target_scope: target_scope,
+            copied_scope: copied_scope,
+            copied_count: copied_count,
+            pasted_labels: pasted |> clipboard_entries_labels() |> Enum.map(&board_chord_label/1),
+            discarded_labels:
+              discarded |> clipboard_entries_labels() |> Enum.map(&board_chord_label/1)
+          }
+        else
+          nil
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  defp board_paste_confirm_payload(
+         _target_scope,
+         _copied_scope,
+         _copied_chords,
+         _selected_matrix
+       ),
+       do: nil
+
+  defp clipboard_entry(%ChordSpec{} = chord_spec, cluster) do
+    %{chord_spec: chord_spec, cluster: cluster}
+  end
+
+  defp clipboard_empty_entry, do: %{chord_spec: nil, cluster: nil}
+
+  defp clipboard_entry_chord_spec(%{chord_spec: %ChordSpec{} = chord_spec}), do: chord_spec
+  defp clipboard_entry_chord_spec(%ChordSpec{} = chord_spec), do: chord_spec
+  defp clipboard_entry_chord_spec(_entry), do: nil
+
+  defp clipboard_entry_has_chord?(entry), do: not is_nil(clipboard_entry_chord_spec(entry))
+
+  defp clipboard_entries_have_chords?(entries) when is_list(entries) do
+    Enum.any?(entries, &clipboard_entry_has_chord?/1)
+  end
+
+  defp clipboard_entries_have_chords?(_entries), do: false
+
+  defp clipboard_entries_chord_count(entries) when is_list(entries) do
+    Enum.count(entries, &clipboard_entry_has_chord?/1)
+  end
+
+  defp first_assigned_clipboard_entry(entries) when is_list(entries) do
+    Enum.find(entries, &clipboard_entry_has_chord?/1)
+  end
+
+  defp clipboard_entries_labels(entries) when is_list(entries) do
+    entries
+    |> Enum.filter(&clipboard_entry_has_chord?/1)
+  end
+
+  defp clipboard_entries_labels(_entries), do: []
+
+  defp clipboard_entry_cluster(%{cluster: cluster}) when is_binary(cluster), do: cluster
+  defp clipboard_entry_cluster(%{cluster: nil}), do: nil
+  defp clipboard_entry_cluster(_entry), do: nil
+
+  defp board_chord_label(%{chord_spec: %ChordSpec{} = chord_spec}),
+    do: ChordSpec.symbol_label(chord_spec)
+
+  defp board_chord_label(%ChordSpec{} = chord_spec), do: ChordSpec.symbol_label(chord_spec)
+  defp board_chord_label(_), do: "?"
+
+  defp board_paste_confirmation_message(%{
+         target_scope: {:pad, _, _} = target_scope,
+         copied_scope: copied_scope,
+         copied_count: copied_count,
+         assign_label: assign_label
+       })
+       when copied_scope in [:row, :column] and is_integer(copied_count) do
+    ignored_count = max(copied_count - 1, 0)
+
+    "Pasting a copied #{copied_scope} into #{board_scope_short_label(target_scope)} will assign #{assign_label}" <>
+      if(ignored_count > 0, do: " and ignore #{ignored_count} remaining chord(s).", else: ".")
+  end
+
+  defp board_paste_confirmation_message(%{
+         target_scope: {axis, _} = target_scope,
+         copied_scope: :pad,
+         assign_label: assign_label
+       })
+       when axis in [:row, :column] do
+    "Pasting a copied pad into #{board_scope_short_label(target_scope)} will clear existing assignments in that #{axis} and place #{assign_label} in the first pad. Continue?"
+  end
+
+  defp board_paste_confirmation_message(%{
+         target_scope: {axis, axis_index},
+         copied_scope: copied_scope,
+         pasted_labels: pasted_labels,
+         discarded_labels: discarded_labels
+       })
+       when axis in [:row, :column] and copied_scope in [:row, :column] and
+              is_integer(axis_index) and is_list(pasted_labels) and is_list(discarded_labels) do
+    "Pasting copied #{copied_scope} into #{board_scope_short_label({axis, axis_index})} will truncate to fit this #{axis}. Confirm which chords to paste and discard."
+  end
+
+  defp board_paste_confirmation_message(_), do: "Confirm paste?"
+
+  defp board_paste_confirmation_details(confirm_payload) when is_map(confirm_payload) do
+    %{
+      assign_label: Map.get(confirm_payload, :assign_label),
+      pasted_labels: Map.get(confirm_payload, :pasted_labels, []),
+      discarded_labels: Map.get(confirm_payload, :discarded_labels, [])
+    }
+  end
+
+  defp board_paste_confirmation_details(_confirm_payload) do
+    %{assign_label: nil, pasted_labels: [], discarded_labels: []}
+  end
+
+  defp selection_clipboard_data(assigns) when is_map(assigns) do
+    case current_selection_scope(assigns) do
+      {:pad, _row, _column} ->
+        case selected_pad_assignment(assigns) do
+          %{chord_spec: %ChordSpec{} = chord_spec} = assignment ->
+            {:ok, :pad, [clipboard_entry(chord_spec, Map.get(assignment, :cluster))]}
+
+          _ ->
+            {:error, "Selected pad is empty"}
+        end
+
+      {axis, axis_index} when axis in [:row, :column] and is_integer(axis_index) ->
+        copied_chords = axis_selection_clipboard_entries(assigns, axis, axis_index)
+
+        if not clipboard_entries_have_chords?(copied_chords) do
+          {:error, "Selected #{axis} has no assigned chords"}
+        else
+          {:ok, axis, copied_chords}
+        end
+
+      _ ->
+        {:error, "Select a pad, row, or column first"}
+    end
+  end
+
+  defp selection_clipboard_data(_assigns), do: {:error, "Select a pad, row, or column first"}
+
+  defp axis_selection_clipboard_entries(assigns, axis, axis_index)
+       when is_map(assigns) and axis in [:row, :column] and is_integer(axis_index) do
+    case selected_matrix(assigns.matrices, assigns.selected_matrix_id) do
+      %{chord_matrix: chord_matrix} ->
+        positions =
+          case axis do
+            :row -> for column <- 0..(chord_matrix.number_columns - 1), do: {axis_index, column}
+            :column -> for row <- 0..(chord_matrix.number_rows - 1), do: {row, axis_index}
+          end
+
+        positions
+        |> Enum.map(fn {row, column} ->
+          case ChordMatrix.assignment_at(chord_matrix, row, column) do
+            %{chord_spec: %ChordSpec{} = chord_spec} = assignment ->
+              clipboard_entry(chord_spec, Map.get(assignment, :cluster))
+
+            _ ->
+              clipboard_empty_entry()
+          end
+        end)
+
+      _ ->
+        []
+    end
+  end
+
+  defp axis_selection_clipboard_entries(_assigns, _axis, _axis_index), do: []
+
+  defp perform_board_paste(socket, target_scope, copied_scope, copied_chords)
+       when copied_scope in [:pad, :row, :column] and is_list(copied_chords) do
+    with {:ok, selected_matrix} <- selected_matrix_record(socket) do
+      case target_scope do
+        {:pad, row, column} when is_integer(row) and is_integer(column) ->
+          paste_board_clipboard_to_pad(
+            socket,
+            selected_matrix,
+            row,
+            column,
+            copied_scope,
+            copied_chords
+          )
+
+        {axis, axis_index} when axis in [:row, :column] and is_integer(axis_index) ->
+          paste_board_clipboard_to_axis(
+            socket,
+            selected_matrix,
+            axis,
+            axis_index,
+            copied_scope,
+            copied_chords
+          )
+
+        _ ->
+          {:noreply, put_flash(socket, :error, "Select a pad, row, or column first")}
+      end
+    else
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Paste failed: #{inspect(reason)}")}
+    end
+  end
+
+  defp perform_board_paste(socket, _target_scope, _copied_scope, _copied_chords),
+    do: {:noreply, put_flash(socket, :error, "Copy a row, column, or pad first")}
+
+  defp paste_board_clipboard_to_pad(
+         socket,
+         selected_matrix,
+         row,
+         column,
+         copied_scope,
+         copied_chords
+       )
+       when copied_scope in [:pad, :row, :column] and is_list(copied_chords) do
+    with entry when not is_nil(entry) <- first_assigned_clipboard_entry(copied_chords),
+         %ChordSpec{} = chord_spec <- clipboard_entry_chord_spec(entry),
+         {:ok, _record} <-
+           ChordMatrices.assign_chord_to_pad(selected_matrix.id, row, column, chord_spec, %{
+             source: :board_clipboard
+           }),
+         {:ok, _record} <-
+           ChordMatrices.update_pad_cluster(
+             selected_matrix.id,
+             row,
+             column,
+             clipboard_entry_cluster(entry)
+           ),
+         {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+      message =
+        if copied_scope == :pad,
+          do: "Pasted copied pad chord",
+          else: "Pasted first chord from copied #{copied_scope}"
+
+      {:noreply,
+       socket
+       |> refresh_group_page_data(selected_matrix.id)
+       |> assign(:board_paste_confirm, nil)
+       |> assign_keyboard_from_selected_pad()
+       |> maybe_refresh_detail_mpe_data()
+       |> put_flash(:info, message)}
+    else
+      nil ->
+        {:noreply, put_flash(socket, :error, "Nothing to paste")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Paste failed: #{inspect(reason)}")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Paste failed")}
+    end
+  end
+
+  defp paste_board_clipboard_to_axis(
+         socket,
+         selected_matrix,
+         axis,
+         axis_index,
+         copied_scope,
+         copied_chords
+       )
+       when axis in [:row, :column] and copied_scope in [:row, :column] and
+              is_list(copied_chords) do
+    total_chords = clipboard_entries_chord_count(copied_chords)
+    capacity = axis_capacity(selected_matrix, axis)
+
+    with {:ok, _record} <- clear_axis_assignments_for_paste(selected_matrix.id, axis, axis_index),
+         {:ok, _group} <-
+           drop_axis_overrides_for_paste(
+             socket.assigns.group.id,
+             selected_matrix.id,
+             axis,
+             axis_index
+           ),
+         {:ok, _record} <-
+           assign_sparse_entries_to_axis(
+             selected_matrix.id,
+             axis,
+             axis_index,
+             Enum.take(copied_chords, capacity)
+           ),
+         {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+      skipped_count = max(length(copied_chords) - capacity, 0)
+      target_label = axis_target_label(axis, axis_index)
+
+      message =
+        if skipped_count > 0 do
+          "Assigned #{min(total_chords, capacity)} chord(s) to #{target_label}. Discarded #{skipped_count} trailing slot(s)."
+        else
+          "Assigned #{total_chords} chord(s) to #{target_label}."
+        end
+
+      {:noreply,
+       socket
+       |> refresh_group_page_data(selected_matrix.id)
+       |> assign(:board_paste_confirm, nil)
+       |> assign_keyboard_from_selected_pad()
+       |> maybe_refresh_detail_mpe_data()
+       |> put_flash(:info, message)}
+    else
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Paste failed: #{inspect(reason)}")}
+    end
+  end
+
+  defp paste_board_clipboard_to_axis(
+         socket,
+         selected_matrix,
+         axis,
+         axis_index,
+         :pad,
+         copied_chords
+       )
+       when axis in [:row, :column] and is_list(copied_chords) do
+    with entry when not is_nil(entry) <- List.first(copied_chords),
+         %ChordSpec{} = chord_spec <- clipboard_entry_chord_spec(entry),
+         {:ok, _record} <- clear_axis_assignments_for_paste(selected_matrix.id, axis, axis_index),
+         {:ok, _group} <-
+           drop_axis_overrides_for_paste(
+             socket.assigns.group.id,
+             selected_matrix.id,
+             axis,
+             axis_index
+           ),
+         {row, column} <- first_pad_coordinates_for_axis(axis, axis_index),
+         {:ok, _record} <-
+           ChordMatrices.assign_chord_to_pad(selected_matrix.id, row, column, chord_spec, %{
+             source: :board_clipboard
+           }),
+         {:ok, _record} <-
+           ChordMatrices.update_pad_cluster(
+             selected_matrix.id,
+             row,
+             column,
+             clipboard_entry_cluster(entry)
+           ),
+         {:ok, _group} <- ChordMatrixFolders.recalculate_group_validity(socket.assigns.group.id) do
+      {:noreply,
+       socket
+       |> refresh_group_page_data(selected_matrix.id)
+       |> assign(:board_paste_confirm, nil)
+       |> assign_keyboard_from_selected_pad()
+       |> maybe_refresh_detail_mpe_data()
+       |> put_flash(
+         :info,
+         "Pasted copied pad into #{axis} #{axis_index + 1}. Existing assignments were cleared first."
+       )}
+    else
+      nil ->
+        {:noreply, put_flash(socket, :error, "Nothing to paste")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Paste failed: #{inspect(reason)}")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Paste failed")}
+    end
+  end
+
+  defp paste_board_clipboard_to_axis(
+         socket,
+         _selected_matrix,
+         _axis,
+         _axis_index,
+         _copied_scope,
+         _copied_chords
+       ),
+       do: {:noreply, put_flash(socket, :error, "Copy a row, column, or pad first")}
+
+  defp assign_sparse_entries_to_axis(matrix_id, :row, row_index, entries)
+       when is_binary(matrix_id) and is_integer(row_index) and is_list(entries) do
+    entries
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, nil}, fn {entry, offset}, _acc ->
+      case clipboard_entry_chord_spec(entry) do
+        %ChordSpec{} = chord_spec ->
+          with {:ok, _record} <-
+                 ChordMatrices.assign_chord_to_pad(matrix_id, row_index, offset, chord_spec, %{
+                   source: :board_clipboard
+                 }),
+               {:ok, _record} <-
+                 ChordMatrices.update_pad_cluster(
+                   matrix_id,
+                   row_index,
+                   offset,
+                   clipboard_entry_cluster(entry)
+                 ) do
+            {:cont, {:ok, nil}}
+          else
+            {:error, reason} -> {:halt, {:error, reason}}
+          end
+
+        _ ->
+          {:cont, {:ok, nil}}
+      end
+    end)
+  end
+
+  defp assign_sparse_entries_to_axis(matrix_id, :column, column_index, entries)
+       when is_binary(matrix_id) and is_integer(column_index) and is_list(entries) do
+    entries
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, nil}, fn {entry, offset}, _acc ->
+      case clipboard_entry_chord_spec(entry) do
+        %ChordSpec{} = chord_spec ->
+          with {:ok, _record} <-
+                 ChordMatrices.assign_chord_to_pad(matrix_id, offset, column_index, chord_spec, %{
+                   source: :board_clipboard
+                 }),
+               {:ok, _record} <-
+                 ChordMatrices.update_pad_cluster(
+                   matrix_id,
+                   offset,
+                   column_index,
+                   clipboard_entry_cluster(entry)
+                 ) do
+            {:cont, {:ok, nil}}
+          else
+            {:error, reason} -> {:halt, {:error, reason}}
+          end
+
+        _ ->
+          {:cont, {:ok, nil}}
+      end
+    end)
+  end
+
+  defp assign_sparse_entries_to_axis(_matrix_id, _axis, _axis_index, _entries),
+    do: {:error, :invalid_params}
+
+  defp clear_axis_assignments_for_paste(matrix_id, :row, row_index),
+    do: ChordMatrices.clear_row_assignments(matrix_id, row_index)
+
+  defp clear_axis_assignments_for_paste(matrix_id, :column, column_index),
+    do: ChordMatrices.clear_column_assignments(matrix_id, column_index)
+
+  defp drop_axis_overrides_for_paste(group_id, matrix_id, :row, row_index),
+    do: ChordMatrixFolders.drop_group_matrix_row_overrides(group_id, matrix_id, row_index)
+
+  defp drop_axis_overrides_for_paste(group_id, matrix_id, :column, column_index),
+    do: ChordMatrixFolders.drop_group_matrix_column_overrides(group_id, matrix_id, column_index)
+
+  defp first_pad_coordinates_for_axis(:row, row_index), do: {row_index, 0}
+  defp first_pad_coordinates_for_axis(:column, column_index), do: {0, column_index}
 
   defp pad_cluster_options do
     ["A", "B", "C", "D", "E", "F", "G", "H"]

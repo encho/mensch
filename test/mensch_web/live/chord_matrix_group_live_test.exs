@@ -1857,6 +1857,234 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert render(view) =~ "Cmaj7"
   end
 
+  test "pasting copied row into pad requires confirmation and uses first chord", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Copy Row To Pad")
+
+    assert {:ok, %{matrix: matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 0, chord(:c, :maj7), %{})
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 1, chord(:d, :min7), %{})
+
+    assert {:ok, _updated_matrix} = ChordMatrices.update_pad_cluster(matrix_record.id, 0, 0, "A")
+    assert {:ok, _updated_matrix} = ChordMatrices.update_pad_cluster(matrix_record.id, 0, 1, "B")
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-row-header-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "120", "y" => "120"})
+
+    view
+    |> element("#context-copy-selection")
+    |> render_click()
+
+    view
+    |> element("#group-pad-1-1")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "140", "y" => "140"})
+
+    view
+    |> element("#context-paste-selection")
+    |> render_click()
+
+    assert has_element?(view, "#board-paste-confirm-modal")
+    assert render(view) =~ "Chord to assign"
+    assert render(view) =~ "Cmaj7"
+
+    view
+    |> element("#board-paste-confirm-apply")
+    |> render_click()
+
+    refute has_element?(view, "#board-paste-confirm-modal")
+
+    assert {:ok, updated_matrix} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert pad_root(updated_matrix, 1, 1) == :c
+    assert pad_cluster(updated_matrix, 1, 1) == "A"
+  end
+
+  test "pasting copied pad into row requires confirmation and clears other row pads", %{
+    conn: conn
+  } do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Copy Pad To Row")
+
+    assert {:ok, %{matrix: matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 0, chord(:c, :maj7), %{})
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 1, 0, chord(:e, :maj7), %{})
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 1, 1, chord(:f, :maj7), %{})
+
+    assert {:ok, _updated_matrix} = ChordMatrices.update_pad_cluster(matrix_record.id, 0, 0, "G")
+    assert {:ok, _updated_matrix} = ChordMatrices.update_pad_cluster(matrix_record.id, 1, 0, "C")
+    assert {:ok, _updated_matrix} = ChordMatrices.update_pad_cluster(matrix_record.id, 1, 1, "D")
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-pad-0-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "150", "y" => "150"})
+
+    view
+    |> element("#context-copy-selection")
+    |> render_click()
+
+    view
+    |> element("#group-row-header-1")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "170", "y" => "170"})
+
+    view
+    |> element("#context-paste-selection")
+    |> render_click()
+
+    assert has_element?(view, "#board-paste-confirm-modal")
+
+    view
+    |> element("#board-paste-confirm-apply")
+    |> render_click()
+
+    refute has_element?(view, "#board-paste-confirm-modal")
+
+    assert {:ok, updated_matrix} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert pad_root(updated_matrix, 1, 0) == :c
+    assert pad_cluster(updated_matrix, 1, 0) == "G"
+    assert is_nil(pad_root(updated_matrix, 1, 1))
+  end
+
+  test "pasting copied row into column confirms truncation with pasted and discarded chords", %{
+    conn: conn
+  } do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Copy Row To Column Truncate")
+
+    assert {:ok, %{matrix: matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 3)
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 0, chord(:c, :maj7), %{})
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 1, chord(:d, :min7), %{})
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 2, chord(:e, :maj7), %{})
+
+    assert {:ok, _updated_matrix} = ChordMatrices.update_pad_cluster(matrix_record.id, 0, 0, "A")
+    assert {:ok, _updated_matrix} = ChordMatrices.update_pad_cluster(matrix_record.id, 0, 1, "B")
+    assert {:ok, _updated_matrix} = ChordMatrices.update_pad_cluster(matrix_record.id, 0, 2, "C")
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-row-header-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "120", "y" => "120"})
+
+    view
+    |> element("#context-copy-selection")
+    |> render_click()
+
+    view
+    |> element("#group-column-header-2")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "140", "y" => "140"})
+
+    view
+    |> element("#context-paste-selection")
+    |> render_click()
+
+    assert has_element?(view, "#board-paste-confirm-modal")
+    assert render(view) =~ "Will Paste (2)"
+    assert render(view) =~ "Will Be Discarded (1)"
+    assert render(view) =~ "Cmaj7"
+    assert render(view) =~ "Dm7"
+    assert render(view) =~ "Emaj7"
+
+    view
+    |> element("#board-paste-confirm-apply")
+    |> render_click()
+
+    refute has_element?(view, "#board-paste-confirm-modal")
+
+    assert {:ok, updated_matrix} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+    assert pad_root(updated_matrix, 0, 2) == :c
+    assert pad_root(updated_matrix, 1, 2) == :d
+    assert pad_cluster(updated_matrix, 0, 2) == "A"
+    assert pad_cluster(updated_matrix, 1, 2) == "B"
+  end
+
+  test "pasting copied sparse row into row preserves original slot order", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set Copy Sparse Row To Row")
+
+    assert {:ok, %{matrix: matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 4)
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 0, chord(:c, :maj7), %{})
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 2, chord(:e, :min7), %{})
+
+    assert {:ok, _updated_matrix} = ChordMatrices.update_pad_cluster(matrix_record.id, 0, 0, "A")
+    assert {:ok, _updated_matrix} = ChordMatrices.update_pad_cluster(matrix_record.id, 0, 2, "C")
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 1, 0, chord(:f, :maj7), %{})
+
+    assert {:ok, _updated_matrix} =
+             ChordMatrices.assign_chord_to_pad(matrix_record.id, 1, 1, chord(:g, :maj7), %{})
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-row-header-0")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "120", "y" => "120"})
+
+    view
+    |> element("#context-copy-selection")
+    |> render_click()
+
+    view
+    |> element("#group-row-header-1")
+    |> render_click()
+
+    render_hook(view, "open_board_context_menu", %{"x" => "140", "y" => "140"})
+
+    view
+    |> element("#context-paste-selection")
+    |> render_click()
+
+    assert {:ok, updated_matrix} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
+
+    assert pad_root(updated_matrix, 1, 0) == :c
+    assert is_nil(pad_root(updated_matrix, 1, 1))
+    assert pad_root(updated_matrix, 1, 2) == :e
+    assert is_nil(pad_root(updated_matrix, 1, 3))
+
+    assert pad_cluster(updated_matrix, 1, 0) == "A"
+    assert is_nil(pad_cluster(updated_matrix, 1, 1))
+    assert pad_cluster(updated_matrix, 1, 2) == "C"
+    assert is_nil(pad_cluster(updated_matrix, 1, 3))
+  end
+
   defp chord(root, quality) do
     ChordSpec.new!(%{
       harmonic_identity: %{root: root, quality: quality},
@@ -1885,6 +2113,13 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     with %{chord_spec: chord_spec} <-
            Map.get(matrix_record.chord_matrix.assignments, {row, column}) do
       chord_spec.harmonic_identity.root
+    end
+  end
+
+  defp pad_cluster(matrix_record, row, column) do
+    with %{cluster: cluster} <-
+           Map.get(matrix_record.chord_matrix.assignments, {row, column}) do
+      cluster
     end
   end
 end

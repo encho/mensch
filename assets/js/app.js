@@ -66,12 +66,58 @@ const hooks = {
         this.pushEvent("open_board_context_menu", payload);
       };
 
+      this.handleKeyDown = (event) => {
+        const key = (event.key || "").toLowerCase();
+        const isCopy = key === "c" && (event.metaKey || event.ctrlKey);
+        const isPaste = key === "v" && (event.metaKey || event.ctrlKey);
+        const isDelete =
+          (key === "delete" || key === "backspace") &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.altKey;
+
+        if (!isCopy && !isPaste && !isDelete) {
+          return;
+        }
+
+        const target = event.target;
+        const targetIsEditable =
+          target instanceof HTMLElement &&
+          (target.isContentEditable ||
+            target.closest("input, textarea, select, [contenteditable='true']"));
+
+        if (targetIsEditable) {
+          return;
+        }
+
+        const hasSelection = this.el.dataset.hasSelection === "true";
+
+        if (!hasSelection) {
+          return;
+        }
+
+        event.preventDefault();
+
+        if (isCopy) {
+          this.pushEvent("copy_board_selection", {});
+        } else if (isPaste) {
+          this.pushEvent("paste_board_selection", {});
+        } else {
+          this.pushEvent("clear_current_selection", {});
+        }
+      };
+
       this.el.addEventListener("contextmenu", this.handleContextMenu);
+      window.addEventListener("keydown", this.handleKeyDown);
     },
 
     destroyed() {
       if (this.handleContextMenu) {
         this.el.removeEventListener("contextmenu", this.handleContextMenu);
+      }
+
+      if (this.handleKeyDown) {
+        window.removeEventListener("keydown", this.handleKeyDown);
       }
     },
   },
