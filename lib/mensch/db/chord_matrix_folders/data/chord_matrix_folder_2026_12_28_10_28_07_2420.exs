@@ -2,20 +2,16 @@
   id: "chord_matrix_folder_2026_12_28_10_28_07_2420",
   name: "Horizons",
   version: 1,
-  description: "",
+  description: "hello",
   sets: [
     %{
       id: "set_2421",
       name: "Set 1",
       description: "",
-      matrix_ids: [
-        "chord_matrix_2026_12_28_10_28_12_2425",
-        "chord_matrix_2026_12_28_14_02_42_21952",
-        "chord_matrix_2026_12_28_14_05_54_25770",
-        "chord_matrix_2026_12_29_13_12_57_33150",
-        "chord_matrix_2026_12_29_13_17_24_34811",
-        "chord_matrix_2026_12_29_13_20_07_43347"
-      ],
+      matrix_ids: ["chord_matrix_2026_12_28_10_28_12_2425",
+       "chord_matrix_2026_12_28_14_02_42_21952", "chord_matrix_2026_12_28_14_05_54_25770",
+       "chord_matrix_2026_12_29_13_12_57_33150", "chord_matrix_2026_12_29_13_17_24_34811",
+       "chord_matrix_2026_12_29_13_20_07_43347"],
       leader_matrix_id: "chord_matrix_2026_12_28_10_28_12_2425",
       inserted_at: "2026-12-28T10:28:07Z",
       updated_at: "2026-12-29T13:20:07Z",
@@ -45,10 +41,8 @@
     }
   ],
   group_play_mode: true,
-  preset_default_pad_sound_mbeats: 4000,
-  preset_default_pad_total_duration_mbeats: 4000,
   inserted_at: "2026-12-28T10:28:07Z",
-  updated_at: "2026-12-29T15:29:19Z",
+  updated_at: "2026-12-30T11:41:55Z",
   validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
   active_set_id: "set_2421",
   preset_sets: [
@@ -56,6 +50,9 @@
       id: "preset_set_2423",
       name: "Set 1",
       description: "",
+      bpm: 120,
+      frame_mbeats: 40,
+      time_signature: {4, 4},
       presets: [
         %{
           id: "preset_default_2422",
@@ -70,7 +67,7 @@
           name: "Default",
           color: nil,
           pad_sound_mbeats: 4000,
-          pad_total_duration_mbeats: 8000
+          pad_silence_mbeats: 0
         },
         %{
           id: "preset_5d0e_2675_2676",
@@ -96,7 +93,7 @@
           name: "Preset 5D0E",
           color: nil,
           pad_sound_mbeats: 4000,
-          pad_total_duration_mbeats: 8000
+          pad_silence_mbeats: 4000
         },
         %{
           id: "strum_25968_25969",
@@ -111,14 +108,44 @@
           name: "strum",
           color: nil,
           pad_sound_mbeats: 4000,
-          pad_total_duration_mbeats: 8000
+          pad_silence_mbeats: 0
         }
       ],
       active_preset_id: "strum_25968_25969",
       inserted_at: "2026-12-28T10:28:07Z",
-      updated_at: "2026-12-29T14:59:59Z",
-      validity: %{status: :valid, checked_at: "2026-12-29T13:22:17Z", invalid_preset_ids: []},
+      updated_at: "2026-12-30T11:41:55Z",
+      validity: %{status: :valid, checked_at: "2026-12-30T11:24:14Z", invalid_preset_ids: []},
       leader_preset_id: "preset_default_2422"
+    },
+    %{
+      id: "preset_set_59469",
+      name: "Set 2",
+      description: "",
+      bpm: 120,
+      frame_mbeats: 50,
+      time_signature: {4, 4},
+      presets: [
+        %{
+          id: "preset_default_59468",
+          machine: %{
+            blueprint_id: "dynamic_voicing__alternating_wander",
+            additional_params: %{
+              "direction_mode" => "alternate",
+              "number_of_inversions" => 8,
+              "pressure_attack_mbeats" => 50.0
+            }
+          },
+          name: "Default",
+          color: nil,
+          pad_sound_mbeats: 4000,
+          pad_silence_mbeats: 0
+        }
+      ],
+      active_preset_id: "preset_default_59468",
+      inserted_at: "2026-12-30T10:34:19Z",
+      updated_at: "2026-12-30T11:09:05Z",
+      validity: %{status: :valid, checked_at: "2026-12-30T10:34:19Z", invalid_preset_ids: []},
+      leader_preset_id: "preset_default_59468"
     }
   ],
   active_preset_set_id: "preset_set_2423"

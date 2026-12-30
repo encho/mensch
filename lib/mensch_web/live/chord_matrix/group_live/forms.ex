@@ -29,8 +29,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Forms do
       {:error, :invalid_integer} ->
         case field do
           :frame_mbeats -> {:error, :invalid_frame_mbeats}
-          :preset_default_sound -> {:error, :invalid_preset_default_pad_sound_mbeats}
-          :preset_default_total -> {:error, :invalid_preset_default_pad_total_duration_mbeats}
           :time_signature -> {:error, :invalid_time_signature}
           _ -> {:error, :invalid_integer}
         end

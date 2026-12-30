@@ -8,11 +8,11 @@
       id: "set_1956",
       name: "Set 1",
       description: "",
-      matrix_ids: ["chord_matrix_2026_12_25_13_36_06_1960"],
-      leader_matrix_id: "chord_matrix_2026_12_25_13_36_06_1960",
       inserted_at: "2026-12-25T13:36:02Z",
       updated_at: "2026-12-25T20:40:01Z",
+      leader_matrix_id: "chord_matrix_2026_12_25_13_36_06_1960",
       manual_acceptances: %{},
+      matrix_ids: ["chord_matrix_2026_12_25_13_36_06_1960"],
       validity: %{
         status: :valid,
         accepted_matrix_ids: [],
@@ -21,23 +21,20 @@
       }
     }
   ],
-  group_play_mode: true,
-  preset_default_pad_sound_mbeats: 4000,
-  preset_default_pad_total_duration_mbeats: 4000,
   inserted_at: "2026-12-25T13:36:02Z",
-  updated_at: "2026-12-26T21:01:02Z",
+  updated_at: "2026-12-30T10:33:25Z",
   validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
-  active_set_id: "set_1956",
+  group_play_mode: true,
   preset_sets: [
     %{
       id: "preset_set_1958",
       name: "Set 1",
       description: "",
+      bpm: 120,
       presets: [
         %{
           id: "preset_default_1957",
           machine: %{
-            blueprint_id: "dynamic_voicing__dynamic_voicing",
             additional_params: %{
               "cycle_count" => "1",
               "direction_mode" => "cycle_down",
@@ -53,20 +50,24 @@
               "pressure_mode" => "add",
               "pressure_release_mbeats" => "0",
               "pressure_sustain_level" => "0.68"
-            }
+            },
+            blueprint_id: "dynamic_voicing__dynamic_voicing"
           },
           name: "CycleDown",
           color: nil,
-          pad_sound_mbeats: 4000,
-          pad_total_duration_mbeats: 16000
+          pad_silence_mbeats: 8000,
+          pad_sound_mbeats: 4000
         }
       ],
       active_preset_id: "preset_default_1957",
       inserted_at: "2026-12-25T13:36:02Z",
       updated_at: "2026-12-26T21:01:02Z",
       validity: %{status: :valid, checked_at: "2026-12-26T21:01:02Z", invalid_preset_ids: []},
+      time_signature: {4, 4},
+      frame_mbeats: 50,
       leader_preset_id: "preset_default_1957"
     }
   ],
-  active_preset_set_id: "preset_set_1958"
+  active_preset_set_id: "preset_set_1958",
+  active_set_id: "set_1956"
 }

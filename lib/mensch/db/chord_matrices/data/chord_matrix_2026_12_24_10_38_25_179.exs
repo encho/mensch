@@ -5,11 +5,8 @@
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 2,
     number_columns: 8,
-    bpm: 120,
-    frame_mbeats: 50,
-    pad_total_duration_mbeats: 4000,
+    pad_silence_mbeats: 0,
     pad_sound_mbeats: 4000,
-    time_signature: {4, 4},
     machine: %{
       additional_params: %{
         "direction_mode" => "alternate",
@@ -34,8 +31,10 @@
       }
     ],
     active_preset_id: "preset_default_18",
+    cluster_transitions: [],
+    inner_cluster_transitions: [],
     assignments: %{}
   },
-  updated_at: "2026-12-24T12:58:41Z",
-  inserted_at: "2026-12-24T10:38:25Z"
+  inserted_at: "2026-12-24T10:38:25Z",
+  updated_at: "2026-12-24T12:58:41Z"
 }

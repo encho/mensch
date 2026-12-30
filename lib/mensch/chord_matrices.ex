@@ -84,7 +84,7 @@ defmodule Mensch.ChordMatrices do
            ChordMatrix.new(%{
              number_rows: number_rows,
              number_columns: number_columns,
-             pad_total_duration_mbeats: 4000,
+             pad_silence_mbeats: 0,
              presets: [
                %{
                  id: default_preset_id,
@@ -406,26 +406,6 @@ defmodule Mensch.ChordMatrices do
 
   def move_column_right(_id, _column_index), do: {:error, :invalid_params}
 
-  @spec update_bpm(String.t(), integer()) :: {:ok, chord_matrix_record()} | {:error, term()}
-  def update_bpm(id, bpm) when is_binary(id) and is_integer(bpm) do
-    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
-      ChordMatrix.set_bpm(chord_matrix, bpm)
-    end)
-  end
-
-  def update_bpm(_id, _bpm), do: {:error, :invalid_params}
-
-  @spec update_frame_mbeats(String.t(), integer()) ::
-          {:ok, chord_matrix_record()} | {:error, term()}
-  def update_frame_mbeats(id, frame_mbeats)
-      when is_binary(id) and is_integer(frame_mbeats) do
-    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
-      ChordMatrix.set_frame_mbeats(chord_matrix, frame_mbeats)
-    end)
-  end
-
-  def update_frame_mbeats(_id, _frame_mbeats), do: {:error, :invalid_params}
-
   @spec update_pad_sound_mbeats(String.t(), integer()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
   def update_pad_sound_mbeats(id, pad_sound_mbeats)
@@ -437,16 +417,16 @@ defmodule Mensch.ChordMatrices do
 
   def update_pad_sound_mbeats(_id, _pad_sound_mbeats), do: {:error, :invalid_params}
 
-  @spec update_pad_total_duration_mbeats(String.t(), integer()) ::
+  @spec update_pad_silence_mbeats(String.t(), integer()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
-  def update_pad_total_duration_mbeats(id, pad_total_duration_mbeats)
-      when is_binary(id) and is_integer(pad_total_duration_mbeats) do
+  def update_pad_silence_mbeats(id, pad_silence_mbeats)
+      when is_binary(id) and is_integer(pad_silence_mbeats) do
     update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
-      ChordMatrix.set_pad_total_duration_mbeats(chord_matrix, pad_total_duration_mbeats)
+      ChordMatrix.set_pad_silence_mbeats(chord_matrix, pad_silence_mbeats)
     end)
   end
 
-  def update_pad_total_duration_mbeats(_id, _pad_total_duration_mbeats),
+  def update_pad_silence_mbeats(_id, _pad_silence_mbeats),
     do: {:error, :invalid_params}
 
   @spec update_name(String.t(), String.t()) :: {:ok, chord_matrix_record()} | {:error, term()}
@@ -485,17 +465,6 @@ defmodule Mensch.ChordMatrices do
   end
 
   def export_matrix_to_sample_db(_id, _opts, _export_opts), do: {:error, :invalid_params}
-
-  @spec update_time_signature(String.t(), {integer(), integer()}) ::
-          {:ok, chord_matrix_record()} | {:error, term()}
-  def update_time_signature(id, {num, den} = time_signature)
-      when is_binary(id) and is_integer(num) and is_integer(den) do
-    update_chord_matrix_when_matrix_unlocked(id, fn chord_matrix ->
-      ChordMatrix.set_time_signature(chord_matrix, time_signature)
-    end)
-  end
-
-  def update_time_signature(_id, _time_signature), do: {:error, :invalid_params}
 
   @spec update_machine(String.t(), String.t(), map()) ::
           {:ok, chord_matrix_record()} | {:error, term()}
@@ -1122,11 +1091,17 @@ defmodule Mensch.ChordMatrices do
   end
 
   defp read_term_file(path) do
-    try do
-      {term, _binding} = Code.eval_file(path)
-      {:ok, term}
-    rescue
-      error -> {:error, {:parse_error, Exception.message(error)}}
+    case File.read(path) do
+      {:ok, source} ->
+        try do
+          {term, _binding} = Code.eval_string(source, [], file: path)
+          {:ok, term}
+        rescue
+          error -> {:error, {:parse_error, Exception.message(error)}}
+        end
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 

@@ -11,7 +11,7 @@ defmodule Mensch.ChordMatrixPadPlayerTest do
     :ok
   end
 
-  test "builds a one-pad performance using matrix frame_mbeats" do
+  test "builds a one-pad performance using default preview transport" do
     chord_matrix =
       new_matrix!(%{
         number_rows: 1,
@@ -36,7 +36,7 @@ defmodule Mensch.ChordMatrixPadPlayerTest do
     assert {:ok, %Performance{} = performance} =
              ChordMatrixPadPlayer.performance_for_pad(record, 0, 0)
 
-    assert performance.granularity_ms == 13
+    assert performance.granularity_ms == 25
     assert performance.frames != []
   end
 
@@ -66,7 +66,7 @@ defmodule Mensch.ChordMatrixPadPlayerTest do
 
     attrs =
       attrs
-      |> Map.put_new(:pad_total_duration_mbeats, 4000)
+      |> Map.put_new(:pad_silence_mbeats, 0)
       |> Map.put_new(:presets, [default_preset(machine, pad_sound_mbeats)])
       |> Map.put_new(:active_preset_id, "preset_default")
 

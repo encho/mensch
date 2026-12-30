@@ -2,6 +2,8 @@
   id:
     "chord_matrix_folder_2026_12_23_12_31_15_1798_chord_matrix_2026_12_23_12_31_38_1799_preset_default_24",
   version: 1,
+  inserted_at: "2026-12-25T09:39:30Z",
+  updated_at: "2026-12-25T09:39:30Z",
   sample: %Mensch.SampleDefinition{
     id:
       "chord_matrix_folder_2026_12_23_12_31_15_1798_chord_matrix_2026_12_23_12_31_38_1799_preset_default_24",
@@ -677,9 +679,9 @@
     blueprint_meta: %{
       source: "chord_matrix",
       pad_sound_mbeats: 4000,
+      chord_matrix_group_id: "chord_matrix_folder_2026_12_23_12_31_15_1798",
       chord_matrix_id: "chord_matrix_2026_12_23_12_31_38_1799",
       chord_matrix_preset_id: "preset_default_24",
-      chord_matrix_group_id: "chord_matrix_folder_2026_12_23_12_31_15_1798",
       slice_silence_mbeats: 4000,
       slice_mbeats: 8000,
       total_slices: 16,
@@ -689,7 +691,5 @@
       chord_matrix_set_name: "C Major Cush Ionian",
       chord_matrix_preset_set_name: "Set 1"
     }
-  },
-  inserted_at: "2026-12-25T09:39:30Z",
-  updated_at: "2026-12-25T09:39:30Z"
+  }
 }

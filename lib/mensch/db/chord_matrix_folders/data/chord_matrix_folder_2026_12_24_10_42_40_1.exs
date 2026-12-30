@@ -8,11 +8,11 @@
       id: "set_3650",
       name: "Set 1",
       description: "",
+      inserted_at: "2026-12-24T10:42:40Z",
+      updated_at: "2026-12-24T10:42:40Z",
       leader_matrix_id: "chord_matrix_2026_12_24_10_42_40_2",
       manual_acceptances: %{},
       matrix_ids: ["chord_matrix_2026_12_24_10_42_40_2"],
-      updated_at: "2026-12-24T10:42:40Z",
-      inserted_at: "2026-12-24T10:42:40Z",
       validity: %{
         status: :valid,
         accepted_matrix_ids: [],
@@ -24,11 +24,11 @@
       id: "set_3714",
       name: "Set 2",
       description: "",
+      inserted_at: "2026-12-24T10:42:40Z",
+      updated_at: "2026-12-24T10:42:40Z",
       leader_matrix_id: nil,
       manual_acceptances: %{},
       matrix_ids: [],
-      updated_at: "2026-12-24T10:42:40Z",
-      inserted_at: "2026-12-24T10:42:40Z",
       validity: %{
         status: :unknown,
         accepted_matrix_ids: [],
@@ -37,13 +37,16 @@
       }
     }
   ],
-  updated_at: "2026-12-24T12:58:41Z",
+  inserted_at: "2026-12-24T10:42:40Z",
+  updated_at: "2026-12-30T10:33:25Z",
+  validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
+  group_play_mode: true,
   preset_sets: [
     %{
       id: "preset_set_259204",
       name: "Set 1",
       description: "",
-      updated_at: "2026-12-24T12:58:41Z",
+      bpm: 120,
       presets: [
         %{
           id: "preset_default_26",
@@ -57,21 +60,19 @@
           },
           name: "Default",
           color: nil,
-          pad_total_duration_mbeats: 4000,
+          pad_silence_mbeats: 0,
           pad_sound_mbeats: 4000
         }
       ],
       active_preset_id: "preset_default_26",
       inserted_at: "2026-12-24T11:27:19Z",
+      updated_at: "2026-12-24T12:58:41Z",
       validity: %{status: :valid, checked_at: "2026-12-24T12:58:41Z", invalid_preset_ids: []},
+      time_signature: {4, 4},
+      frame_mbeats: 50,
       leader_preset_id: "preset_default_26"
     }
   ],
   active_preset_set_id: "preset_set_259204",
-  active_set_id: "set_3714",
-  group_play_mode: true,
-  inserted_at: "2026-12-24T10:42:40Z",
-  preset_default_pad_sound_mbeats: 4000,
-  preset_default_pad_total_duration_mbeats: 4000,
-  validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []}
+  active_set_id: "set_3714"
 }

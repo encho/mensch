@@ -13,6 +13,10 @@ defmodule Mensch.ChordMatrixFolders do
   alias Mensch.SampleBlueprint
   alias Mensch.SampleDb
 
+  @default_bpm 120
+  @default_frame_mbeats 50
+  @default_time_signature {4, 4}
+
   @type set_record :: %{
           id: String.t(),
           name: String.t(),
@@ -34,6 +38,9 @@ defmodule Mensch.ChordMatrixFolders do
           id: String.t(),
           name: String.t(),
           description: String.t(),
+          bpm: pos_integer(),
+          frame_mbeats: pos_integer(),
+          time_signature: {pos_integer(), pos_integer()},
           presets: [map()],
           leader_preset_id: String.t() | nil,
           active_preset_id: String.t() | nil,
@@ -56,8 +63,6 @@ defmodule Mensch.ChordMatrixFolders do
           active_set_id: String.t() | nil,
           preset_sets: [preset_set_record()],
           active_preset_set_id: String.t() | nil,
-          preset_default_pad_sound_mbeats: pos_integer(),
-          preset_default_pad_total_duration_mbeats: pos_integer(),
           validity: %{
             status: :unknown | :valid | :accepted | :invalid,
             checked_at: String.t() | nil,
@@ -126,6 +131,7 @@ defmodule Mensch.ChordMatrixFolders do
       now = now_iso8601()
       default_set = default_set("Set 1", now)
       default_preset = default_preset()
+
       default_preset_set = default_preset_set("Set 1", now, [default_preset])
 
       folder = %{
@@ -138,8 +144,6 @@ defmodule Mensch.ChordMatrixFolders do
         active_set_id: default_set.id,
         preset_sets: [default_preset_set],
         active_preset_set_id: default_preset_set.id,
-        preset_default_pad_sound_mbeats: 4000,
-        preset_default_pad_total_duration_mbeats: 4000,
         validity: default_validity(),
         inserted_at: now,
         updated_at: now
@@ -561,7 +565,10 @@ defmodule Mensch.ChordMatrixFolders do
         end
 
       now = now_iso8601()
-      new_preset_set = default_preset_set(set_name, now, [default_preset()])
+
+      new_preset_set =
+        default_preset_set(set_name, now, [default_preset()])
+
       new_preset_set = Map.put(new_preset_set, :description, normalized_description)
 
       updated =
@@ -598,14 +605,33 @@ defmodule Mensch.ChordMatrixFolders do
 
   def set_group_active_preset_set(_group_id, _preset_set_id), do: {:error, :invalid_params}
 
-  @spec update_group_preset_set(String.t(), String.t(), String.t(), String.t()) ::
+  @spec update_group_preset_set(
+          String.t(),
+          String.t(),
+          String.t(),
+          String.t(),
+          pos_integer(),
+          pos_integer(),
+          {pos_integer(), pos_integer()}
+        ) ::
           {:ok, folder_record()} | {:error, term()}
-  def update_group_preset_set(group_id, preset_set_id, name, description)
+  def update_group_preset_set(
+        group_id,
+        preset_set_id,
+        name,
+        description,
+        bpm,
+        frame_mbeats,
+        time_signature
+      )
       when is_binary(group_id) and is_binary(preset_set_id) and is_binary(name) and
              is_binary(description) do
     with {:ok, group} <- fetch_folder(group_id),
          {:ok, normalized_name} <- parse_required_string(name),
          {:ok, normalized_description} <- parse_optional_string(description),
+         {:ok, normalized_bpm} <- parse_positive_integer(bpm),
+         {:ok, normalized_frame_mbeats} <- parse_frame_mbeats(frame_mbeats),
+         {:ok, normalized_time_signature} <- parse_time_signature(time_signature),
          true <- Enum.any?(group.preset_sets, &(&1.id == preset_set_id)) do
       now = now_iso8601()
 
@@ -616,6 +642,9 @@ defmodule Mensch.ChordMatrixFolders do
               preset_set
               | name: normalized_name,
                 description: normalized_description,
+                bpm: normalized_bpm,
+                frame_mbeats: normalized_frame_mbeats,
+                time_signature: normalized_time_signature,
                 updated_at: now
             }
           else
@@ -636,8 +665,16 @@ defmodule Mensch.ChordMatrixFolders do
     end
   end
 
-  def update_group_preset_set(_group_id, _preset_set_id, _name, _description),
-    do: {:error, :invalid_params}
+  def update_group_preset_set(
+        _group_id,
+        _preset_set_id,
+        _name,
+        _description,
+        _bpm,
+        _frame_mbeats,
+        _time_signature
+      ),
+      do: {:error, :invalid_params}
 
   @spec delete_group_preset_set(String.t(), String.t()) ::
           {:ok, folder_record()} | {:error, term()}
@@ -725,30 +762,6 @@ defmodule Mensch.ChordMatrixFolders do
   end
 
   def update_group_play_mode(_group_id, _enabled), do: {:error, :invalid_params}
-
-  @spec update_group_preset_defaults(String.t(), pos_integer(), pos_integer()) ::
-          {:ok, folder_record()} | {:error, term()}
-  def update_group_preset_defaults(group_id, sound_mbeats, total_mbeats)
-      when is_binary(group_id) and is_integer(sound_mbeats) and is_integer(total_mbeats) do
-    with {:ok, group} <- fetch_folder(group_id),
-         true <- sound_mbeats > 0,
-         true <- total_mbeats > 0,
-         true <- total_mbeats >= sound_mbeats do
-      updated =
-        group
-        |> Map.put(:preset_default_pad_sound_mbeats, sound_mbeats)
-        |> Map.put(:preset_default_pad_total_duration_mbeats, total_mbeats)
-        |> Map.put(:updated_at, now_iso8601())
-
-      persist_folder(updated)
-    else
-      false -> {:error, :invalid_preset_defaults}
-      {:error, reason} -> {:error, reason}
-    end
-  end
-
-  def update_group_preset_defaults(_group_id, _sound_mbeats, _total_mbeats),
-    do: {:error, :invalid_params}
 
   @spec recalculate_group_validity(String.t()) :: {:ok, folder_record()} | {:error, term()}
   def recalculate_group_validity(group_id) when is_binary(group_id) do
@@ -1187,6 +1200,29 @@ defmodule Mensch.ChordMatrixFolders do
 
   def active_preset(_group), do: {:error, :preset_not_found}
 
+  @spec active_preset_transport(folder_record()) ::
+          {:ok,
+           %{
+             bpm: pos_integer(),
+             frame_mbeats: pos_integer(),
+             time_signature: {pos_integer(), pos_integer()}
+           }}
+          | {:error, term()}
+  def active_preset_transport(%{} = group) do
+    case active_preset_set(group) do
+      %{bpm: bpm, frame_mbeats: frame_mbeats, time_signature: {num, den} = time_signature}
+      when is_integer(bpm) and bpm > 0 and is_integer(frame_mbeats) and frame_mbeats > 0 and
+             rem(1000, frame_mbeats) == 0 and is_integer(num) and num > 0 and is_integer(den) and
+             den > 0 ->
+        {:ok, %{bpm: bpm, frame_mbeats: frame_mbeats, time_signature: time_signature}}
+
+      _ ->
+        {:error, :preset_set_transport_not_found}
+    end
+  end
+
+  def active_preset_transport(_group), do: {:error, :preset_set_transport_not_found}
+
   @spec activate_group_preset(String.t(), String.t()) :: {:ok, folder_record()} | {:error, term()}
   def activate_group_preset(group_id, preset_id)
       when is_binary(group_id) and is_binary(preset_id) do
@@ -1595,6 +1631,12 @@ defmodule Mensch.ChordMatrixFolders do
               {:error, :preset_not_found}
 
             preset ->
+              transport = %{
+                bpm: Map.get(preset_set, :bpm, @default_bpm),
+                frame_mbeats: Map.get(preset_set, :frame_mbeats, @default_frame_mbeats),
+                time_signature: Map.get(preset_set, :time_signature, @default_time_signature)
+              }
+
               export_opts =
                 opts
                 |> Map.put(:preset_id, normalized_preset_id)
@@ -1604,6 +1646,9 @@ defmodule Mensch.ChordMatrixFolders do
                 |> Map.put(:preset_set_id, preset_set_id)
                 |> Map.put(:set_name, Map.get(matrix_set, :name))
                 |> Map.put(:preset_set_name, Map.get(preset_set, :name))
+                |> Map.put(:bpm, transport.bpm)
+                |> Map.put(:frame_mbeats, transport.frame_mbeats)
+                |> Map.put(:time_signature, transport.time_signature)
 
               Mensch.ChordMatrixSampleExporter.export_to_sample_db(matrix_record, export_opts)
           end
@@ -1831,7 +1876,6 @@ defmodule Mensch.ChordMatrixFolders do
              record,
              sets |> Enum.flat_map(& &1.matrix_ids) |> Enum.uniq()
            ),
-         {:ok, preset_defaults} <- fetch_optional_preset_defaults(record),
          {:ok, inserted_at} <- fetch_required_field(record, :inserted_at),
          true <- is_binary(inserted_at),
          {:ok, updated_at} <- fetch_required_field(record, :updated_at),
@@ -1846,8 +1890,6 @@ defmodule Mensch.ChordMatrixFolders do
         active_set_id: active_set_id,
         preset_sets: preset_sets,
         active_preset_set_id: active_preset_set_id,
-        preset_default_pad_sound_mbeats: preset_defaults.sound,
-        preset_default_pad_total_duration_mbeats: preset_defaults.total,
         validity: default_validity(),
         inserted_at: inserted_at,
         updated_at: updated_at
@@ -1986,17 +2028,6 @@ defmodule Mensch.ChordMatrixFolders do
     end
   end
 
-  defp fetch_optional_preset_defaults(record) when is_map(record) do
-    sound = Map.get(record, :preset_default_pad_sound_mbeats, 4000)
-    total = Map.get(record, :preset_default_pad_total_duration_mbeats, 4000)
-
-    if is_integer(sound) and sound > 0 and is_integer(total) and total > 0 and total >= sound do
-      {:ok, %{sound: sound, total: total}}
-    else
-      {:error, :invalid_folder_format}
-    end
-  end
-
   defp fetch_required_sets(record) when is_map(record) do
     case Map.get(record, :sets) do
       sets when is_list(sets) -> normalize_set_list(sets)
@@ -2125,13 +2156,13 @@ defmodule Mensch.ChordMatrixFolders do
     now = now_iso8601()
 
     case Enum.find(presets, &(&1.id == leader_id)) do
-      %{pad_total_duration_mbeats: leader_total} when is_integer(leader_total) ->
+      %{pad_sound_mbeats: leader_sound} when is_integer(leader_sound) ->
         invalid_preset_ids =
           presets
           |> Enum.reject(&(&1.id == leader_id))
           |> Enum.filter(fn preset ->
-            not is_integer(preset.pad_total_duration_mbeats) or
-              preset.pad_total_duration_mbeats != leader_total
+            not is_integer(preset.pad_sound_mbeats) or
+              preset.pad_sound_mbeats != leader_sound
           end)
           |> Enum.map(& &1.id)
 
@@ -2229,6 +2260,9 @@ defmodule Mensch.ChordMatrixFolders do
       id: generate_unique_preset_set_id(),
       name: name,
       description: "",
+      bpm: @default_bpm,
+      frame_mbeats: @default_frame_mbeats,
+      time_signature: @default_time_signature,
       presets: presets,
       leader_preset_id: leader_preset_id,
       active_preset_id: active_preset_id,
@@ -2262,7 +2296,10 @@ defmodule Mensch.ChordMatrixFolders do
         :leader_matrix_id,
         :manual_acceptances,
         :presets,
-        :active_preset_id
+        :active_preset_id,
+        :preset_set_default_bpm,
+        :preset_set_default_frame_mbeats,
+        :preset_set_default_time_signature
       ])
 
     with :ok <- write_term_file(folder_path(normalized.id), stored) do
@@ -2279,6 +2316,38 @@ defmodule Mensch.ChordMatrixFolders do
 
   defp parse_optional_string(value) when is_binary(value), do: {:ok, String.trim(value)}
   defp parse_optional_string(_value), do: {:error, :invalid_description}
+
+  defp parse_positive_integer(value) when is_integer(value) and value > 0, do: {:ok, value}
+
+  defp parse_positive_integer(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {parsed, ""} when parsed > 0 -> {:ok, parsed}
+      _ -> {:error, :invalid_integer}
+    end
+  end
+
+  defp parse_positive_integer(_value), do: {:error, :invalid_integer}
+
+  defp parse_frame_mbeats(value) do
+    with {:ok, parsed_value} <- parse_positive_integer(value),
+         true <- rem(1000, parsed_value) == 0 do
+      {:ok, parsed_value}
+    else
+      false -> {:error, :invalid_frame_mbeats}
+      {:error, _reason} -> {:error, :invalid_frame_mbeats}
+    end
+  end
+
+  defp parse_time_signature({num, den}) do
+    with {:ok, parsed_num} <- parse_positive_integer(num),
+         {:ok, parsed_den} <- parse_positive_integer(den) do
+      {:ok, {parsed_num, parsed_den}}
+    else
+      {:error, _reason} -> {:error, :invalid_time_signature}
+    end
+  end
+
+  defp parse_time_signature(_value), do: {:error, :invalid_time_signature}
 
   defp default_validity do
     %{status: :unknown, checked_at: nil, invalid_matrix_ids: [], accepted_matrix_ids: []}
@@ -2299,7 +2368,7 @@ defmodule Mensch.ChordMatrixFolders do
       machine: %{blueprint_id: blueprint_id, additional_params: additional_params},
       color: nil,
       pad_sound_mbeats: 4000,
-      pad_total_duration_mbeats: 4000
+      pad_silence_mbeats: 0
     }
   end
 
@@ -2341,6 +2410,12 @@ defmodule Mensch.ChordMatrixFolders do
     id = attrs[:id] || attrs["id"]
     name = attrs[:name] || attrs["name"]
     description = attrs[:description] || attrs["description"] || ""
+    bpm = attrs[:bpm] || attrs["bpm"] || @default_bpm
+    frame_mbeats = attrs[:frame_mbeats] || attrs["frame_mbeats"] || @default_frame_mbeats
+
+    time_signature =
+      attrs[:time_signature] || attrs["time_signature"] || @default_time_signature
+
     presets = attrs[:presets] || attrs["presets"] || []
     leader_preset_id = attrs[:leader_preset_id] || attrs["leader_preset_id"]
     active_preset_id = attrs[:active_preset_id] || attrs["active_preset_id"]
@@ -2351,6 +2426,9 @@ defmodule Mensch.ChordMatrixFolders do
     with {:ok, normalized_id} <- parse_required_string(to_string(id || "")),
          {:ok, normalized_name} <- parse_required_string(to_string(name || "")),
          {:ok, normalized_description} <- parse_optional_string(to_string(description)),
+         {:ok, normalized_bpm} <- parse_positive_integer(bpm),
+         {:ok, normalized_frame_mbeats} <- parse_frame_mbeats(frame_mbeats),
+         {:ok, normalized_time_signature} <- parse_time_signature(time_signature),
          {:ok, normalized_presets} <- normalize_preset_list(presets),
          leader_id <- normalize_leader_preset_id(normalized_presets, leader_preset_id),
          active_id <- resolve_active_preset_id(normalized_presets, active_preset_id || leader_id),
@@ -2365,6 +2443,9 @@ defmodule Mensch.ChordMatrixFolders do
          id: normalized_id,
          name: normalized_name,
          description: normalized_description,
+         bpm: normalized_bpm,
+         frame_mbeats: normalized_frame_mbeats,
+         time_signature: normalized_time_signature,
          presets: normalized_presets,
          leader_preset_id: leader_id,
          active_preset_id: active_id,
@@ -2404,8 +2485,8 @@ defmodule Mensch.ChordMatrixFolders do
     machine = attrs[:machine] || attrs["machine"]
     pad_sound_mbeats = attrs[:pad_sound_mbeats] || attrs["pad_sound_mbeats"]
 
-    pad_total_duration_mbeats =
-      attrs[:pad_total_duration_mbeats] || attrs["pad_total_duration_mbeats"] || pad_sound_mbeats
+    pad_silence_mbeats =
+      attrs[:pad_silence_mbeats] || attrs["pad_silence_mbeats"] || 0
 
     color = attrs[:color] || attrs["color"]
 
@@ -2414,8 +2495,7 @@ defmodule Mensch.ChordMatrixFolders do
          {:ok, normalized_color} <- normalize_optional_preset_color(color),
          true <- is_map(machine),
          true <- is_integer(pad_sound_mbeats) and pad_sound_mbeats > 0,
-         true <- is_integer(pad_total_duration_mbeats) and pad_total_duration_mbeats > 0,
-         true <- pad_total_duration_mbeats >= pad_sound_mbeats do
+         true <- is_integer(pad_silence_mbeats) and pad_silence_mbeats >= 0 do
       {:ok,
        %{
          id: normalized_id,
@@ -2423,7 +2503,7 @@ defmodule Mensch.ChordMatrixFolders do
          machine: machine,
          color: normalized_color,
          pad_sound_mbeats: pad_sound_mbeats,
-         pad_total_duration_mbeats: pad_total_duration_mbeats
+         pad_silence_mbeats: pad_silence_mbeats
        }}
     else
       false -> {:error, :invalid_preset}

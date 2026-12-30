@@ -12,20 +12,16 @@ defmodule Mensch.Harmony.ChordMatrix do
     @type t :: %__MODULE__{chord_spec: ChordSpec.t(), cluster: String.t() | nil}
   end
 
-  @default_time_signature {4, 4}
   @default_machine %{blueprint_id: "dynamic_voicing__alternating_wander", additional_params: %{}}
-  @default_pad_total_duration_mbeats 4000
+  @default_pad_silence_mbeats 0
   @default_preset_id "preset_default"
 
   @enforce_keys [:number_rows, :number_columns]
   defstruct [
     :number_rows,
     :number_columns,
-    bpm: 120,
-    frame_mbeats: 50,
-    pad_total_duration_mbeats: @default_pad_total_duration_mbeats,
+    pad_silence_mbeats: @default_pad_silence_mbeats,
     pad_sound_mbeats: 4000,
-    time_signature: @default_time_signature,
     machine: @default_machine,
     presets: [],
     active_preset_id: @default_preset_id,
@@ -41,11 +37,8 @@ defmodule Mensch.Harmony.ChordMatrix do
   @type t :: %__MODULE__{
           number_rows: pos_integer(),
           number_columns: pos_integer(),
-          bpm: pos_integer(),
-          frame_mbeats: pos_integer(),
-          pad_total_duration_mbeats: pos_integer(),
+          pad_silence_mbeats: non_neg_integer(),
           pad_sound_mbeats: pos_integer(),
-          time_signature: {pos_integer(), pos_integer()},
           machine: %{blueprint_id: String.t(), additional_params: map()},
           presets: [map()],
           active_preset_id: String.t(),
@@ -75,16 +68,12 @@ defmodule Mensch.Harmony.ChordMatrix do
 
     with {:ok, number_rows} <- parse_positive_integer(Map.get(attrs_map, :number_rows)),
          {:ok, number_columns} <- parse_positive_integer(Map.get(attrs_map, :number_columns)),
-         {:ok, bpm} <- parse_positive_integer(Map.get(attrs_map, :bpm, 120)),
-         {:ok, frame_mbeats} <- parse_frame_mbeats(Map.get(attrs_map, :frame_mbeats, 50)),
-         {:ok, pad_total_duration_mbeats} <-
-           parse_positive_integer(
-             Map.get(attrs_map, :pad_total_duration_mbeats, @default_pad_total_duration_mbeats)
+         {:ok, pad_silence_mbeats} <-
+           parse_non_negative_integer(
+             Map.get(attrs_map, :pad_silence_mbeats, @default_pad_silence_mbeats)
            ),
-         {:ok, time_signature} <-
-           parse_time_signature(Map.get(attrs_map, :time_signature, @default_time_signature)),
          {:ok, presets} <-
-           parse_presets(Map.get(attrs_map, :presets), pad_total_duration_mbeats),
+           parse_presets(Map.get(attrs_map, :presets), pad_silence_mbeats),
          {:ok, active_preset_id} <-
            parse_active_preset_id(Map.get(attrs_map, :active_preset_id), presets),
          {:ok, active_preset} <- fetch_preset(presets, active_preset_id),
@@ -102,11 +91,8 @@ defmodule Mensch.Harmony.ChordMatrix do
        %__MODULE__{
          number_rows: number_rows,
          number_columns: number_columns,
-         bpm: bpm,
-         frame_mbeats: frame_mbeats,
-         pad_total_duration_mbeats: pad_total_duration_mbeats,
+         pad_silence_mbeats: pad_silence_mbeats,
          pad_sound_mbeats: active_preset.pad_sound_mbeats,
-         time_signature: time_signature,
          machine: active_preset.machine,
          presets: presets,
          active_preset_id: active_preset_id,
@@ -214,41 +200,15 @@ defmodule Mensch.Harmony.ChordMatrix do
 
   def assignment_at(_chord_matrix, _row, _column), do: nil
 
-  @spec set_bpm(t(), integer()) :: {:ok, t()} | {:error, term()}
-  def set_bpm(%__MODULE__{} = chord_matrix, bpm) do
-    with {:ok, normalized_bpm} <- parse_positive_integer(bpm) do
-      {:ok, %__MODULE__{chord_matrix | bpm: normalized_bpm}}
-    else
-      {:error, :invalid_dimension} -> {:error, :invalid_bpm}
-    end
-  end
-
-  def set_bpm(_chord_matrix, _bpm), do: {:error, :invalid_bpm}
-
-  @spec set_frame_mbeats(t(), integer()) :: {:ok, t()} | {:error, term()}
-  def set_frame_mbeats(%__MODULE__{} = chord_matrix, frame_mbeats) do
-    with {:ok, normalized_frame_mbeats} <- parse_frame_mbeats(frame_mbeats) do
-      {:ok, %__MODULE__{chord_matrix | frame_mbeats: normalized_frame_mbeats}}
-    else
-      {:error, :invalid_frame_mbeats} -> {:error, :invalid_frame_mbeats}
-    end
-  end
-
-  def set_frame_mbeats(_chord_matrix, _frame_mbeats), do: {:error, :invalid_frame_mbeats}
-
   @spec set_pad_sound_mbeats(t(), integer()) :: {:ok, t()} | {:error, term()}
   def set_pad_sound_mbeats(%__MODULE__{} = chord_matrix, pad_sound_mbeats) do
     with {:ok, normalized_pad_sound_mbeats} <- parse_positive_integer(pad_sound_mbeats) do
-      if normalized_pad_sound_mbeats <= chord_matrix.pad_total_duration_mbeats do
-        updated =
-          chord_matrix
-          |> update_active_preset(%{pad_sound_mbeats: normalized_pad_sound_mbeats})
-          |> sync_active_preset_fields()
+      updated =
+        chord_matrix
+        |> update_active_preset(%{pad_sound_mbeats: normalized_pad_sound_mbeats})
+        |> sync_active_preset_fields()
 
-        {:ok, updated}
-      else
-        {:error, :invalid_pad_sound_mbeats}
-      end
+      {:ok, updated}
     else
       {:error, :invalid_dimension} -> {:error, :invalid_pad_sound_mbeats}
     end
@@ -256,17 +216,6 @@ defmodule Mensch.Harmony.ChordMatrix do
 
   def set_pad_sound_mbeats(_chord_matrix, _pad_sound_mbeats),
     do: {:error, :invalid_pad_sound_mbeats}
-
-  @spec set_time_signature(t(), {integer(), integer()}) :: {:ok, t()} | {:error, term()}
-  def set_time_signature(%__MODULE__{} = chord_matrix, time_signature) do
-    with {:ok, normalized_time_signature} <- parse_time_signature(time_signature) do
-      {:ok, %__MODULE__{chord_matrix | time_signature: normalized_time_signature}}
-    else
-      {:error, :invalid_time_signature} -> {:error, :invalid_time_signature}
-    end
-  end
-
-  def set_time_signature(_chord_matrix, _time_signature), do: {:error, :invalid_time_signature}
 
   @spec set_machine(t(), map()) :: {:ok, t()} | {:error, term()}
   def set_machine(%__MODULE__{} = chord_matrix, machine_config) do
@@ -311,23 +260,26 @@ defmodule Mensch.Harmony.ChordMatrix do
   def set_inner_cluster_transitions(_chord_matrix, _transitions),
     do: {:error, :invalid_inner_cluster_transitions}
 
-  @spec set_pad_total_duration_mbeats(t(), integer()) :: {:ok, t()} | {:error, term()}
-  def set_pad_total_duration_mbeats(%__MODULE__{} = chord_matrix, value) do
-    with {:ok, normalized_total} <- parse_positive_integer(value),
-         :ok <- ensure_presets_fit_total_duration(chord_matrix.presets, normalized_total) do
-      {:ok, %__MODULE__{chord_matrix | pad_total_duration_mbeats: normalized_total}}
+  @spec set_pad_silence_mbeats(t(), integer()) :: {:ok, t()} | {:error, term()}
+  def set_pad_silence_mbeats(%__MODULE__{} = chord_matrix, value) do
+    with {:ok, normalized_silence} <- parse_non_negative_integer(value) do
+      updated =
+        chord_matrix
+        |> update_active_preset(%{pad_silence_mbeats: normalized_silence})
+        |> sync_active_preset_fields()
+
+      {:ok, updated}
     else
-      {:error, :invalid_dimension} -> {:error, :invalid_pad_total_duration_mbeats}
-      {:error, reason} -> {:error, reason}
+      {:error, :invalid_coordinate} -> {:error, :invalid_pad_silence_mbeats}
     end
   end
 
-  def set_pad_total_duration_mbeats(_chord_matrix, _value),
-    do: {:error, :invalid_pad_total_duration_mbeats}
+  def set_pad_silence_mbeats(_chord_matrix, _value),
+    do: {:error, :invalid_pad_silence_mbeats}
 
   @spec add_preset(t(), map()) :: {:ok, t()} | {:error, term()}
   def add_preset(%__MODULE__{} = chord_matrix, attrs) when is_map(attrs) do
-    with {:ok, preset} <- parse_preset(attrs, chord_matrix.pad_total_duration_mbeats),
+    with {:ok, preset} <- parse_preset(attrs, chord_matrix.pad_silence_mbeats),
          false <- Enum.any?(chord_matrix.presets, &(&1.id == preset.id)) do
       {:ok, %__MODULE__{chord_matrix | presets: chord_matrix.presets ++ [preset]}}
     else
@@ -537,27 +489,6 @@ defmodule Mensch.Harmony.ChordMatrix do
 
   defp parse_non_negative_integer(_value), do: {:error, :invalid_coordinate}
 
-  defp parse_time_signature({num, den}) do
-    with {:ok, parsed_num} <- parse_positive_integer(num),
-         {:ok, parsed_den} <- parse_positive_integer(den) do
-      {:ok, {parsed_num, parsed_den}}
-    else
-      {:error, :invalid_dimension} -> {:error, :invalid_time_signature}
-    end
-  end
-
-  defp parse_time_signature(_value), do: {:error, :invalid_time_signature}
-
-  defp parse_frame_mbeats(value) do
-    with {:ok, parsed_value} <- parse_positive_integer(value),
-         true <- rem(1000, parsed_value) == 0 do
-      {:ok, parsed_value}
-    else
-      false -> {:error, :invalid_frame_mbeats}
-      {:error, :invalid_dimension} -> {:error, :invalid_frame_mbeats}
-    end
-  end
-
   defp parse_machine_config(%{} = machine_config) do
     blueprint_id =
       Map.get(machine_config, :blueprint_id) || Map.get(machine_config, "blueprint_id")
@@ -581,13 +512,13 @@ defmodule Mensch.Harmony.ChordMatrix do
 
   defp parse_machine_config(_value), do: {:error, :invalid_machine}
 
-  defp parse_presets(nil, _pad_total_duration_mbeats), do: {:error, :invalid_preset}
+  defp parse_presets(nil, _pad_silence_mbeats), do: {:error, :invalid_preset}
 
-  defp parse_presets(presets, pad_total_duration_mbeats)
+  defp parse_presets(presets, pad_silence_mbeats)
        when is_list(presets) do
     with {:ok, normalized} <-
            Enum.reduce_while(presets, {:ok, []}, fn raw_preset, {:ok, acc} ->
-             case parse_preset(raw_preset, pad_total_duration_mbeats) do
+             case parse_preset(raw_preset, pad_silence_mbeats) do
                {:ok, preset} -> {:cont, {:ok, acc ++ [preset]}}
                {:error, reason} -> {:halt, {:error, reason}}
              end
@@ -601,7 +532,7 @@ defmodule Mensch.Harmony.ChordMatrix do
     end
   end
 
-  defp parse_presets(_presets, _pad_total_duration_mbeats),
+  defp parse_presets(_presets, _pad_silence_mbeats),
     do: {:error, :invalid_preset}
 
   defp parse_active_preset_id(nil, _presets), do: {:error, :invalid_preset_id}
@@ -617,7 +548,7 @@ defmodule Mensch.Harmony.ChordMatrix do
 
   defp parse_active_preset_id(_value, _presets), do: {:error, :invalid_preset_id}
 
-  defp parse_preset(%{} = attrs, pad_total_duration_mbeats) do
+  defp parse_preset(%{} = attrs, default_pad_silence_mbeats) do
     id = Map.get(attrs, :id) || Map.get(attrs, "id")
     name = Map.get(attrs, :name) || Map.get(attrs, "name")
     machine = Map.get(attrs, :machine) || Map.get(attrs, "machine")
@@ -626,26 +557,32 @@ defmodule Mensch.Harmony.ChordMatrix do
       Map.get(attrs, :pad_sound_mbeats) ||
         Map.get(attrs, "pad_sound_mbeats")
 
+    pad_silence_value =
+      Map.get(attrs, :pad_silence_mbeats) ||
+        Map.get(attrs, "pad_silence_mbeats") ||
+        default_pad_silence_mbeats
+
     with {:ok, normalized_id} <- parse_non_empty_string(id),
          {:ok, normalized_name} <- parse_non_empty_string(name),
          {:ok, normalized_machine} <- parse_machine_config(machine),
          {:ok, normalized_pad_sound_mbeats} <- parse_positive_integer(pad_sound_value),
-         true <- normalized_pad_sound_mbeats <= pad_total_duration_mbeats do
+         {:ok, normalized_pad_silence_mbeats} <- parse_non_negative_integer(pad_silence_value) do
       {:ok,
        %{
          id: normalized_id,
          name: normalized_name,
          machine: normalized_machine,
-         pad_sound_mbeats: normalized_pad_sound_mbeats
+         pad_sound_mbeats: normalized_pad_sound_mbeats,
+         pad_silence_mbeats: normalized_pad_silence_mbeats
        }}
     else
-      false -> {:error, :invalid_pad_sound_mbeats}
       {:error, :invalid_string} -> {:error, :invalid_preset}
+      {:error, :invalid_coordinate} -> {:error, :invalid_preset}
       {:error, reason} -> {:error, reason}
     end
   end
 
-  defp parse_preset(_attrs, _pad_total_duration_mbeats), do: {:error, :invalid_preset}
+  defp parse_preset(_attrs, _pad_silence_mbeats), do: {:error, :invalid_preset}
 
   defp unique_preset_ids?(presets) do
     ids = Enum.map(presets, & &1.id)
@@ -656,14 +593,6 @@ defmodule Mensch.Harmony.ChordMatrix do
     case Enum.find(presets, &(&1.id == preset_id)) do
       nil -> {:error, :preset_not_found}
       preset -> {:ok, preset}
-    end
-  end
-
-  defp ensure_presets_fit_total_duration(presets, total) do
-    if Enum.all?(presets, &(&1.pad_sound_mbeats <= total)) do
-      :ok
-    else
-      {:error, :preset_exceeds_total_duration}
     end
   end
 
@@ -686,7 +615,8 @@ defmodule Mensch.Harmony.ChordMatrix do
         %__MODULE__{
           chord_matrix
           | machine: preset.machine,
-            pad_sound_mbeats: preset.pad_sound_mbeats
+            pad_sound_mbeats: preset.pad_sound_mbeats,
+            pad_silence_mbeats: Map.get(preset, :pad_silence_mbeats, @default_pad_silence_mbeats)
         }
 
       {:error, _reason} ->

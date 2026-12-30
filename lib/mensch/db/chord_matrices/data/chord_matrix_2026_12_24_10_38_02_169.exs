@@ -5,11 +5,8 @@
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 2,
     number_columns: 8,
-    bpm: 160,
-    frame_mbeats: 50,
-    pad_total_duration_mbeats: 4000,
+    pad_silence_mbeats: 0,
     pad_sound_mbeats: 4000,
-    time_signature: {4, 4},
     machine: %{
       additional_params: %{
         "direction_mode" => "alternate",
@@ -34,6 +31,8 @@
       }
     ],
     active_preset_id: "preset_default_17",
+    cluster_transitions: [],
+    inner_cluster_transitions: [],
     assignments: %{
       {0, 0} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -55,7 +54,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {0, 1} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -77,7 +77,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {0, 2} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -99,7 +100,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {0, 3} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -121,7 +123,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {0, 4} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -143,7 +146,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {0, 5} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -165,7 +169,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {0, 6} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -187,7 +192,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 0} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -209,7 +215,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 1} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -231,7 +238,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 2} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -253,7 +261,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 3} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -275,7 +284,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 4} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -297,7 +307,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 5} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -319,7 +330,8 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 6} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -341,10 +353,11 @@
           },
           min_voice_count: 4,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       }
     }
   },
-  updated_at: "2026-12-24T12:58:41Z",
-  inserted_at: "2026-12-24T10:38:02Z"
+  inserted_at: "2026-12-24T10:38:02Z",
+  updated_at: "2026-12-24T12:58:41Z"
 }

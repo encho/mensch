@@ -53,10 +53,7 @@ defmodule Mensch.ChordMatricesTest do
   test "assign_chord_to_pad persists pad chord snapshot" do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
     assert matrix_record.name == "Chord Matrix #{matrix_record.id}"
-    assert matrix_record.chord_matrix.bpm == 120
-    assert matrix_record.chord_matrix.frame_mbeats == 50
     assert matrix_record.chord_matrix.pad_sound_mbeats == 4000
-    assert matrix_record.chord_matrix.time_signature == {4, 4}
 
     assert matrix_record.chord_matrix.machine.blueprint_id ==
              SampleBlueprint.default_blueprint_id()
@@ -129,33 +126,6 @@ defmodule Mensch.ChordMatricesTest do
              ChordMatrices.fetch_chord_matrix("legacy")
   end
 
-  test "update_bpm persists valid bpm and rejects invalid values" do
-    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
-    assert matrix_record.chord_matrix.bpm == 120
-
-    assert {:ok, updated_record} = ChordMatrices.update_bpm(matrix_record.id, 144)
-    assert updated_record.chord_matrix.bpm == 144
-
-    assert {:ok, reloaded_record} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
-    assert reloaded_record.chord_matrix.bpm == 144
-
-    assert {:error, :invalid_bpm} = ChordMatrices.update_bpm(matrix_record.id, 0)
-  end
-
-  test "update_time_signature persists valid values and rejects invalid values" do
-    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
-    assert matrix_record.chord_matrix.time_signature == {4, 4}
-
-    assert {:ok, updated_record} = ChordMatrices.update_time_signature(matrix_record.id, {7, 8})
-    assert updated_record.chord_matrix.time_signature == {7, 8}
-
-    assert {:ok, reloaded_record} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
-    assert reloaded_record.chord_matrix.time_signature == {7, 8}
-
-    assert {:error, :invalid_time_signature} =
-             ChordMatrices.update_time_signature(matrix_record.id, {0, 4})
-  end
-
   test "update_pad_sound_mbeats persists valid values and rejects invalid values" do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
     assert matrix_record.chord_matrix.pad_sound_mbeats == 4000
@@ -168,20 +138,6 @@ defmodule Mensch.ChordMatricesTest do
 
     assert {:error, :invalid_pad_sound_mbeats} =
              ChordMatrices.update_pad_sound_mbeats(matrix_record.id, 0)
-  end
-
-  test "update_frame_mbeats persists valid values and rejects invalid values" do
-    assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(2, 2)
-    assert matrix_record.chord_matrix.frame_mbeats == 50
-
-    assert {:ok, updated_record} = ChordMatrices.update_frame_mbeats(matrix_record.id, 25)
-    assert updated_record.chord_matrix.frame_mbeats == 25
-
-    assert {:ok, reloaded_record} = ChordMatrices.fetch_chord_matrix(matrix_record.id)
-    assert reloaded_record.chord_matrix.frame_mbeats == 25
-
-    assert {:error, :invalid_frame_mbeats} =
-             ChordMatrices.update_frame_mbeats(matrix_record.id, 30)
   end
 
   test "update_name persists valid values and rejects blank names" do
@@ -230,11 +186,9 @@ defmodule Mensch.ChordMatricesTest do
   test "export_matrix_to_sample_db preserves equal slices and silent unassigned pads" do
     assert {:ok, matrix_record} = ChordMatrices.create_chord_matrix(1, 3)
 
-    assert {:ok, _record} = ChordMatrices.update_frame_mbeats(matrix_record.id, 25)
-
     assert {:ok, _record} = ChordMatrices.update_pad_sound_mbeats(matrix_record.id, 3000)
 
-    assert {:ok, _record} = ChordMatrices.update_pad_total_duration_mbeats(matrix_record.id, 3500)
+    assert {:ok, _record} = ChordMatrices.update_pad_silence_mbeats(matrix_record.id, 3500)
 
     assert {:ok, _record} =
              ChordMatrices.update_machine(
@@ -282,8 +236,8 @@ defmodule Mensch.ChordMatricesTest do
     assert stored_record.sample.id == sample.id
     assert stored_record.sample.chord_matrix_id == matrix_record.id
 
-    assert sample.sample_context.frame_mbeats == 25
-    assert sample.total_length_mbeats == 10_500
+    assert sample.sample_context.frame_mbeats == 50
+    assert sample.total_length_mbeats == 19_500
     assert length(sample.sample_entries) == 2
 
     start_mbeats =
@@ -293,7 +247,7 @@ defmodule Mensch.ChordMatricesTest do
       end)
       |> Enum.sort()
 
-    assert start_mbeats == [0, 7000]
+    assert start_mbeats == [0, 13_000]
     assert Enum.all?(sample.sample_entries, &(&1.timeline_context.duration_mbeats == 3000))
 
     first_machine = sample.sample_entries |> hd() |> Map.fetch!(:machine)
@@ -349,16 +303,8 @@ defmodule Mensch.ChordMatricesTest do
                register: false
              )
 
-    assert {:error, :matrix_locked_by_samples} = ChordMatrices.update_bpm(matrix_record.id, 140)
-
     assert {:error, :matrix_locked_by_samples} =
-             ChordMatrices.update_frame_mbeats(matrix_record.id, 25)
-
-    assert {:error, :matrix_locked_by_samples} =
-             ChordMatrices.update_pad_total_duration_mbeats(matrix_record.id, 3500)
-
-    assert {:error, :matrix_locked_by_samples} =
-             ChordMatrices.update_time_signature(matrix_record.id, {7, 8})
+             ChordMatrices.update_pad_silence_mbeats(matrix_record.id, 3500)
 
     assert {:error, :matrix_locked_by_samples} =
              ChordMatrices.assign_chord_to_pad(matrix_record.id, 0, 0, chord(:c, :maj7), %{})

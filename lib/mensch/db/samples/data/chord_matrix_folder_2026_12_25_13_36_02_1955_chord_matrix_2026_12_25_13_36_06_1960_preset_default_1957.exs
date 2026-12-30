@@ -2,6 +2,8 @@
   id:
     "chord_matrix_folder_2026_12_25_13_36_02_1955_chord_matrix_2026_12_25_13_36_06_1960_preset_default_1957",
   version: 1,
+  inserted_at: "2026-12-26T21:01:07Z",
+  updated_at: "2026-12-26T21:01:07Z",
   sample: %Mensch.SampleDefinition{
     id:
       "chord_matrix_folder_2026_12_25_13_36_02_1955_chord_matrix_2026_12_25_13_36_06_1960_preset_default_1957",
@@ -677,9 +679,9 @@
     blueprint_meta: %{
       source: "chord_matrix",
       pad_sound_mbeats: 4000,
+      chord_matrix_group_id: "chord_matrix_folder_2026_12_25_13_36_02_1955",
       chord_matrix_id: "chord_matrix_2026_12_25_13_36_06_1960",
       chord_matrix_preset_id: "preset_default_1957",
-      chord_matrix_group_id: "chord_matrix_folder_2026_12_25_13_36_02_1955",
       slice_silence_mbeats: 12000,
       slice_mbeats: 16000,
       total_slices: 16,
@@ -689,7 +691,5 @@
       chord_matrix_set_name: "Set 1",
       chord_matrix_preset_set_name: "Set 1"
     }
-  },
-  inserted_at: "2026-12-26T21:01:07Z",
-  updated_at: "2026-12-26T21:01:07Z"
+  }
 }

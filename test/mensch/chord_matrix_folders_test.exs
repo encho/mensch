@@ -121,12 +121,10 @@ defmodule Mensch.ChordMatrixFoldersTest do
             },
             color: nil,
             pad_sound_mbeats: 4000,
-            pad_total_duration_mbeats: 4000
+            pad_silence_mbeats: 4000
           }
         ],
         active_preset_id: "preset_default",
-        preset_default_pad_sound_mbeats: 4000,
-        preset_default_pad_total_duration_mbeats: 4000,
         validity: %{
           status: :unknown,
           checked_at: nil,
@@ -243,5 +241,49 @@ defmodule Mensch.ChordMatrixFoldersTest do
       )
 
     assert length(all_preset_ids) == length(Enum.uniq(all_preset_ids))
+  end
+
+  test "preset set validity is based on pad_sound_mbeats" do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Preset Validity Sound")
+    preset_set = List.first(group.preset_sets)
+    leader_preset = List.first(preset_set.presets)
+
+    assert {:ok, group_after_silence_only_change} =
+             ChordMatrixFolders.add_group_preset(group.id, %{
+               id: "same_sound_diff_silence",
+               name: "Same sound diff silence",
+               machine: leader_preset.machine,
+               color: nil,
+               pad_sound_mbeats: leader_preset.pad_sound_mbeats,
+               pad_silence_mbeats: leader_preset.pad_silence_mbeats + 1000
+             })
+
+    preset_set_after_silence_only_change =
+      Enum.find(
+        group_after_silence_only_change.preset_sets,
+        &(&1.id == group_after_silence_only_change.active_preset_set_id)
+      )
+
+    assert preset_set_after_silence_only_change.validity.status == :valid
+    assert preset_set_after_silence_only_change.validity.invalid_preset_ids == []
+
+    assert {:ok, group_after_sound_change} =
+             ChordMatrixFolders.add_group_preset(group.id, %{
+               id: "diff_sound",
+               name: "Different sound",
+               machine: leader_preset.machine,
+               color: nil,
+               pad_sound_mbeats: leader_preset.pad_sound_mbeats + 100,
+               pad_silence_mbeats: leader_preset.pad_silence_mbeats + 100
+             })
+
+    preset_set_after_sound_change =
+      Enum.find(
+        group_after_sound_change.preset_sets,
+        &(&1.id == group_after_sound_change.active_preset_set_id)
+      )
+
+    assert preset_set_after_sound_change.validity.status == :invalid
+    assert length(preset_set_after_sound_change.validity.invalid_preset_ids) == 1
   end
 end

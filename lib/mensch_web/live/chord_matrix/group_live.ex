@@ -37,6 +37,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
   @default_rows 2
   @default_columns 8
+  @default_preset_pad_sound_mbeats 4000
+  @default_preset_pad_silence_mbeats 0
   @specify_progression_transform_ids [
     "ensure_bass_ascending",
     "transpose_all",
@@ -54,7 +56,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     :f,
     :f_sharp,
     :g,
-    :g_sharp,
     :a,
     :a_sharp,
     :b,
@@ -119,9 +120,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
      |> assign(:show_board_context_menu, false)
      |> assign(:board_context_menu_x, 0)
      |> assign(:board_context_menu_y, 0)
-     |> assign(:show_matrix_settings_modal, false)
-     |> assign(:show_group_presets_table_modal, false)
-     |> assign(:show_group_matrices_table_modal, false)
      |> assign(:show_sample_presets_modal, false)
      |> assign(:show_preset_pad_context_menu, false)
      |> assign(:preset_pad_context_menu_x, 0)
@@ -153,7 +151,18 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
      |> assign(:editing_preset_set_id, nil)
      |> assign(
        :edit_preset_set_form,
-       to_form(%{"set_id" => "", "name" => "", "description" => ""}, as: :preset_set)
+       to_form(
+         %{
+           "set_id" => "",
+           "name" => "",
+           "description" => "",
+           "bpm" => "120",
+           "frame_mbeats" => "50",
+           "time_signature_numerator" => "4",
+           "time_signature_denominator" => "4"
+         },
+         as: :preset_set
+       )
      )
      |> assign(:show_delete_preset_set_modal, false)
      |> assign(:pending_delete_preset_set_id, nil)
@@ -162,14 +171,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
        matrix_settings_form(%{
          "name" => "",
          "description" => "",
-         "bpm" => "120",
-         "frame_mbeats" => "50",
-         "preset_default_pad_sound_mbeats" => "4000",
-         "preset_default_pad_total_duration_mbeats" => "4000",
-         "group_play_mode" => "true",
-         "pad_total_duration_mbeats" => "4000",
-         "time_signature_numerator" => "4",
-         "time_signature_denominator" => "4"
+         "group_play_mode" => "true"
        })
      )
      |> assign(:show_selection_assign_modal, false)
@@ -244,8 +246,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     case load_group_page_data(group_id, selected_matrix_id, requested_set_id) do
       {:ok, assigns} ->
         selected_matrix = selected_matrix(assigns.matrices, assigns.selected_matrix_id)
-        preset_pad_sound_mbeats = group_preset_default_pad_sound_mbeats(assigns.group)
-        preset_pad_total_mbeats = group_preset_default_pad_total_mbeats(assigns.group)
+        preset_pad_sound_mbeats = @default_preset_pad_sound_mbeats
+        preset_pad_silence_mbeats = @default_preset_pad_silence_mbeats
         preset_blueprint_id = SampleBlueprint.default_blueprint_id()
         preset_machine_settings = normalize_machine_settings(preset_blueprint_id, %{})
 
@@ -258,7 +260,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
            new_preset_form(
              "",
              preset_pad_sound_mbeats,
-             preset_pad_total_mbeats,
+             preset_pad_silence_mbeats,
              preset_blueprint_id
            )
          )
@@ -274,7 +276,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
            edit_preset_form(
              "",
              preset_pad_sound_mbeats,
-             preset_pad_total_mbeats,
+             preset_pad_silence_mbeats,
              preset_blueprint_id
            )
          )
@@ -561,7 +563,13 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
             %{
               "set_id" => preset_set.id,
               "name" => preset_set.name,
-              "description" => preset_set.description || ""
+              "description" => preset_set.description || "",
+              "bpm" => to_string(Map.get(preset_set, :bpm, 120)),
+              "frame_mbeats" => to_string(Map.get(preset_set, :frame_mbeats, 50)),
+              "time_signature_numerator" =>
+                to_string(elem(Map.get(preset_set, :time_signature, {4, 4}), 0)),
+              "time_signature_denominator" =>
+                to_string(elem(Map.get(preset_set, :time_signature, {4, 4}), 1))
             },
             as: :preset_set
           )
@@ -587,23 +595,51 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     set_id = normalize_matrix_id_param(Map.get(params, "set_id"))
     name = Map.get(params, "name", "")
     description = Map.get(params, "description", "")
+    bpm_value = Map.get(params, "bpm", "")
+    frame_mbeats_value = Map.get(params, "frame_mbeats", "")
+    ts_num_value = Map.get(params, "time_signature_numerator", "")
+    ts_den_value = Map.get(params, "time_signature_denominator", "")
 
-    case ChordMatrixFolders.update_group_preset_set(
-           socket.assigns.group.id,
-           set_id,
-           name,
-           description
-         ) do
-      {:ok, _group} ->
+    with {:ok, parsed_bpm} <- parse_modal_positive_integer(bpm_value, :bpm),
+         {:ok, parsed_frame_mbeats} <-
+           parse_modal_positive_integer(frame_mbeats_value, :frame_mbeats),
+         {:ok, parsed_ts_num} <- parse_modal_positive_integer(ts_num_value, :time_signature),
+         {:ok, parsed_ts_den} <- parse_modal_positive_integer(ts_den_value, :time_signature),
+         {:ok, _group} <-
+           ChordMatrixFolders.update_group_preset_set(
+             socket.assigns.group.id,
+             set_id,
+             name,
+             description,
+             parsed_bpm,
+             parsed_frame_mbeats,
+             {parsed_ts_num, parsed_ts_den}
+           ) do
+      {:noreply,
+       socket
+       |> assign(:show_edit_preset_set_modal, false)
+       |> assign(:editing_preset_set_id, nil)
+       |> refresh_group_page_data(
+         socket.assigns.selected_matrix_id,
+         socket.assigns.active_set_id
+       )
+       |> put_flash(:info, "Preset set updated")}
+    else
+      {:error, :invalid_frame_mbeats} ->
+        form = to_form(params, as: :preset_set)
+
         {:noreply,
          socket
-         |> assign(:show_edit_preset_set_modal, false)
-         |> assign(:editing_preset_set_id, nil)
-         |> refresh_group_page_data(
-           socket.assigns.selected_matrix_id,
-           socket.assigns.active_set_id
-         )
-         |> put_flash(:info, "Preset set updated")}
+         |> assign(:edit_preset_set_form, form)
+         |> put_flash(:error, "Frame mbeats must be a positive divisor of 1000")}
+
+      {:error, :invalid_time_signature} ->
+        form = to_form(params, as: :preset_set)
+
+        {:noreply,
+         socket
+         |> assign(:edit_preset_set_form, form)
+         |> put_flash(:error, "Time signature must be positive integers")}
 
       {:error, reason} ->
         form = to_form(params, as: :preset_set)
@@ -1227,26 +1263,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   @impl true
-  def handle_event("open_matrix_settings_modal", _params, socket) do
-    with {:ok, selected_matrix} <- selected_matrix_record(socket) do
-      {:noreply,
-       socket
-       |> assign(
-         :matrix_settings_form,
-         matrix_settings_form(socket.assigns.group, selected_matrix)
-       )
-       |> assign(:show_matrix_settings_modal, true)}
-    else
-      _ -> {:noreply, put_flash(socket, :error, "No matrix selected")}
-    end
-  end
-
-  @impl true
-  def handle_event("close_matrix_settings_modal", _params, socket) do
-    {:noreply, assign(socket, :show_matrix_settings_modal, false)}
-  end
-
-  @impl true
   def handle_event("open_sample_presets_modal", _params, socket) do
     {:noreply, assign(socket, :show_sample_presets_modal, true)}
   end
@@ -1254,26 +1270,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   @impl true
   def handle_event("close_sample_presets_modal", _params, socket) do
     {:noreply, assign(socket, :show_sample_presets_modal, false)}
-  end
-
-  @impl true
-  def handle_event("open_group_presets_table_modal", _params, socket) do
-    {:noreply, assign(socket, :show_group_presets_table_modal, true)}
-  end
-
-  @impl true
-  def handle_event("close_group_presets_table_modal", _params, socket) do
-    {:noreply, assign(socket, :show_group_presets_table_modal, false)}
-  end
-
-  @impl true
-  def handle_event("open_group_matrices_table_modal", _params, socket) do
-    {:noreply, assign(socket, :show_group_matrices_table_modal, true)}
-  end
-
-  @impl true
-  def handle_event("close_group_matrices_table_modal", _params, socket) do
-    {:noreply, assign(socket, :show_group_matrices_table_modal, false)}
   end
 
   @impl true
@@ -1609,41 +1605,81 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   @impl true
+  def handle_event("autosave_group_metadata", %{"matrix_settings" => params}, socket) do
+    name = Map.get(params, "name", "")
+    description = Map.get(params, "description", "")
+
+    with {:ok, normalized_name} <- parse_required_string(name),
+         {:ok, normalized_description} <- parse_optional_string(description),
+         {:ok, _group} <-
+           ChordMatrixFolders.update_group_name(socket.assigns.group.id, normalized_name),
+         {:ok, _group} <-
+           ChordMatrixFolders.update_group_description(
+             socket.assigns.group.id,
+             normalized_description
+           ) do
+      socket = refresh_group_page_data(socket, socket.assigns.selected_matrix_id)
+
+      selected_matrix =
+        selected_matrix(socket.assigns.matrices, socket.assigns.selected_matrix_id)
+
+      {:noreply,
+       assign(
+         socket,
+         :matrix_settings_form,
+         matrix_settings_form(socket.assigns.group, selected_matrix)
+       )}
+    else
+      {:error, "name is required"} ->
+        {:noreply, assign(socket, :matrix_settings_form, matrix_settings_form(params))}
+
+      {:error, :folder_name_taken} ->
+        {:noreply,
+         socket
+         |> assign(:matrix_settings_form, matrix_settings_form(params))
+         |> put_flash(:error, "Group name is already taken")}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> assign(:matrix_settings_form, matrix_settings_form(params))
+         |> put_flash(:error, "Failed to update settings: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_event("toggle_group_play_mode", _params, socket) do
+    current_play_mode = group_play_mode(socket.assigns.group)
+    next_play_mode = not current_play_mode
+
+    case ChordMatrixFolders.update_group_play_mode(socket.assigns.group.id, next_play_mode) do
+      {:ok, _group} ->
+        {:noreply,
+         socket
+         |> refresh_group_page_data(socket.assigns.selected_matrix_id)
+         |> assign(:chord_matrix_play_mode, next_play_mode)
+         |> put_flash(
+           :info,
+           "Group play mode #{if(next_play_mode, do: "enabled", else: "disabled")}"
+         )}
+
+      {:error, reason} ->
+        {:noreply,
+         put_flash(socket, :error, "Failed to update group play mode: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
   def handle_event("save_matrix_settings_modal", %{"matrix_settings" => params}, socket) do
     name = Map.get(params, "name", "")
     description = Map.get(params, "description", "")
-    bpm_value = Map.get(params, "bpm", "")
-    frame_mbeats_value = Map.get(params, "frame_mbeats", "")
-    preset_default_sound_value = Map.get(params, "preset_default_pad_sound_mbeats", "")
-    preset_default_total_value = Map.get(params, "preset_default_pad_total_duration_mbeats", "")
 
     group_play_mode_value =
       Map.get(params, "group_play_mode", to_string(socket.assigns.chord_matrix_play_mode))
 
-    ts_num_value = Map.get(params, "time_signature_numerator", "")
-    ts_den_value = Map.get(params, "time_signature_denominator", "")
-
     with {:ok, normalized_name} <- parse_required_string(name),
          {:ok, normalized_description} <- parse_optional_string(description),
-         {:ok, parsed_bpm} <- parse_modal_positive_integer(bpm_value, :bpm),
-         {:ok, parsed_frame_mbeats} <-
-           parse_modal_positive_integer(frame_mbeats_value, :frame_mbeats),
-         {:ok, parsed_default_sound} <-
-           parse_modal_positive_integer(preset_default_sound_value, :preset_default_sound),
-         {:ok, parsed_default_total} <-
-           parse_modal_positive_integer(preset_default_total_value, :preset_default_total),
          {:ok, parsed_group_play_mode} <- parse_modal_boolean(group_play_mode_value),
-         true <- parsed_default_total >= parsed_default_sound,
-         {:ok, parsed_ts_num} <- parse_modal_positive_integer(ts_num_value, :time_signature),
-         {:ok, parsed_ts_den} <- parse_modal_positive_integer(ts_den_value, :time_signature),
-         {:ok, selected_matrix} <- selected_matrix_record(socket),
-         :ok <-
-           validate_group_matrix_settings(
-             socket.assigns.group,
-             parsed_bpm,
-             parsed_frame_mbeats,
-             {parsed_ts_num, parsed_ts_den}
-           ),
          {:ok, _group} <-
            ChordMatrixFolders.update_group_name(socket.assigns.group.id, normalized_name),
          {:ok, _group} <-
@@ -1652,32 +1688,19 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
              normalized_description
            ),
          {:ok, _group} <-
-           ChordMatrixFolders.update_group_preset_defaults(
-             socket.assigns.group.id,
-             parsed_default_sound,
-             parsed_default_total
-           ),
-         {:ok, _group} <-
            ChordMatrixFolders.update_group_play_mode(
              socket.assigns.group.id,
              parsed_group_play_mode
-           ),
-         {:ok, _updated_group} <-
-           apply_group_matrix_settings(
-             socket.assigns.group,
-             parsed_bpm,
-             parsed_frame_mbeats,
-             {parsed_ts_num, parsed_ts_den}
            ) do
       {:noreply,
        socket
-       |> refresh_group_page_data(selected_matrix.id)
+       |> refresh_group_page_data(socket.assigns.selected_matrix_id)
        |> assign(
          :new_preset_form,
          new_preset_form(
            "",
-           parsed_default_sound,
-           parsed_default_total,
+           @default_preset_pad_sound_mbeats,
+           @default_preset_pad_silence_mbeats,
            SampleBlueprint.default_blueprint_id()
          )
        )
@@ -1685,13 +1708,12 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
          :edit_preset_form,
          edit_preset_form(
            "",
-           parsed_default_sound,
-           parsed_default_total,
+           @default_preset_pad_sound_mbeats,
+           @default_preset_pad_silence_mbeats,
            SampleBlueprint.default_blueprint_id()
          )
        )
        |> assign(:chord_matrix_play_mode, parsed_group_play_mode)
-       |> assign(:show_matrix_settings_modal, false)
        |> put_flash(:info, "Group matrix settings updated")}
     else
       {:error, "name is required"} ->
@@ -1711,42 +1733,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
          socket
          |> assign(:matrix_settings_form, matrix_settings_form(params))
          |> put_flash(:error, "Frame mbeats must be a positive divisor of 1000")}
-
-      {:error, :invalid_preset_default_pad_sound_mbeats} ->
-        {:noreply,
-         socket
-         |> assign(:matrix_settings_form, matrix_settings_form(params))
-         |> put_flash(:error, "Preset default sound must be a positive integer")}
-
-      {:error, :invalid_preset_default_pad_total_duration_mbeats} ->
-        {:noreply,
-         socket
-         |> assign(:matrix_settings_form, matrix_settings_form(params))
-         |> put_flash(:error, "Preset default total must be a positive integer")}
-
-      false ->
-        {:noreply,
-         socket
-         |> assign(:matrix_settings_form, matrix_settings_form(params))
-         |> put_flash(:error, "Preset default total must be >= preset default sound")}
-
-      {:error, :preset_exceeds_total_duration} ->
-        {:noreply,
-         socket
-         |> assign(:matrix_settings_form, matrix_settings_form(params))
-         |> put_flash(:error, "Pad total duration must be >= every preset sound")}
-
-      {:error, :invalid_time_signature} ->
-        {:noreply,
-         socket
-         |> assign(:matrix_settings_form, matrix_settings_form(params))
-         |> put_flash(:error, "Time signature must be positive integers")}
-
-      {:error, :matrix_locked_by_samples} ->
-        {:noreply,
-         socket
-         |> assign(:matrix_settings_form, matrix_settings_form(params))
-         |> put_flash(:error, "Matrix settings are locked because at least one sample exists")}
 
       {:error, :folder_name_taken} ->
         {:noreply,
@@ -3475,7 +3461,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
   @impl true
   def handle_event("add_group_preset", %{"preset" => params}, socket) do
-    default_total_mbeats = selected_group_preset_pad_total_mbeats(socket)
+    default_silence_mbeats = selected_group_preset_pad_silence_mbeats(socket)
     default_sound_mbeats = selected_group_preset_pad_sound_mbeats(socket)
 
     with {:ok, attrs} <- preset_attrs_from_params(params),
@@ -3491,7 +3477,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
          new_preset_form(
            "",
            selected_group_preset_pad_sound_mbeats(socket),
-           selected_group_preset_pad_total_mbeats(socket),
+           selected_group_preset_pad_silence_mbeats(socket),
            SampleBlueprint.default_blueprint_id()
          )
        )
@@ -3513,7 +3499,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
            new_preset_form(
              params["name"] || "",
              parse_int_or_default(params["pad_sound_mbeats"], default_sound_mbeats),
-             parse_int_or_default(params["pad_total_duration_mbeats"], default_total_mbeats),
+             parse_int_or_default(params["pad_silence_mbeats"], default_silence_mbeats),
              machine_settings["blueprint_id"]
            )
          )
@@ -3542,8 +3528,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
            selected_group_preset_pad_sound_mbeats(socket)
          ),
          parse_int_or_default(
-           params["pad_total_duration_mbeats"],
-           selected_group_preset_pad_total_mbeats(socket)
+           params["pad_silence_mbeats"],
+           selected_group_preset_pad_silence_mbeats(socket)
          ),
          machine_settings["blueprint_id"]
        )
@@ -3603,9 +3589,9 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                  name: preset.name,
                  color: Map.get(preset, :color),
                  pad_sound_mbeats: preset.pad_sound_mbeats,
-                 pad_total_duration_mbeats:
-                   Map.get(preset, :pad_total_duration_mbeats) ||
-                     selected_group_preset_pad_total_mbeats(socket),
+                 pad_silence_mbeats:
+                   Map.get(preset, :pad_silence_mbeats) ||
+                     selected_group_preset_pad_silence_mbeats(socket),
                  machine: machine
                }) do
           {:noreply,
@@ -3699,7 +3685,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
          edit_preset_form(
            suggested_name,
            selected_group_preset_pad_sound_mbeats(socket),
-           selected_group_preset_pad_total_mbeats(socket),
+           selected_group_preset_pad_silence_mbeats(socket),
            SampleBlueprint.default_blueprint_id()
          )
        )
@@ -3740,7 +3726,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
            edit_preset_form(
              preset.name,
              preset.pad_sound_mbeats,
-             preset.pad_total_duration_mbeats || selected_group_preset_pad_total_mbeats(socket),
+             preset.pad_silence_mbeats || selected_group_preset_pad_silence_mbeats(socket),
              machine_settings["blueprint_id"]
            )
          )
@@ -3763,7 +3749,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
        edit_preset_form(
          "",
          selected_group_preset_pad_sound_mbeats(socket),
-         selected_group_preset_pad_total_mbeats(socket),
+         selected_group_preset_pad_silence_mbeats(socket),
          SampleBlueprint.default_blueprint_id()
        )
      )
@@ -3794,8 +3780,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
            selected_group_preset_pad_sound_mbeats(socket)
          ),
          parse_int_or_default(
-           params["pad_total_duration_mbeats"],
-           selected_group_preset_pad_total_mbeats(socket)
+           params["pad_silence_mbeats"],
+           selected_group_preset_pad_silence_mbeats(socket)
          ),
          blueprint_id
        )
@@ -3835,7 +3821,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
              edit_preset_form(
                "",
                selected_group_preset_pad_sound_mbeats(socket),
-               selected_group_preset_pad_total_mbeats(socket),
+               selected_group_preset_pad_silence_mbeats(socket),
                SampleBlueprint.default_blueprint_id()
              )
            )
@@ -3858,8 +3844,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                    selected_group_preset_pad_sound_mbeats(socket)
                  ),
                  parse_int_or_default(
-                   params["pad_total_duration_mbeats"],
-                   selected_group_preset_pad_total_mbeats(socket)
+                   params["pad_silence_mbeats"],
+                   selected_group_preset_pad_silence_mbeats(socket)
                  ),
                  machine_settings["blueprint_id"]
                )
@@ -3883,8 +3869,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                    selected_group_preset_pad_sound_mbeats(socket)
                  ),
                  parse_int_or_default(
-                   params["pad_total_duration_mbeats"],
-                   selected_group_preset_pad_total_mbeats(socket)
+                   params["pad_silence_mbeats"],
+                   selected_group_preset_pad_silence_mbeats(socket)
                  ),
                  machine_settings["blueprint_id"]
                )
@@ -3895,7 +3881,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
         end
 
       _ ->
-        default_total_mbeats = selected_group_preset_pad_total_mbeats(socket)
+        default_silence_mbeats = selected_group_preset_pad_silence_mbeats(socket)
         default_sound_mbeats = selected_group_preset_pad_sound_mbeats(socket)
 
         with {:ok, attrs} <- preset_attrs_from_params(params),
@@ -3913,7 +3899,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
              edit_preset_form(
                "",
                selected_group_preset_pad_sound_mbeats(socket),
-               selected_group_preset_pad_total_mbeats(socket),
+               selected_group_preset_pad_silence_mbeats(socket),
                SampleBlueprint.default_blueprint_id()
              )
            )
@@ -3935,7 +3921,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                edit_preset_form(
                  params["name"] || "",
                  parse_int_or_default(params["pad_sound_mbeats"], default_sound_mbeats),
-                 parse_int_or_default(params["pad_total_duration_mbeats"], default_total_mbeats),
+                 parse_int_or_default(params["pad_silence_mbeats"], default_silence_mbeats),
                  machine_settings["blueprint_id"]
                )
              )
@@ -4015,69 +4001,50 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
         </div>
 
         <div class="flex flex-wrap items-start justify-between gap-3">
-          <div class="space-y-1">
-            <h1 class="font-mono text-2xl text-zinc-100">
-              {if @group, do: @group.name, else: "Chord Matrix Group"}
-            </h1>
-            <p class="font-mono text-xs text-zinc-400">
-              {if @group, do: group_description_text(@group), else: ""}
-            </p>
+          <div class="space-y-2">
+            <.form
+              :if={@group}
+              id="matrix-settings-form"
+              for={@matrix_settings_form}
+              phx-change="autosave_group_metadata"
+              phx-submit="save_matrix_settings_modal"
+              class="space-y-1"
+            >
+              <input
+                type="text"
+                name="matrix_settings[name]"
+                value={@matrix_settings_form[:name].value}
+                phx-debounce="500"
+                required
+                autocomplete="off"
+                class="w-full bg-transparent p-0 font-mono text-2xl text-zinc-100 outline-none ring-0 placeholder:text-zinc-500"
+              />
+
+              <textarea
+                name="matrix_settings[description]"
+                phx-debounce="500"
+                rows="2"
+                class="w-full resize-none bg-transparent p-0 font-mono text-xs text-zinc-400 outline-none ring-0 placeholder:text-zinc-500"
+                placeholder="No description"
+              >{@matrix_settings_form[:description].value}</textarea>
+            </.form>
           </div>
 
           <div :if={@group} class="shrink-0">
-            <div class="flex items-center gap-2">
-              <.white_action_button
-                id="open-sample-presets-modal"
-                phx-click="open_sample_presets_modal"
-              >
-                Sample Presets
-              </.white_action_button>
-
-              <.white_action_button
-                :if={@matrices != []}
-                id="open-matrix-settings-modal"
-                phx-click="open_matrix_settings_modal"
-              >
-                Edit Settings
-              </.white_action_button>
+            <div>
+              <div class="flex items-center gap-2">
+                <.white_action_button
+                  id="open-sample-presets-modal"
+                  phx-click="open_sample_presets_modal"
+                >
+                  Sample Presets
+                </.white_action_button>
+              </div>
             </div>
           </div>
         </div>
 
         <div :if={@group} class="space-y-4">
-          <div
-            :if={@matrices != []}
-            class="space-y-2"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0 flex-1 overflow-x-auto">
-                <div class="flex min-w-max items-center gap-2 whitespace-nowrap">
-                  <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                    {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.bpm} BPM
-                  </span>
-                  <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                    Frame {selected_matrix(@matrices, @selected_matrix_id).chord_matrix.frame_mbeats} mbeats
-                  </span>
-                  <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                    Default Pad Sound {group_preset_default_pad_sound_mbeats(@group)} mbeats
-                  </span>
-                  <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                    Default Pad Total {group_preset_default_pad_total_mbeats(@group)} mbeats
-                  </span>
-                  <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100">
-                    TS {elem(
-                      selected_matrix(@matrices, @selected_matrix_id).chord_matrix.time_signature,
-                      0
-                    )}/{elem(
-                      selected_matrix(@matrices, @selected_matrix_id).chord_matrix.time_signature,
-                      1
-                    )}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
           <div class="space-y-4">
             <div class="flex flex-col gap-6 xl:flex-row">
               <div class="space-y-2 xl:basis-[62%] xl:max-w-[62%] xl:flex-none">
@@ -4088,11 +4055,36 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                         Chord Matrices
                       </.heading3>
 
-                      <.small_white_table_button
-                        id="open-group-matrices-table-modal"
-                        phx-click="open_group_matrices_table_modal"
-                        title="Open Chord Matrices Table"
-                      />
+                      <button
+                        id="toggle-group-play-mode"
+                        type="button"
+                        role="switch"
+                        aria-checked={to_string(group_play_mode(@group))}
+                        phx-click="toggle_group_play_mode"
+                        class={[
+                          "group inline-flex items-center gap-2 rounded-sm border px-2 py-1 font-mono text-[10px] uppercase tracking-wide transition-colors duration-150",
+                          if(group_play_mode(@group),
+                            do:
+                              "border-emerald-500/80 bg-emerald-900/30 text-emerald-100 hover:border-emerald-400",
+                            else: "border-zinc-600 bg-zinc-900/60 text-zinc-300 hover:border-zinc-500"
+                          )
+                        ]}
+                      >
+                        <span class={[
+                          "relative h-4 w-8 overflow-hidden rounded-full border transition-colors duration-150",
+                          if(group_play_mode(@group),
+                            do: "border-emerald-400/80 bg-emerald-500/25",
+                            else: "border-zinc-500 bg-zinc-700/70"
+                          )
+                        ]}>
+                          <span class={[
+                            "absolute left-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-transform duration-150",
+                            if(group_play_mode(@group), do: "translate-x-4", else: "translate-x-0")
+                          ]} />
+                        </span>
+
+                        <span>Group Play Mode</span>
+                      </button>
                     </div>
 
                     <div
@@ -4169,9 +4161,29 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                               set_matrix_status_dot_class(set, matrix.id)
                             ]}></span>
 
-                            <.pad_label>
+                            <.pad_label class="pb-4">
                               {matrix.name}
                             </.pad_label>
+
+                            <div class="pointer-events-none absolute inset-x-1.5 bottom-1">
+                              <div
+                                class="grid h-3.5 w-full gap-[1px]"
+                                style={
+                                  "grid-template-columns: repeat(#{matrix_preview_columns(matrix)}, minmax(0, 1fr)); grid-template-rows: repeat(#{matrix_preview_rows(matrix)}, minmax(0, 1fr));"
+                                }
+                              >
+                                <span
+                                  :for={cell <- matrix_pad_preview_cells(matrix)}
+                                  class={[
+                                    "rounded-[1px]",
+                                    if(cell.assigned?,
+                                      do: "bg-cyan-400/65",
+                                      else: "bg-cyan-400/20"
+                                    )
+                                  ]}
+                                ></span>
+                              </div>
+                            </div>
                           </button>
 
                           <button
@@ -4869,15 +4881,12 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                     <.heading3>
                       Performance Presets
                     </.heading3>
-
-                    <.small_white_table_button
-                      id="open-group-presets-table-modal"
-                      phx-click="open_group_presets_table_modal"
-                      title="Open Group Presets Table"
-                    />
                   </div>
 
                   <div class="space-y-2">
+                    <% preset_timeline_scale_mbeats =
+                      preset_pad_timeline_scale_mbeats(@preset_sets_with_presets) %>
+
                     <div
                       id="group-preset-pad-context-layer"
                       phx-hook="PresetPadContextMenu"
@@ -4896,6 +4905,17 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                             <p class="truncate font-mono text-[10px] text-zinc-400">
                               {preset_set.description}
                             </p>
+                            <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-[11px] text-zinc-100">
+                                BPM {preset_set_bpm(preset_set)}
+                              </span>
+                              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-[11px] text-zinc-100">
+                                Frame {preset_set_frame_mbeats(preset_set)}
+                              </span>
+                              <span class="rounded-sm border border-zinc-700/70 bg-zinc-900/70 px-2 py-1 font-mono text-[11px] text-zinc-100">
+                                TS {preset_set_time_signature_label(preset_set)}
+                              </span>
+                            </div>
                           </div>
 
                           <div class="flex items-center gap-1.5">
@@ -4960,9 +4980,61 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                               preset_status_dot_class(preset_set, preset.id)
                             ]}></span>
 
-                            <.pad_label>
+                            <.pad_label class="pb-4">
                               {preset.name}
                             </.pad_label>
+
+                            <div class="pointer-events-none absolute inset-x-1.5 bottom-1">
+                              <div class="mb-0.5 flex h-2 w-full overflow-hidden">
+                                <span
+                                  class="truncate text-center font-mono text-[7px] leading-none text-emerald-100/85"
+                                  style={
+                                    "width: #{preset_sound_width_percent(preset, preset_timeline_scale_mbeats)}%;"
+                                  }
+                                >
+                                  {preset_sound_beats_label(preset)}
+                                </span>
+                                <span
+                                  class="truncate text-center font-mono text-[7px] leading-none text-emerald-200/65"
+                                  style={
+                                    "width: #{preset_silence_width_percent(preset, preset_timeline_scale_mbeats)}%;"
+                                  }
+                                >
+                                  {preset_silence_beats_label(preset)}
+                                </span>
+                              </div>
+
+                              <div class="relative h-1.5 overflow-hidden rounded-[2px] border border-zinc-950/70 bg-zinc-950/60">
+                                <div class="flex h-full w-full">
+                                  <span
+                                    class="h-full bg-emerald-300/90"
+                                    style={
+                                      "width: #{preset_sound_width_percent(preset, preset_timeline_scale_mbeats)}%;"
+                                    }
+                                  ></span>
+                                  <span
+                                    class="h-full bg-emerald-300/35"
+                                    style={
+                                      "width: #{preset_silence_width_percent(preset, preset_timeline_scale_mbeats)}%;"
+                                    }
+                                  ></span>
+                                </div>
+
+                                <span
+                                  :for={
+                                    tick_pct <-
+                                      preset_timeline_tick_percents(
+                                        preset,
+                                        preset_timeline_scale_mbeats
+                                      )
+                                  }
+                                  class="absolute inset-y-0 w-px"
+                                  style={
+                                    "left: #{tick_pct}%; background-color: #{preset_timeline_tick_color(preset)};"
+                                  }
+                                ></span>
+                              </div>
+                            </div>
                           </button>
 
                           <button
@@ -5106,119 +5178,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                 />
               </div>
             </div>
-
-            <%= if @show_matrix_settings_modal do %>
-              <div
-                id="matrix-settings-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-5xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h4 class="font-mono text-sm text-zinc-100">Edit Matrix Settings</h4>
-                      <p class="mt-1 font-mono text-xs text-zinc-400">
-                        Update group name, description, tempo, frame, time signature, and preset defaults.
-                      </p>
-                    </div>
-
-                    <button
-                      id="matrix-settings-modal-close"
-                      type="button"
-                      phx-click="close_matrix_settings_modal"
-                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  <.form
-                    for={@matrix_settings_form}
-                    id="matrix-settings-form"
-                    phx-submit="save_matrix_settings_modal"
-                    class="mt-3 grid gap-3 lg:grid-cols-2"
-                  >
-                    <.input
-                      field={@matrix_settings_form[:name]}
-                      type="text"
-                      label="Name"
-                      required
-                    />
-
-                    <.input
-                      field={@matrix_settings_form[:description]}
-                      type="textarea"
-                      label="Description"
-                      rows="3"
-                    />
-
-                    <.input
-                      field={@matrix_settings_form[:bpm]}
-                      type="number"
-                      min="1"
-                      label="BPM"
-                      required
-                    />
-
-                    <.input
-                      field={@matrix_settings_form[:frame_mbeats]}
-                      type="number"
-                      min="1"
-                      label="Frame (mbeats)"
-                      required
-                    />
-
-                    <.input
-                      field={@matrix_settings_form[:preset_default_pad_sound_mbeats]}
-                      type="number"
-                      min="1"
-                      label="Default Pad Sound mbeats"
-                      required
-                    />
-
-                    <.input
-                      field={@matrix_settings_form[:preset_default_pad_total_duration_mbeats]}
-                      type="number"
-                      min="1"
-                      label="Default Pad Total mbeats"
-                      required
-                    />
-
-                    <.input
-                      field={@matrix_settings_form[:group_play_mode]}
-                      type="checkbox"
-                      label="Group Play Mode"
-                      class="lg:col-span-2"
-                    />
-
-                    <.input
-                      field={@matrix_settings_form[:time_signature_numerator]}
-                      type="number"
-                      min="1"
-                      label="Time Sig Numerator"
-                      required
-                    />
-
-                    <.input
-                      field={@matrix_settings_form[:time_signature_denominator]}
-                      type="number"
-                      min="1"
-                      label="Time Sig Denominator"
-                      required
-                    />
-
-                    <div class="lg:col-span-2 flex items-center justify-end">
-                      <button
-                        id="matrix-settings-save"
-                        type="submit"
-                        class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                      >
-                        Save Settings
-                      </button>
-                    </div>
-                  </.form>
-                </div>
-              </div>
-            <% end %>
 
             <%= if @show_sample_presets_modal do %>
               <div
@@ -5392,165 +5351,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                             </tr>
                           <% end %>
                         <% end %>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            <% end %>
-
-            <%= if @show_group_presets_table_modal do %>
-              <div
-                id="group-presets-table-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-6xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h4 class="font-mono text-sm text-zinc-100">Group Presets Table</h4>
-                      <p class="mt-1 font-mono text-xs text-zinc-400">
-                        Detailed preset settings and actions.
-                      </p>
-                    </div>
-
-                    <button
-                      id="group-presets-table-modal-close"
-                      type="button"
-                      phx-click="close_group_presets_table_modal"
-                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  <div class="mt-3 overflow-x-auto">
-                    <table class="w-full min-w-[640px] text-left font-mono text-[11px] text-zinc-200">
-                      <thead>
-                        <tr class="border-b border-zinc-700/70 text-zinc-400">
-                          <th class="px-2 py-1.5 font-normal">State</th>
-                          <th class="px-2 py-1.5 font-normal">Name</th>
-                          <th class="px-2 py-1.5 font-normal">Sound mbeats</th>
-                          <th class="px-2 py-1.5 font-normal">Pad total mbeats</th>
-                          <th class="px-2 py-1.5 font-normal">Machine</th>
-                          <th class="px-2 py-1.5 font-normal">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr
-                          :for={preset <- active_preset_set_presets(@group, @active_preset_set_id)}
-                          id={"group-preset-row-#{preset.id}"}
-                          class="border-b border-zinc-700/40 last:border-b-0"
-                        >
-                          <td class="px-2 py-1.5">
-                            <button
-                              id={"group-preset-state-#{preset.id}"}
-                              type="button"
-                              phx-click="activate_group_preset"
-                              phx-value-preset_id={preset.id}
-                              disabled={
-                                active_preset_set_active_preset_id(@group, @active_preset_set_id) ==
-                                  preset.id
-                              }
-                              class={[
-                                "inline-flex w-20 justify-center rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide transition-colors duration-150",
-                                if(
-                                  active_preset_set_active_preset_id(
-                                    @group,
-                                    @active_preset_set_id
-                                  ) == preset.id,
-                                  do: "border-emerald-600/80 bg-emerald-900/20 text-emerald-200",
-                                  else:
-                                    "border-zinc-700/80 bg-zinc-900/70 text-zinc-300 hover:border-zinc-500"
-                                ),
-                                active_preset_set_active_preset_id(@group, @active_preset_set_id) ==
-                                  preset.id && "cursor-default"
-                              ]}
-                            >
-                              {if active_preset_set_active_preset_id(@group, @active_preset_set_id) ==
-                                    preset.id,
-                                  do: "Active",
-                                  else: "Inactive"}
-                            </button>
-                          </td>
-                          <td class="px-2 py-1.5">{preset.name}</td>
-                          <td class="px-2 py-1.5">{preset.pad_sound_mbeats}</td>
-                          <td class="px-2 py-1.5">{preset.pad_total_duration_mbeats}</td>
-                          <td class="px-2 py-1.5">{preset.machine.blueprint_id}</td>
-                          <td class="px-2 py-1.5">
-                            <div class="flex flex-wrap gap-1.5">
-                              <button
-                                id={"group-preset-edit-#{preset.id}"}
-                                type="button"
-                                phx-click="open_edit_group_preset_modal"
-                                phx-value-preset_id={preset.id}
-                                class="rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                id={"group-preset-delete-#{preset.id}"}
-                                type="button"
-                                phx-click="delete_group_preset"
-                                phx-value-preset_id={preset.id}
-                                class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            <% end %>
-
-            <%= if @show_group_matrices_table_modal do %>
-              <div
-                id="group-matrices-table-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-4xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h4 class="font-mono text-sm text-zinc-100">Chord Matrices Table</h4>
-                      <p class="mt-1 font-mono text-xs text-zinc-400">
-                        Overview of matrix dimensions and assignment counts.
-                      </p>
-                    </div>
-
-                    <button
-                      id="group-matrices-table-modal-close"
-                      type="button"
-                      phx-click="close_group_matrices_table_modal"
-                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  <div class="mt-3 overflow-x-auto">
-                    <table class="w-full min-w-[640px] text-left font-mono text-[11px] text-zinc-200">
-                      <thead>
-                        <tr class="border-b border-zinc-700/70 text-zinc-400">
-                          <th class="px-2 py-1.5 font-normal">Name</th>
-                          <th class="px-2 py-1.5 font-normal">Rows</th>
-                          <th class="px-2 py-1.5 font-normal">Cols</th>
-                          <th class="px-2 py-1.5 font-normal">Nr.assigned pads</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr
-                          :for={matrix <- @matrices}
-                          id={"group-matrix-row-#{matrix.id}"}
-                          class="border-b border-zinc-700/40 last:border-b-0"
-                        >
-                          <td class="px-2 py-1.5">{matrix.name}</td>
-                          <td class="px-2 py-1.5">{matrix.chord_matrix.number_rows}</td>
-                          <td class="px-2 py-1.5">{matrix.chord_matrix.number_columns}</td>
-                          <td class="px-2 py-1.5">{matrix_assigned_pad_count(matrix)}</td>
-                        </tr>
                       </tbody>
                     </table>
                   </div>
@@ -5893,7 +5693,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       <p class="mt-1 font-mono text-xs text-zinc-400">
                         {if is_binary(@editing_preset_id),
                           do: "Update preset name, sound duration, and machine blueprint.",
-                          else: "Create a preset by setting name, durations, and machine blueprint."}
+                          else:
+                            "Create a preset by setting name, sound and silence durations, and machine blueprint."}
                       </p>
                     </div>
 
@@ -5923,10 +5724,10 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       required
                     />
                     <.input
-                      field={@edit_preset_form[:pad_total_duration_mbeats]}
+                      field={@edit_preset_form[:pad_silence_mbeats]}
                       type="number"
-                      min="1"
-                      label="Pad Total mbeats"
+                      min="0"
+                      label="Pad Silence mbeats"
                       required
                     />
                     <%= if is_binary(@editing_preset_id) do %>
@@ -6101,7 +5902,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                     <div>
                       <h4 class="font-mono text-sm text-zinc-100">Edit Preset Set</h4>
                       <p class="mt-1 font-mono text-xs text-zinc-400">
-                        Update preset set name and description.
+                        Update preset set name, description, and transport context.
                       </p>
                     </div>
 
@@ -6133,6 +5934,39 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       type="text"
                       label="Preset Set Description"
                     />
+
+                    <.input
+                      field={@edit_preset_set_form[:bpm]}
+                      type="number"
+                      min="1"
+                      label="BPM"
+                      required
+                    />
+
+                    <.input
+                      field={@edit_preset_set_form[:frame_mbeats]}
+                      type="number"
+                      min="1"
+                      label="Frame mbeats"
+                      required
+                    />
+
+                    <div class="grid grid-cols-2 gap-2">
+                      <.input
+                        field={@edit_preset_set_form[:time_signature_numerator]}
+                        type="number"
+                        min="1"
+                        label="Time Signature Num"
+                        required
+                      />
+                      <.input
+                        field={@edit_preset_set_form[:time_signature_denominator]}
+                        type="number"
+                        min="1"
+                        label="Time Signature Den"
+                        required
+                      />
+                    </div>
 
                     <div class="flex items-center justify-end gap-2">
                       <button
@@ -8114,6 +7948,31 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
   defp set_matrix_records(set) when is_map(set), do: Map.get(set, :matrix_records, [])
 
+  defp matrix_preview_columns(%{chord_matrix: %{number_columns: number_columns}})
+       when is_integer(number_columns) and number_columns > 0,
+       do: number_columns
+
+  defp matrix_preview_columns(_matrix), do: 1
+
+  defp matrix_preview_rows(%{chord_matrix: %{number_rows: number_rows}})
+       when is_integer(number_rows) and number_rows > 0,
+       do: number_rows
+
+  defp matrix_preview_rows(_matrix), do: 1
+
+  defp matrix_pad_preview_cells(%{
+         chord_matrix: %{number_rows: rows, number_columns: cols} = chord_matrix
+       })
+       when is_integer(rows) and rows > 0 and is_integer(cols) and cols > 0 do
+    assignments = Map.get(chord_matrix, :assignments, %{})
+
+    for row <- 0..(rows - 1), col <- 0..(cols - 1) do
+      %{row: row, col: col, assigned?: Map.has_key?(assignments, {row, col})}
+    end
+  end
+
+  defp matrix_pad_preview_cells(_matrix), do: []
+
   defp set_matrix_status_dot_class(set, matrix_id) when is_map(set) and is_binary(matrix_id) do
     validity = Map.get(set, :validity, %{})
 
@@ -8194,13 +8053,6 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     case active_preset_set_record(group, active_preset_set_id) do
       %{presets: presets} when is_list(presets) -> presets
       _ -> []
-    end
-  end
-
-  defp active_preset_set_active_preset_id(group, active_preset_set_id) do
-    case active_preset_set_record(group, active_preset_set_id) do
-      %{active_preset_id: active_preset_id} when is_binary(active_preset_id) -> active_preset_id
-      _ -> nil
     end
   end
 
@@ -8880,6 +8732,112 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
   defp normalize_pad_cluster(_cluster), do: ""
 
+  defp preset_sound_width_percent(preset, scale_mbeats) when is_map(preset) do
+    sound_mbeats = preset_sound_mbeats(preset)
+    normalized_scale_mbeats = max(parse_int_or_default(scale_mbeats, 0), 0)
+
+    if normalized_scale_mbeats <= 0 do
+      0.0
+    else
+      sound_mbeats * 100.0 / normalized_scale_mbeats
+    end
+  end
+
+  defp preset_silence_width_percent(preset, scale_mbeats) when is_map(preset) do
+    silence_mbeats = preset_silence_mbeats(preset)
+    normalized_scale_mbeats = max(parse_int_or_default(scale_mbeats, 0), 0)
+
+    if normalized_scale_mbeats <= 0 do
+      0.0
+    else
+      silence_mbeats * 100.0 / normalized_scale_mbeats
+    end
+  end
+
+  defp preset_sound_beats_label(preset) when is_map(preset) do
+    preset
+    |> preset_sound_mbeats()
+    |> mbeats_to_beats_label()
+  end
+
+  defp preset_silence_beats_label(preset) when is_map(preset) do
+    preset
+    |> preset_silence_mbeats()
+    |> mbeats_to_beats_label()
+  end
+
+  defp preset_sound_mbeats(preset) do
+    preset
+    |> Map.get(:pad_sound_mbeats, 0)
+    |> parse_int_or_default(0)
+    |> max(0)
+  end
+
+  defp preset_silence_mbeats(preset) do
+    preset
+    |> Map.get(:pad_silence_mbeats, 0)
+    |> parse_int_or_default(0)
+    |> max(0)
+  end
+
+  defp preset_total_mbeats(preset) do
+    preset_sound_mbeats(preset) + preset_silence_mbeats(preset)
+  end
+
+  defp preset_pad_timeline_scale_mbeats(preset_sets_with_presets)
+       when is_list(preset_sets_with_presets) do
+    preset_sets_with_presets
+    |> Enum.flat_map(&Map.get(&1, :preset_records, []))
+    |> Enum.map(&preset_total_mbeats/1)
+    |> Enum.max(fn -> 0 end)
+  end
+
+  defp preset_pad_timeline_scale_mbeats(_preset_sets_with_presets), do: 0
+
+  defp preset_timeline_tick_percents(preset, scale_mbeats) when is_map(preset) do
+    normalized_scale_mbeats = max(parse_int_or_default(scale_mbeats, 0), 0)
+    total_mbeats = preset_total_mbeats(preset)
+    max_tick_index = div(total_mbeats - 1, 1000)
+
+    if normalized_scale_mbeats <= 0 or total_mbeats <= 0 do
+      []
+    else
+      interior_tick_percents =
+        if max_tick_index <= 0 do
+          []
+        else
+          1..max_tick_index
+          |> Enum.map(fn beat_index -> beat_index * 1000 * 100.0 / normalized_scale_mbeats end)
+        end
+
+      off_beat_end_tick_percents =
+        if rem(total_mbeats, 1000) == 0 do
+          []
+        else
+          [total_mbeats * 100.0 / normalized_scale_mbeats]
+        end
+
+      interior_tick_percents
+      |> Kernel.++(off_beat_end_tick_percents)
+      |> Enum.map(&min(&1, 99.8))
+    end
+  end
+
+  defp preset_timeline_tick_color(preset) when is_map(preset) do
+    case preset_palette_entry_for_key(Map.get(preset, :color)) do
+      %{hex: hex} when is_binary(hex) -> hex
+      _ -> "#18181b"
+    end
+  end
+
+  defp mbeats_to_beats_label(mbeats) when is_integer(mbeats) do
+    mbeats
+    |> Kernel./(1000)
+    |> :erlang.float_to_binary(decimals: 1)
+  end
+
+  defp mbeats_to_beats_label(_mbeats), do: "0.0"
+
   defp pad_cluster_label(%{cluster: cluster}) when is_binary(cluster) and cluster != "",
     do: cluster
 
@@ -8887,19 +8845,11 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
   defp matrix_settings_form(group, matrix_record)
 
-  defp matrix_settings_form(%{} = group, %{chord_matrix: %ChordMatrix{} = chord_matrix}) do
+  defp matrix_settings_form(%{} = group, %{chord_matrix: %ChordMatrix{}}) do
     matrix_settings_form(%{
       "name" => to_string(group.name),
       "description" => to_string(Map.get(group, :description, "")),
-      "bpm" => to_string(chord_matrix.bpm),
-      "frame_mbeats" => to_string(chord_matrix.frame_mbeats),
-      "preset_default_pad_sound_mbeats" =>
-        to_string(group_preset_default_pad_sound_mbeats(group)),
-      "preset_default_pad_total_duration_mbeats" =>
-        to_string(group_preset_default_pad_total_mbeats(group)),
-      "group_play_mode" => to_string(group_play_mode(group)),
-      "time_signature_numerator" => to_string(elem(chord_matrix.time_signature, 0)),
-      "time_signature_denominator" => to_string(elem(chord_matrix.time_signature, 1))
+      "group_play_mode" => to_string(group_play_mode(group))
     })
   end
 
@@ -8907,15 +8857,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     matrix_settings_form(%{
       "name" => to_string(group.name),
       "description" => to_string(Map.get(group, :description, "")),
-      "bpm" => "120",
-      "frame_mbeats" => "50",
-      "preset_default_pad_sound_mbeats" =>
-        to_string(group_preset_default_pad_sound_mbeats(group)),
-      "preset_default_pad_total_duration_mbeats" =>
-        to_string(group_preset_default_pad_total_mbeats(group)),
-      "group_play_mode" => to_string(group_play_mode(group)),
-      "time_signature_numerator" => "4",
-      "time_signature_denominator" => "4"
+      "group_play_mode" => to_string(group_play_mode(group))
     })
   end
 
@@ -8924,103 +8866,10 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
       %{
         "name" => to_string(Map.get(values, "name", "")),
         "description" => to_string(Map.get(values, "description", "")),
-        "bpm" => to_string(Map.get(values, "bpm", "")),
-        "frame_mbeats" => to_string(Map.get(values, "frame_mbeats", "")),
-        "preset_default_pad_sound_mbeats" =>
-          to_string(Map.get(values, "preset_default_pad_sound_mbeats", "")),
-        "preset_default_pad_total_duration_mbeats" =>
-          to_string(Map.get(values, "preset_default_pad_total_duration_mbeats", "")),
-        "group_play_mode" => to_string(Map.get(values, "group_play_mode", "true")),
-        "time_signature_numerator" => to_string(Map.get(values, "time_signature_numerator", "")),
-        "time_signature_denominator" =>
-          to_string(Map.get(values, "time_signature_denominator", ""))
+        "group_play_mode" => to_string(Map.get(values, "group_play_mode", "true"))
       },
       as: :matrix_settings
     )
-  end
-
-  defp group_description_text(%{description: description}) when is_binary(description) do
-    case String.trim(description) do
-      "" -> "No description"
-      trimmed -> trimmed
-    end
-  end
-
-  defp group_description_text(_group), do: "No description"
-
-  defp validate_group_matrix_settings(
-         group,
-         bpm,
-         frame_mbeats,
-         time_signature
-       ) do
-    with {:ok, matrices} <- fetch_group_matrix_records(group),
-         :ok <- ensure_group_matrices_unlocked(matrices) do
-      Enum.reduce_while(matrices, :ok, fn matrix_record, :ok ->
-        case validate_matrix_settings(
-               matrix_record,
-               bpm,
-               frame_mbeats,
-               time_signature
-             ) do
-          {:ok, _validated} -> {:cont, :ok}
-          {:error, reason} -> {:halt, {:error, reason}}
-        end
-      end)
-    end
-  end
-
-  defp validate_matrix_settings(record, bpm, frame_mbeats, time_signature)
-       when is_map(record) do
-    with {:ok, chord_matrix} <- ChordMatrix.set_bpm(record.chord_matrix, bpm),
-         {:ok, chord_matrix} <- ChordMatrix.set_frame_mbeats(chord_matrix, frame_mbeats),
-         {:ok, chord_matrix} <- ChordMatrix.set_time_signature(chord_matrix, time_signature) do
-      {:ok, chord_matrix}
-    end
-  end
-
-  defp apply_group_matrix_settings(group, bpm, frame_mbeats, time_signature) do
-    with {:ok, matrices} <- fetch_group_matrix_records(group) do
-      Enum.reduce_while(matrices, {:ok, group}, fn matrix_record, {:ok, _acc} ->
-        with {:ok, _updated} <- ChordMatrices.update_bpm(matrix_record.id, bpm),
-             {:ok, _updated} <- ChordMatrices.update_frame_mbeats(matrix_record.id, frame_mbeats),
-             {:ok, _updated} <-
-               ChordMatrices.update_time_signature(matrix_record.id, time_signature) do
-          {:cont, {:ok, group}}
-        else
-          {:error, reason} -> {:halt, {:error, reason}}
-        end
-      end)
-    end
-  end
-
-  defp fetch_group_matrix_records(group) do
-    active_set_matrix_ids(group)
-    |> Enum.reduce_while({:ok, []}, fn matrix_id, {:ok, acc} ->
-      case ChordMatrices.fetch_chord_matrix(matrix_id) do
-        {:ok, matrix_record} -> {:cont, {:ok, [matrix_record | acc]}}
-        {:error, reason} -> {:halt, {:error, reason}}
-      end
-    end)
-    |> case do
-      {:ok, matrices} -> {:ok, Enum.reverse(matrices)}
-      {:error, reason} -> {:error, reason}
-    end
-  end
-
-  defp ensure_group_matrices_unlocked(matrices) do
-    if Enum.any?(matrices, &(SampleDb.list_samples_for_chord_matrix(&1.id) != [])) do
-      {:error, :matrix_locked_by_samples}
-    else
-      :ok
-    end
-  end
-
-  defp active_set_matrix_ids(%{} = group) do
-    case Enum.find(group.sets, &(&1.id == group.active_set_id)) do
-      %{matrix_ids: matrix_ids} when is_list(matrix_ids) -> matrix_ids
-      _ -> []
-    end
   end
 
   defp active_leader_matrix_id(%{} = group) do
@@ -10427,14 +10276,16 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
   defp parse_integer_or_nil(_value), do: nil
 
-  defp group_pad_performance(selected_matrix, group, chord_spec) do
+  defp group_pad_performance(_selected_matrix, group, chord_spec) do
     with {:ok, active_preset} <- ChordMatrixFolders.active_preset(group) do
+      transport = active_preset_set_transport(group)
+
       materialize_opts = %{
         name: "Chord Matrix Group Pad Preview",
         blueprint_id: active_preset.machine.blueprint_id,
-        bpm: selected_matrix.chord_matrix.bpm,
-        time_signature: selected_matrix.chord_matrix.time_signature,
-        frame_mbeats: selected_matrix.chord_matrix.frame_mbeats,
+        bpm: transport.bpm,
+        time_signature: transport.time_signature,
+        frame_mbeats: transport.frame_mbeats,
         chord_duration_mbeats: active_preset.pad_sound_mbeats,
         silence_after_chord_mbeats: 0,
         blueprint_additional_params: active_preset.machine.additional_params,
@@ -10480,8 +10331,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   defp assign_detail_mpe_data(socket, %{frames: frames, duration_ms: duration_ms} = performance) do
-    matrix = selected_matrix(socket.assigns.matrices, socket.assigns.selected_matrix_id)
-    frame_mbeats = matrix.chord_matrix.frame_mbeats
+    transport = active_preset_set_transport(socket.assigns.group)
+    frame_mbeats = transport.frame_mbeats
 
     sample_context =
       SampleContext.new!(%{

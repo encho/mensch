@@ -561,34 +561,6 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert target_after.chord_matrix == source_after.chord_matrix
   end
 
-  test "opens chord matrices table modal with dimensions and assigned count", %{conn: conn} do
-    assert {:ok, group} = ChordMatrixFolders.create_group("Set Matrix Table")
-
-    assert {:ok, %{matrix: matrix_record}} =
-             ChordMatrixFolders.create_matrix_for_group(group.id, 2, 2)
-
-    assert {:ok, _matrix_after_assign} =
-             ChordMatrices.assign_chord_to_pad(
-               matrix_record.id,
-               0,
-               0,
-               chord(:c, :maj7),
-               %{}
-             )
-
-    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-
-    view
-    |> element("#open-group-matrices-table-modal")
-    |> render_click()
-
-    assert has_element?(view, "#group-matrices-table-modal")
-    assert has_element?(view, "#group-matrix-row-#{matrix_record.id}")
-    assert has_element?(view, "#group-matrix-row-#{matrix_record.id} td", "2")
-    assert render(view) =~ "Nr.assigned pads"
-    assert render(view) =~ "1"
-  end
-
   test "shows missing row indicators on active matrix", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set Missing Row")
 
@@ -1229,39 +1201,23 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
-    view
-    |> element("#open-matrix-settings-modal")
-    |> render_click()
+    assert has_element?(view, "#toggle-group-play-mode[aria-checked='true']", "Group Play Mode")
 
     view
-    |> form("#matrix-settings-form", %{
-      "matrix_settings" => %{
-        "name" => "Set Group Play Mode",
-        "description" => "",
-        "bpm" => "120",
-        "frame_mbeats" => "50",
-        "preset_default_pad_sound_mbeats" => "4000",
-        "preset_default_pad_total_duration_mbeats" => "4000",
-        "group_play_mode" => "false",
-        "time_signature_numerator" => "4",
-        "time_signature_denominator" => "4"
-      }
-    })
-    |> render_submit()
-
-    assert {:ok, updated_group} = ChordMatrixFolders.fetch_group(group.id)
-    refute updated_group.group_play_mode
-
-    {:ok, reloaded_view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
-
-    reloaded_view
-    |> element("#open-matrix-settings-modal")
+    |> element("#toggle-group-play-mode")
     |> render_click()
 
-    refute has_element?(
-             reloaded_view,
-             "#matrix-settings-form input[type='checkbox'][name='matrix_settings[group_play_mode]'][checked]"
-           )
+    assert has_element?(view, "#toggle-group-play-mode[aria-checked='false']", "Group Play Mode")
+    assert {:ok, toggled_group} = ChordMatrixFolders.fetch_group(group.id)
+    assert toggled_group.group_play_mode == false
+
+    view
+    |> element("#toggle-group-play-mode")
+    |> render_click()
+
+    assert has_element?(view, "#toggle-group-play-mode[aria-checked='true']", "Group Play Mode")
+    assert {:ok, toggled_back_group} = ChordMatrixFolders.fetch_group(group.id)
+    assert toggled_back_group.group_play_mode == true
   end
 
   test "manages group presets and matrix x preset sample cells", %{conn: conn} do
@@ -1281,26 +1237,16 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
 
-    view
-    |> element("#open-matrix-settings-modal")
-    |> render_click()
-
     refute has_element?(
              view,
-             "#matrix-settings-form input[name='matrix_settings[pad_total_duration_mbeats]']"
+             "#matrix-settings-form input[name='matrix_settings[pad_silence_mbeats]']"
            )
 
     view
     |> form("#matrix-settings-form", %{
       "matrix_settings" => %{
         "name" => "Set C",
-        "description" => "Group presets for set C",
-        "bpm" => "120",
-        "frame_mbeats" => "50",
-        "preset_default_pad_sound_mbeats" => "2600",
-        "preset_default_pad_total_duration_mbeats" => "5200",
-        "time_signature_numerator" => "4",
-        "time_signature_denominator" => "4"
+        "description" => "Group presets for set C"
       }
     })
     |> render_submit()
@@ -1322,12 +1268,12 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
 
     assert has_element?(
              view,
-             "#group-edit-preset-form input[name='preset_edit[pad_sound_mbeats]'][value='2600']"
+             "#group-edit-preset-form input[name='preset_edit[pad_sound_mbeats]'][value='4000']"
            )
 
     assert has_element?(
              view,
-             "#group-edit-preset-form input[name='preset_edit[pad_total_duration_mbeats]'][value='5200']"
+             "#group-edit-preset-form input[name='preset_edit[pad_silence_mbeats]'][value='0']"
            )
 
     view
@@ -1335,7 +1281,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
       "preset_edit" => %{
         "name" => "Alt",
         "pad_sound_mbeats" => "3000",
-        "pad_total_duration_mbeats" => "5000",
+        "pad_silence_mbeats" => "5000",
         "blueprint_id" => "dynamic_voicing__alternating_wander"
       }
     })
@@ -1353,7 +1299,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
       |> Enum.find(&(&1.name == "Alt"))
 
     assert is_map(added_preset)
-    assert added_preset.pad_total_duration_mbeats == 5000
+    assert added_preset.pad_silence_mbeats == 5000
 
     assert has_element?(view, "#group-preset-pad-#{added_preset.id}", "Alt")
 
@@ -1393,14 +1339,14 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
 
     assert recolored_preset.color == "teal"
 
-    view
-    |> element("#open-group-presets-table-modal")
-    |> render_click()
+    render_hook(view, "open_group_preset_pad_context_menu", %{
+      "x" => "200",
+      "y" => "220",
+      "preset_id" => added_preset.id
+    })
 
-    assert has_element?(view, "#group-presets-table-modal")
-
     view
-    |> element("#group-preset-edit-#{added_preset.id}")
+    |> element("#preset-pad-context-edit")
     |> render_click()
 
     assert has_element?(view, "#group-preset-edit-modal")
@@ -1410,7 +1356,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
       "preset_edit" => %{
         "name" => "Alt Updated",
         "pad_sound_mbeats" => "2500",
-        "pad_total_duration_mbeats" => "4500",
+        "pad_silence_mbeats" => "4500",
         "blueprint_id" => "dynamic_voicing__alternating_wander"
       }
     })
@@ -1432,7 +1378,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
 
     assert edited_preset.name == "Alt Updated"
     assert edited_preset.pad_sound_mbeats == 2500
-    assert edited_preset.pad_total_duration_mbeats == 4500
+    assert edited_preset.pad_silence_mbeats == 4500
 
     view
     |> element("#open-sample-presets-modal")
@@ -1486,7 +1432,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
       "preset_edit" => %{
         "name" => "Context Alt",
         "pad_sound_mbeats" => "2200",
-        "pad_total_duration_mbeats" => "4400",
+        "pad_silence_mbeats" => "4400",
         "blueprint_id" => "dynamic_voicing__alternating_wander"
       }
     })
@@ -1546,7 +1492,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
       initial_preset
       |> Map.put(:name, "Source Default Renamed")
       |> Map.put(:pad_sound_mbeats, 2300)
-      |> Map.put(:pad_total_duration_mbeats, 4600)
+      |> Map.put(:pad_silence_mbeats, 4600)
 
     assert {:ok, _group_after_update} =
              ChordMatrixFolders.update_group_preset(group.id, initial_preset.id, source_attrs)
@@ -1601,7 +1547,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert target_preset.name == source_preset.name
     assert target_preset.machine == source_preset.machine
     assert target_preset.pad_sound_mbeats == source_preset.pad_sound_mbeats
-    assert target_preset.pad_total_duration_mbeats == source_preset.pad_total_duration_mbeats
+    assert target_preset.pad_silence_mbeats == source_preset.pad_silence_mbeats
   end
 
   test "supports create edit activate and delete for preset sets", %{conn: conn} do
@@ -1683,7 +1629,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert Enum.all?(after_delete.preset_sets, &(&1.id != created_set.id))
   end
 
-  test "preset set validity follows current leader total duration", %{conn: conn} do
+  test "preset set validity follows current leader pad sound", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set Preset Validity")
 
     {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
@@ -1697,7 +1643,7 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
       "preset_edit" => %{
         "name" => "Long",
         "pad_sound_mbeats" => "2000",
-        "pad_total_duration_mbeats" => "6000",
+        "pad_silence_mbeats" => "6000",
         "blueprint_id" => "dynamic_voicing__alternating_wander"
       }
     })

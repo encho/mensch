@@ -13,6 +13,10 @@ defmodule Mensch.ChordMatrixPadPlayer do
   alias Mensch.Player
   alias Mensch.SampleBlueprint
 
+  @default_bpm 120
+  @default_time_signature {4, 4}
+  @default_frame_mbeats 50
+
   @cache_table :mensch_chord_matrix_pad_performance_cache
   @cache_limit 512
 
@@ -92,9 +96,9 @@ defmodule Mensch.ChordMatrixPadPlayer do
     materialize_opts = %{
       name: "Chord Matrix Pad Preview",
       blueprint_id: machine_blueprint_id(active_preset),
-      bpm: chord_matrix.bpm,
-      time_signature: chord_matrix.time_signature,
-      frame_mbeats: chord_matrix.frame_mbeats,
+      bpm: @default_bpm,
+      time_signature: @default_time_signature,
+      frame_mbeats: @default_frame_mbeats,
       chord_duration_mbeats: active_preset.pad_sound_mbeats,
       silence_after_chord_mbeats: 0,
       blueprint_additional_params: machine_additional_params(active_preset),

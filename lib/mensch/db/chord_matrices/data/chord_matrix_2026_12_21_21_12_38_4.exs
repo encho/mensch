@@ -5,11 +5,8 @@
   chord_matrix: %Mensch.Harmony.ChordMatrix{
     number_rows: 4,
     number_columns: 8,
-    bpm: 120,
-    frame_mbeats: 50,
-    pad_total_duration_mbeats: 4000,
+    pad_silence_mbeats: 0,
     pad_sound_mbeats: 2000,
-    time_signature: {4, 4},
     machine: %{
       additional_params: %{
         "pressure_attack_mbeats" => 120.0,
@@ -47,6 +44,8 @@
       }
     ],
     active_preset_id: "test_1_102_7",
+    cluster_transitions: [],
+    inner_cluster_transitions: [],
     assignments: %{
       {0, 0} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -68,7 +67,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {0, 1} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -90,7 +90,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {0, 2} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -112,7 +113,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {0, 3} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -134,7 +136,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {0, 4} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -156,7 +159,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {0, 5} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -178,7 +182,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {0, 6} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -200,7 +205,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 0} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -222,7 +228,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 1} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -244,7 +251,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 2} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -266,7 +274,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 3} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -288,7 +297,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 4} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -310,7 +320,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 5} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -332,7 +343,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {1, 6} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -354,7 +366,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {2, 0} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -376,7 +389,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {2, 1} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -398,7 +412,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {2, 2} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -420,7 +435,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {2, 3} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -442,7 +458,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {2, 4} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -464,7 +481,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {2, 5} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -486,7 +504,8 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       },
       {2, 6} => %Mensch.Harmony.ChordMatrix.Pad{
         chord_spec: %Mensch.Harmony.ChordSpec{
@@ -508,10 +527,11 @@
           },
           min_voice_count: 3,
           foreign_bass: nil
-        }
+        },
+        cluster: nil
       }
     }
   },
-  updated_at: "2026-12-24T12:58:41Z",
-  inserted_at: "2026-12-21T21:12:38Z"
+  inserted_at: "2026-12-21T21:12:38Z",
+  updated_at: "2026-12-24T12:58:41Z"
 }

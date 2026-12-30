@@ -17,7 +17,7 @@ defmodule MenschWeb.ArpExperimentsLive do
     {:ok,
      socket
      |> assign(:midi_status, Mensch.Midi.Connection.status())
-      |> assign(:arp_render_context_inputs, default_arp_render_context_inputs())
+     |> assign(:arp_render_context_inputs, default_arp_render_context_inputs())
      |> assign(:pattern, pattern)
      |> assign(:selected_step, 1)
      |> assign(:last_performance_debug, nil)

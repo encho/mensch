@@ -8,14 +8,9 @@
       id: "set_default",
       name: "C Major Cush Ionian",
       description: "",
-      matrix_ids: [
-        "chord_matrix_2026_12_23_12_31_38_1799",
-        "chord_matrix_2026_12_23_12_41_57_1820",
-        "chord_matrix_2026_12_24_10_05_37_8"
-      ],
-      leader_matrix_id: "chord_matrix_2026_12_23_12_31_38_1799",
       inserted_at: "2026-12-23T12:31:15Z",
       updated_at: "2026-12-25T09:37:55Z",
+      leader_matrix_id: "chord_matrix_2026_12_23_12_31_38_1799",
       manual_acceptances: %{
         "chord_matrix_2026_12_23_12_41_57_1820" => %{
           "0:0" => %{
@@ -90,6 +85,11 @@
           }
         }
       },
+      matrix_ids: [
+        "chord_matrix_2026_12_23_12_31_38_1799",
+        "chord_matrix_2026_12_23_12_41_57_1820",
+        "chord_matrix_2026_12_24_10_05_37_8"
+      ],
       validity: %{
         status: :accepted,
         accepted_matrix_ids: ["chord_matrix_2026_12_23_12_41_57_1820"],
@@ -101,15 +101,15 @@
       id: "set_470082",
       name: "C Major Cush Dorian",
       description: "",
+      inserted_at: "2026-12-24T10:37:52Z",
+      updated_at: "2026-12-24T13:15:18Z",
+      leader_matrix_id: "chord_matrix_2026_12_24_10_38_02_169",
+      manual_acceptances: %{},
       matrix_ids: [
         "chord_matrix_2026_12_24_10_38_02_169",
         "chord_matrix_2026_12_24_10_38_25_179",
         "chord_matrix_2026_12_24_10_38_30_182"
       ],
-      leader_matrix_id: "chord_matrix_2026_12_24_10_38_02_169",
-      inserted_at: "2026-12-24T10:37:52Z",
-      updated_at: "2026-12-24T13:15:18Z",
-      manual_acceptances: %{},
       validity: %{
         status: :invalid,
         accepted_matrix_ids: [],
@@ -124,11 +124,11 @@
       id: "set_1097858",
       name: "C Major Cush Mixolydian",
       description: "",
-      matrix_ids: ["chord_matrix_2026_12_24_10_59_08_364"],
-      leader_matrix_id: "chord_matrix_2026_12_24_10_59_08_364",
       inserted_at: "2026-12-24T10:59:03Z",
       updated_at: "2026-12-25T09:36:57Z",
+      leader_matrix_id: "chord_matrix_2026_12_24_10_59_08_364",
       manual_acceptances: %{},
+      matrix_ids: ["chord_matrix_2026_12_24_10_59_08_364"],
       validity: %{
         status: :valid,
         accepted_matrix_ids: [],
@@ -137,68 +137,65 @@
       }
     }
   ],
-  group_play_mode: true,
-  preset_default_pad_sound_mbeats: 4000,
-  preset_default_pad_total_duration_mbeats: 8000,
   inserted_at: "2026-12-23T12:31:15Z",
-  updated_at: "2026-12-25T13:34:55Z",
+  updated_at: "2026-12-30T10:33:25Z",
   validity: %{status: :unknown, accepted_matrix_ids: [], checked_at: nil, invalid_matrix_ids: []},
-  active_set_id: "set_default",
+  group_play_mode: true,
   preset_sets: [
     %{
       id: "preset_set_212869",
       name: "Set 1",
       description: "",
+      bpm: 120,
       presets: [
         %{
           id: "preset_default_24",
           machine: %{
-            blueprint_id: "dynamic_voicing__alternating_wander",
             additional_params: %{
               "direction_mode" => "up",
               "number_of_inversions" => "8",
               "pressure_attack_mbeats" => "50.0"
-            }
+            },
+            blueprint_id: "dynamic_voicing__alternating_wander"
           },
           name: "Arpeggio UP",
           color: nil,
-          pad_sound_mbeats: 4000,
-          pad_total_duration_mbeats: 8000
+          pad_silence_mbeats: 0,
+          pad_sound_mbeats: 4000
         },
         %{
           id: "steady_strum_1811",
           machine: %{
-            blueprint_id: "strum__steady_strum",
             additional_params: %{
               "pressure_attack_mbeats" => "50.0",
               "pressure_curve" => "triangle",
               "velocity" => "62"
-            }
+            },
+            blueprint_id: "strum__steady_strum"
           },
           name: "Steady Strum",
           color: nil,
-          pad_sound_mbeats: 4000,
-          pad_total_duration_mbeats: 8000
+          pad_silence_mbeats: 0,
+          pad_sound_mbeats: 4000
         },
         %{
           id: "preset_c288_867",
           machine: %{
-            blueprint_id: "strum__steady_strum",
             additional_params: %{
               "pressure_attack_mbeats" => "120.0",
               "pressure_curve" => "sine",
               "velocity" => "100"
-            }
+            },
+            blueprint_id: "strum__steady_strum"
           },
           name: "Arpeggio DOWN",
           color: nil,
-          pad_sound_mbeats: 4000,
-          pad_total_duration_mbeats: 8000
+          pad_silence_mbeats: 0,
+          pad_sound_mbeats: 4000
         },
         %{
           id: "preset_9208_1817_1818",
           machine: %{
-            blueprint_id: "dynamic_voicing__dynamic_voicing",
             additional_params: %{
               "cycle_count" => "1",
               "direction_mode" => "cycle_up",
@@ -214,62 +211,69 @@
               "pressure_mode" => "add",
               "pressure_release_mbeats" => "85",
               "pressure_sustain_level" => "0.68"
-            }
+            },
+            blueprint_id: "dynamic_voicing__dynamic_voicing"
           },
           name: "Dynamic Voicing",
           color: nil,
-          pad_sound_mbeats: 4000,
-          pad_total_duration_mbeats: 8000
+          pad_silence_mbeats: 0,
+          pad_sound_mbeats: 4000
         }
       ],
       active_preset_id: "preset_9208_1817_1818",
       inserted_at: "2026-12-24T11:27:19Z",
       updated_at: "2026-12-25T13:34:55Z",
       validity: %{status: :valid, checked_at: "2026-12-25T13:34:55Z", invalid_preset_ids: []},
+      time_signature: {4, 4},
+      frame_mbeats: 50,
       leader_preset_id: "preset_default_24"
     },
     %{
       id: "preset_set_1734978",
       name: "Set 2",
       description: "",
+      bpm: 120,
       presets: [
         %{
           id: "preset_default_25",
           machine: %{
-            blueprint_id: "dynamic_voicing__alternating_wander",
             additional_params: %{
               "direction_mode" => "alternate",
               "number_of_inversions" => "12",
               "pressure_attack_mbeats" => "50.0"
-            }
+            },
+            blueprint_id: "dynamic_voicing__alternating_wander"
           },
           name: "Default",
           color: nil,
-          pad_sound_mbeats: 8000,
-          pad_total_duration_mbeats: 16000
+          pad_silence_mbeats: 0,
+          pad_sound_mbeats: 8000
         },
         %{
           id: "preset_11cc_846",
           machine: %{
-            blueprint_id: "strum__steady_strum",
             additional_params: %{
               "pressure_attack_mbeats" => "50.0",
               "pressure_curve" => "triangle",
               "velocity" => "62"
-            }
+            },
+            blueprint_id: "strum__steady_strum"
           },
           name: "Steady Strum",
           color: nil,
-          pad_sound_mbeats: 4000,
-          pad_total_duration_mbeats: 16000
+          pad_silence_mbeats: 8000,
+          pad_sound_mbeats: 4000
         }
       ],
       active_preset_id: "preset_default_25",
       inserted_at: "2026-12-24T12:39:19Z",
       updated_at: "2026-12-24T13:18:29Z",
       validity: %{status: :valid, checked_at: "2026-12-24T12:58:41Z", invalid_preset_ids: []},
+      time_signature: {4, 4},
+      frame_mbeats: 50,
       leader_preset_id: "preset_default_25"
     }
   ],
-  active_preset_set_id: "preset_set_212869"
+  active_preset_set_id: "preset_set_212869",
+  active_set_id: "set_default"
 }

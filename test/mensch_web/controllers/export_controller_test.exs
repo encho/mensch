@@ -85,7 +85,10 @@ defmodule MenschWeb.ExportControllerTest do
                group.id,
                renamed_group.active_preset_set_id,
                "PresetSet",
-               ""
+               "",
+               120,
+               50,
+               {4, 4}
              )
 
     preset =

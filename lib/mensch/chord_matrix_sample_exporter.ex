@@ -14,6 +14,9 @@ defmodule Mensch.ChordMatrixSampleExporter do
   alias Mensch.TimelineContext
 
   @default_folder "Generated"
+  @default_bpm 120
+  @default_frame_mbeats 50
+  @default_time_signature {4, 4}
 
   @spec export_to_sample_db(map(), map(), keyword()) :: {:ok, map()} | {:error, term()}
   def export_to_sample_db(record, opts, export_opts \\ [])
@@ -43,16 +46,19 @@ defmodule Mensch.ChordMatrixSampleExporter do
   def export_to_sample_db(_record, _opts, _export_opts), do: {:error, :invalid_params}
 
   defp build_sample_definition(record, chord_matrix, name, preset, opts) do
+    transport = export_transport(opts)
+
     sample_context =
       SampleContext.new!(%{
-        bpm: chord_matrix.bpm,
-        time_signature: chord_matrix.time_signature,
-        frame_mbeats: chord_matrix.frame_mbeats
+        bpm: transport.bpm,
+        time_signature: transport.time_signature,
+        frame_mbeats: transport.frame_mbeats
       })
 
     pad_sound_mbeats = preset.pad_sound_mbeats
-    slice_mbeats = preset_slice_mbeats(preset, chord_matrix)
-    slice_silence_mbeats = max(slice_mbeats - pad_sound_mbeats, 0)
+    pad_silence_mbeats = preset.pad_silence_mbeats
+    slice_mbeats = preset_slice_mbeats(preset)
+    slice_silence_mbeats = pad_silence_mbeats
     total_slices = chord_matrix.number_rows * chord_matrix.number_columns
     total_length_mbeats = total_slices * slice_mbeats
 
@@ -70,7 +76,13 @@ defmodule Mensch.ChordMatrixSampleExporter do
               })
 
             %{chord_spec: built_chord_spec, machine: machine} =
-              entry_material_for_chord(chord_matrix, preset, chord_spec, pad_sound_mbeats)
+              entry_material_for_chord(
+                transport,
+                preset,
+                chord_spec,
+                pad_sound_mbeats,
+                pad_silence_mbeats
+              )
 
             entry =
               SampleEntry.new!(%{
@@ -140,15 +152,22 @@ defmodule Mensch.ChordMatrixSampleExporter do
     })
   end
 
-  defp entry_material_for_chord(chord_matrix, preset, chord_spec, pad_sound_mbeats) do
+  defp entry_material_for_chord(
+         transport,
+         preset,
+         chord_spec,
+         pad_sound_mbeats,
+         pad_silence_mbeats
+       )
+       when is_map(transport) do
     opts = %{
       name: "Chord Matrix Export Template",
       blueprint_id: machine_blueprint_id(preset),
-      bpm: chord_matrix.bpm,
-      time_signature: chord_matrix.time_signature,
-      frame_mbeats: chord_matrix.frame_mbeats,
+      bpm: transport.bpm,
+      time_signature: transport.time_signature,
+      frame_mbeats: transport.frame_mbeats,
       chord_duration_mbeats: pad_sound_mbeats,
-      silence_after_chord_mbeats: 0,
+      silence_after_chord_mbeats: pad_silence_mbeats,
       blueprint_additional_params: machine_additional_params(preset),
       chord: chord_spec
     }
@@ -191,6 +210,37 @@ defmodule Mensch.ChordMatrixSampleExporter do
 
   defp machine_additional_params(_preset), do: %{}
 
+  defp export_transport(opts) when is_map(opts) do
+    %{
+      bpm: parse_bpm(opts[:bpm] || opts["bpm"]),
+      frame_mbeats: parse_frame_mbeats(opts[:frame_mbeats] || opts["frame_mbeats"]),
+      time_signature: parse_time_signature(opts[:time_signature] || opts["time_signature"])
+    }
+  end
+
+  defp export_transport(_opts) do
+    %{
+      bpm: @default_bpm,
+      frame_mbeats: @default_frame_mbeats,
+      time_signature: @default_time_signature
+    }
+  end
+
+  defp parse_bpm(value) when is_integer(value) and value > 0, do: value
+  defp parse_bpm(_value), do: @default_bpm
+
+  defp parse_frame_mbeats(value)
+       when is_integer(value) and value > 0 and rem(1000, value) == 0,
+       do: value
+
+  defp parse_frame_mbeats(_value), do: @default_frame_mbeats
+
+  defp parse_time_signature({num, den})
+       when is_integer(num) and num > 0 and is_integer(den) and den > 0,
+       do: {num, den}
+
+  defp parse_time_signature(_value), do: @default_time_signature
+
   defp resolve_export_preset(%ChordMatrix{} = chord_matrix, opts) when is_map(opts) do
     case opts[:preset] || opts["preset"] do
       %{} = preset ->
@@ -227,19 +277,17 @@ defmodule Mensch.ChordMatrixSampleExporter do
          name when is_binary(name) and name != "" <- preset[:name] || preset["name"],
          pad_sound_mbeats when is_integer(pad_sound_mbeats) and pad_sound_mbeats > 0 <-
            preset[:pad_sound_mbeats] || preset["pad_sound_mbeats"],
-         pad_total_duration_mbeats
-         when is_integer(pad_total_duration_mbeats) and
-                pad_total_duration_mbeats >=
-                  pad_sound_mbeats <-
-           preset[:pad_total_duration_mbeats] || preset["pad_total_duration_mbeats"] ||
-             pad_sound_mbeats,
+         pad_silence_mbeats
+         when is_integer(pad_silence_mbeats) and pad_silence_mbeats >= 0 <-
+           preset[:pad_silence_mbeats] || preset["pad_silence_mbeats"] ||
+             0,
          machine when is_map(machine) <- preset[:machine] || preset["machine"] do
       {:ok,
        %{
          id: String.trim(id),
          name: String.trim(name),
          pad_sound_mbeats: pad_sound_mbeats,
-         pad_total_duration_mbeats: pad_total_duration_mbeats,
+         pad_silence_mbeats: pad_silence_mbeats,
          machine: machine
        }}
     else
@@ -280,11 +328,20 @@ defmodule Mensch.ChordMatrixSampleExporter do
     end
   end
 
-  defp preset_slice_mbeats(preset, chord_matrix) do
-    case preset[:pad_total_duration_mbeats] || preset["pad_total_duration_mbeats"] do
-      value when is_integer(value) and value > 0 -> value
-      _ -> chord_matrix.pad_total_duration_mbeats
-    end
+  defp preset_slice_mbeats(preset) do
+    sound_mbeats =
+      case preset[:pad_sound_mbeats] || preset["pad_sound_mbeats"] do
+        value when is_integer(value) and value > 0 -> value
+        _ -> 4000
+      end
+
+    silence_mbeats =
+      case preset[:pad_silence_mbeats] || preset["pad_silence_mbeats"] do
+        value when is_integer(value) and value >= 0 -> value
+        _ -> 0
+      end
+
+    sound_mbeats + silence_mbeats
   end
 
   defp generated_id(record, preset, opts)
