@@ -11,7 +11,7 @@ Current implementation status
 - Implemented prototype page: `/arp-experiments`
 - Implemented editor model: `Mensch.ArpSequencer.Pattern`
 - Implemented output conversion: `Mensch.ArpSequencer.to_machine_input/1`
-- Not implemented yet: ARP machine consumption/execution of this data (this is currently editor + data output only)
+- Implemented: ARP machine consumption/execution of this data on `/arp-experiments` via `Mensch.Machines.ArpSeq`
 
 Data structure
 Current output shape (from `to_machine_input/1`):

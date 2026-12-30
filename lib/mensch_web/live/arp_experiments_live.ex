@@ -3,6 +3,9 @@ defmodule MenschWeb.ArpExperimentsLive do
 
   alias Mensch.ArpSequencer
   alias Mensch.ArpSequencer.Pattern
+  alias Mensch.Harmony.ChordSpec
+  alias Mensch.Machines.ArpSeq
+  alias Mensch.Player
   alias MenschWeb.ArpSequencerComponents
 
   @param_keys [:note, :microtiming]
@@ -14,8 +17,10 @@ defmodule MenschWeb.ArpExperimentsLive do
     {:ok,
      socket
      |> assign(:midi_status, Mensch.Midi.Connection.status())
+      |> assign(:arp_render_context_inputs, default_arp_render_context_inputs())
      |> assign(:pattern, pattern)
      |> assign(:selected_step, 1)
+     |> assign(:last_performance_debug, nil)
      |> assign(:error_message, nil)
      |> assign_editor_forms()}
   end
@@ -97,6 +102,33 @@ defmodule MenschWeb.ArpExperimentsLive do
   end
 
   @impl true
+  def handle_event("play_arp_seq", _params, socket) do
+    machine_input =
+      socket.assigns.arp_render_context_inputs
+      |> Map.put(:sequencer, ArpSequencer.to_machine_input(socket.assigns.pattern))
+
+    case ArpSeq.build_performance(machine_input) do
+      {:ok, performance, diagnostics} ->
+        case Player.play(performance) do
+          :ok ->
+            {:noreply,
+             socket
+             |> assign(:last_performance_debug, %{
+               performance: performance,
+               diagnostics: diagnostics
+             })
+             |> put_flash(:info, "ArpSeq playback started")}
+
+          {:error, reason} ->
+            {:noreply, put_flash(socket, :error, "Playback failed: #{inspect(reason)}")}
+        end
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "ArpSeq build failed: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
   def render(assigns) do
     trig_overrides = Map.get(assigns.pattern.trigs, assigns.selected_step, %{})
 
@@ -115,6 +147,46 @@ defmodule MenschWeb.ArpExperimentsLive do
           title="ARP Experiments"
           subtitle="Prototype an ARP sequencer pattern editor and inspect the generated machine input."
         />
+
+        <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/45 p-3">
+          <h2 class="mb-2 font-mono text-xs uppercase tracking-wide text-zinc-300">
+            ArpSeq Render Inputs (Protocol Shape)
+          </h2>
+
+          <div class="mb-2 grid grid-cols-1 gap-2 md:grid-cols-4">
+            <div class="rounded-sm border border-zinc-700/70 bg-black/30 px-2 py-1.5">
+              <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">Chord</p>
+              <p id="arp-machine-input-chord" class="font-mono text-xs text-zinc-100">
+                {ChordSpec.symbol_label(@arp_render_context_inputs.chord_spec)}
+              </p>
+            </div>
+            <div class="rounded-sm border border-zinc-700/70 bg-black/30 px-2 py-1.5">
+              <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">BPM</p>
+              <p class="font-mono text-xs text-zinc-100">{@arp_render_context_inputs.bpm}</p>
+            </div>
+            <div class="rounded-sm border border-zinc-700/70 bg-black/30 px-2 py-1.5">
+              <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                Time Signature
+              </p>
+              <p class="font-mono text-xs text-zinc-100">
+                {time_signature_label(@arp_render_context_inputs.time_signature)}
+              </p>
+            </div>
+            <div class="rounded-sm border border-zinc-700/70 bg-black/30 px-2 py-1.5">
+              <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                Chord Duration (mbeats)
+              </p>
+              <p class="font-mono text-xs text-zinc-100">
+                {@arp_render_context_inputs.chord_duration_mbeats}
+              </p>
+            </div>
+          </div>
+
+          <pre
+            id="arp-machine-input-printout"
+            class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/40 p-3 font-mono text-[11px] text-zinc-200"
+          >{inspect(canonical_render_inputs(@arp_render_context_inputs, @pattern), pretty: true, limit: :infinity)}</pre>
+        </div>
 
         <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/45 p-3">
           <div class="mb-3 rounded-sm border border-zinc-700/70 bg-black/30 px-3 py-2">
@@ -222,9 +294,77 @@ defmodule MenschWeb.ArpExperimentsLive do
             class="overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/40 p-3 font-mono text-[11px] text-zinc-200"
           >{inspect(ArpSequencer.to_machine_input(@pattern), pretty: true, limit: :infinity)}</pre>
         </div>
+
+        <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/45 p-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button
+              id="arp-play-button"
+              type="button"
+              phx-click="play_arp_seq"
+              class="rounded-sm border border-emerald-500/80 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-300"
+            >
+              Play ArpSeq
+            </button>
+
+            <span class="font-mono text-[11px] text-zinc-400">
+              Output lane constants: velocity 100, pressure 100, bend 0, slide 0
+            </span>
+          </div>
+
+          <pre
+            :if={@last_performance_debug}
+            id="arp-performance-debug-printout"
+            class="mt-3 overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/40 p-3 font-mono text-[11px] text-zinc-200"
+          >{inspect(@last_performance_debug, pretty: true, limit: :infinity)}</pre>
+        </div>
       </section>
     </Layouts.app>
     """
+  end
+
+  defp default_arp_render_context_inputs do
+    %{
+      chord_spec: demo_chord_spec(),
+      bpm: 120,
+      time_signature: {4, 4},
+      chord_duration_mbeats: 4000,
+      frame_mbeats: 125
+    }
+  end
+
+  defp demo_chord_spec do
+    ChordSpec.new!(%{
+      harmonic_identity: %{root: :c, quality: :maj7},
+      octave: 4,
+      inversion: 0
+    })
+  end
+
+  defp time_signature_label({num, den}) when is_integer(num) and is_integer(den),
+    do: "#{num}/#{den}"
+
+  defp time_signature_label(_time_signature), do: "?"
+
+  defp canonical_render_inputs(arp_render_context_inputs, %Pattern{} = pattern)
+       when is_map(arp_render_context_inputs) do
+    sequencer = ArpSequencer.to_machine_input(pattern)
+
+    %{
+      chord_spec: Map.fetch!(arp_render_context_inputs, :chord_spec),
+      sample_context: %{
+        bpm: Map.fetch!(arp_render_context_inputs, :bpm),
+        time_signature: Map.fetch!(arp_render_context_inputs, :time_signature),
+        frame_mbeats: Map.fetch!(arp_render_context_inputs, :frame_mbeats)
+      },
+      timeline_context: %{
+        start_beat: %{bar: 0, beat: 0, mbeat: 0},
+        duration_mbeats: Map.fetch!(arp_render_context_inputs, :chord_duration_mbeats)
+      },
+      machine: %{
+        id: ArpSeq.id(),
+        sequencer: sequencer
+      }
+    }
   end
 
   defp assign_editor_forms(socket) do
