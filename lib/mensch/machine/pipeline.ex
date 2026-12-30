@@ -148,11 +148,11 @@ defmodule Mensch.Machine.Pipeline do
         _ -> note_plan |> Enum.map(&(&1.start_mbeat + &1.duration_mbeats)) |> Enum.max()
       end
 
-    if max_note_end_mbeats == chord_end_mbeat do
+    if max_note_end_mbeats <= chord_end_mbeat do
       :ok
     else
       raise ArgumentError,
-            "pipeline invariant violated: last note ends at #{max_note_end_mbeats}, expected #{chord_end_mbeat}"
+            "pipeline invariant violated: last note ends at #{max_note_end_mbeats}, expected <= #{chord_end_mbeat}"
     end
   end
 

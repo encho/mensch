@@ -7242,48 +7242,13 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                         </p>
                       </div>
 
-                      <div class="space-y-3">
-                        <MenschWeb.PitchClassKeyboard.mini
-                          id="pad-chord-root-pitch-class-keyboard"
-                          label="Root"
-                          event="set_pad_chord_root_pitch_class"
-                          selected_key={pad_chord_selected_root_keyboard_key(pad_values)}
-                          selected_key_color="#9bf25a"
-                        />
-
-                        <div class="space-y-1">
-                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">Quality</label>
-                          <div class="rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
-                            <div class="mb-1 grid grid-cols-5 gap-1">
-                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Major</span>
-                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Minor</span>
-                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dominant</span>
-                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Suspended</span>
-                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dim/Aug</span>
-                            </div>
-
-                            <div class="grid grid-cols-5 grid-rows-6 gap-1">
-                              <button
-                                :for={tile <- pad_chord_quality_tiles()}
-                                type="button"
-                                phx-click="set_pad_chord_quality"
-                                phx-value-quality={tile.value}
-                                class={[
-                                  "h-9 rounded-md border font-mono text-[10px] font-semibold transition-colors duration-150",
-                                  tile.position,
-                                  pad_values["quality"] == tile.value &&
-                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                  pad_values["quality"] != tile.value &&
-                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                ]}
-                                title={tile.value}
-                              >
-                                {tile.label}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
+                      <MenschWeb.ChordSpecDialogComponents.identity_controls
+                        values={pad_values}
+                        root_event="set_pad_chord_root_pitch_class"
+                        quality_event="set_pad_chord_quality"
+                        root_keyboard_id="pad-chord-root-pitch-class-keyboard"
+                        root_label="Root"
+                      />
 
                       <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
                         <MenschWeb.PitchClassKeyboard.mini

@@ -11,6 +11,13 @@ defmodule Mensch.ArpSequencer.Pattern do
     microtiming: 0
   }
 
+  @default_trigs %{
+    1 => %{},
+    5 => %{note: 2},
+    9 => %{note: 3},
+    13 => %{note: 4}
+  }
+
   @typedoc """
   One-based step index.
   """
@@ -31,7 +38,7 @@ defmodule Mensch.ArpSequencer.Pattern do
   defstruct length: 16,
             selection_mode: :voicing,
             defaults: @defaults,
-            trigs: %{}
+            trigs: @default_trigs
 
   @spec new() :: t()
   def new do
@@ -53,6 +60,19 @@ defmodule Mensch.ArpSequencer.Pattern do
   end
 
   def toggle_trig(_pattern, _step), do: {:error, :invalid_step}
+
+  @spec set_length(t(), pos_integer()) :: {:ok, t()} | {:error, :invalid_length}
+  def set_length(%__MODULE__{} = pattern, length)
+      when is_integer(length) and length > 0 do
+    trigs =
+      pattern.trigs
+      |> Enum.filter(fn {step, _overrides} -> step <= length end)
+      |> Map.new()
+
+    {:ok, %__MODULE__{pattern | length: length, trigs: trigs}}
+  end
+
+  def set_length(_pattern, _length), do: {:error, :invalid_length}
 
   @spec active_step?(t(), step()) :: boolean()
   def active_step?(%__MODULE__{} = pattern, step) when is_integer(step) do

@@ -25,6 +25,7 @@ defmodule Mensch.Machines.ArpSeq do
   @default_pressure 100
   @default_bend 0.0
   @default_slide 0
+  @default_note_length_mbeats 250
   @default_frame_mbeats 125
 
   defmodule RenderContext do
@@ -68,7 +69,12 @@ defmodule Mensch.Machines.ArpSeq do
     %{
       length: normalize_length(sequencer),
       selection_mode: Map.get(sequencer, :selection_mode, :voicing),
-      defaults: Map.get(sequencer, :defaults, %{})
+      defaults: Map.get(sequencer, :defaults, %{}),
+      note_length_mbeats:
+        normalize_note_length_mbeats(
+          Map.get(sequencer, :note_length_mbeats),
+          @default_note_length_mbeats
+        )
     }
   end
 
@@ -153,6 +159,9 @@ defmodule Mensch.Machines.ArpSeq do
     trigs = Map.get(sequencer, :trigs, %{})
     step_duration_mbeats = max(div(common.chord_duration_mbeats, length), common.frame_mbeats)
 
+    requested_note_length_mbeats =
+      normalize_note_length_mbeats(Map.get(sequencer, :note_length_mbeats), step_duration_mbeats)
+
     trigs
     |> Enum.sort_by(fn {step, _overrides} -> step end)
     |> Enum.with_index()
@@ -165,7 +174,8 @@ defmodule Mensch.Machines.ArpSeq do
         chord_notes,
         common,
         length,
-        step_duration_mbeats
+        step_duration_mbeats,
+        requested_note_length_mbeats
       )
       |> case do
         {:ok, note_plan_item} -> [note_plan_item | acc]
@@ -202,12 +212,16 @@ defmodule Mensch.Machines.ArpSeq do
          chord_notes,
          common,
          length,
-         step_duration_mbeats
+         step_duration_mbeats,
+         requested_note_length_mbeats
        ) do
     with true <- is_integer(step) and step >= 1 and step <= length,
          params <- Map.merge(defaults, overrides || %{}),
          note_index when is_integer(note_index) and note_index > 0 <- Map.get(params, :note, 1),
-         midi_note when is_integer(midi_note) <- Enum.at(chord_notes, note_index - 1) do
+         chord_note_count when is_integer(chord_note_count) and chord_note_count > 0 <-
+           Enum.count(chord_notes),
+         wrapped_note_index <- normalize_wrapped_note_index(note_index, chord_note_count),
+         midi_note when is_integer(midi_note) <- Enum.at(chord_notes, wrapped_note_index - 1) do
       base_start_mbeat = common.chord_start_mbeat + (step - 1) * step_duration_mbeats
       microtiming = normalize_microtiming(Map.get(params, :microtiming, 0))
 
@@ -223,7 +237,8 @@ defmodule Mensch.Machines.ArpSeq do
         :skip
       else
         max_note_duration = chord_end_mbeat - start_mbeat
-        duration_mbeats = max_note_duration
+
+        duration_mbeats = min(requested_note_length_mbeats, max_note_duration)
 
         {note_name, octave} = ChordSpec.note_name(midi_note)
 
@@ -238,8 +253,8 @@ defmodule Mensch.Machines.ArpSeq do
            machine_id: @machine_id,
            chord_instance_id: @chord_instance_id,
            note_instance_id: trig_index,
-           degree_index: note_index - 1,
-           harmonic_tags: harmonic_tags_for_degree(note_index - 1),
+           degree_index: wrapped_note_index - 1,
+           harmonic_tags: harmonic_tags_for_degree(wrapped_note_index - 1),
            role_tags: [],
            machine_note_tags: [],
            start_mbeat: start_mbeat,
@@ -269,14 +284,14 @@ defmodule Mensch.Machines.ArpSeq do
 
       reason =
         cond do
+          chord_notes == [] ->
+            :missing_chord_voice
+
           not is_integer(step) or step < 1 or step > length ->
             :invalid_step
 
           not is_integer(note_index) or note_index < 1 ->
             :invalid_note_index
-
-          is_nil(Enum.at(chord_notes, note_index - 1)) ->
-            :missing_chord_voice
 
           start_mbeat >= chord_duration_mbeats ->
             :outside_chord_window
@@ -303,6 +318,20 @@ defmodule Mensch.Machines.ArpSeq do
 
   defp normalize_microtiming(value) when is_integer(value), do: value
   defp normalize_microtiming(_value), do: 0
+
+  defp normalize_wrapped_note_index(note_index, chord_note_count)
+       when is_integer(note_index) and note_index > 0 and is_integer(chord_note_count) and
+              chord_note_count > 0 do
+    rem(note_index - 1, chord_note_count) + 1
+  end
+
+  defp normalize_note_length_mbeats(value, _fallback)
+       when is_integer(value) and value > 0,
+       do: value
+
+  defp normalize_note_length_mbeats(_value, fallback)
+       when is_integer(fallback) and fallback > 0,
+       do: fallback
 
   defp snap_to_frame(mbeat, frame_mbeats)
        when is_integer(mbeat) and is_integer(frame_mbeats) and frame_mbeats > 0 do

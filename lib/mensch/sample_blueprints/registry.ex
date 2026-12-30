@@ -5,9 +5,10 @@ defmodule Mensch.SampleBlueprints.Registry do
 
   alias Mensch.SampleBlueprints.DynamicVoicing
   alias Mensch.SampleBlueprints.DynamicVoicingFull
+  alias Mensch.SampleBlueprints.ArpSeq
   alias Mensch.SampleBlueprints.Strum
 
-  @blueprint_modules [DynamicVoicing, DynamicVoicingFull, Strum]
+  @blueprint_modules [DynamicVoicing, DynamicVoicingFull, Strum, ArpSeq]
 
   @spec modules() :: [module()]
   def modules, do: @blueprint_modules
