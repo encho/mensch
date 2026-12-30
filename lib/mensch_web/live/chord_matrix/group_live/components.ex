@@ -7,22 +7,46 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Components do
   attr :id, :string, default: nil
   attr :type, :string, default: "button"
   attr :class, :string, default: nil
+  attr :disabled, :boolean, default: false
   attr :rest, :global
   slot :inner_block, required: true
 
-  def white_action_button(assigns) do
+  def subtle_action_button(assigns) do
     ~H"""
     <button
       id={@id}
       type={@type}
+      disabled={@disabled}
       class={[
-        "rounded-sm border border-zinc-200 bg-white px-3 py-1.5 font-mono text-xs text-zinc-950 shadow-sm transition-all duration-150 hover:-translate-y-px hover:border-zinc-300 hover:bg-zinc-100 active:translate-y-0 active:bg-zinc-200",
+        "rounded-sm border border-zinc-600/80 bg-transparent px-3 py-1.5 font-mono text-xs text-zinc-300 transition-colors duration-150 hover:border-zinc-400 hover:bg-zinc-900/45 hover:text-zinc-100 active:bg-zinc-900/65 disabled:opacity-60 disabled:cursor-not-allowed",
         @class
       ]}
       {@rest}
     >
       {render_slot(@inner_block)}
     </button>
+    """
+  end
+
+  attr :id, :string, default: nil
+  attr :navigate, :string, default: nil
+  attr :class, :string, default: nil
+  attr :rest, :global
+  slot :inner_block, required: true
+
+  def subtle_action_link(assigns) do
+    ~H"""
+    <.link
+      id={@id}
+      navigate={@navigate}
+      class={[
+        "inline-flex items-center gap-2 rounded-sm border border-zinc-600/80 bg-transparent px-3 py-1.5 font-mono text-xs text-zinc-300 transition-colors duration-150 hover:border-zinc-400 hover:bg-zinc-900/45 hover:text-zinc-100 active:bg-zinc-900/65",
+        @class
+      ]}
+      {@rest}
+    >
+      {render_slot(@inner_block)}
+    </.link>
     """
   end
 
@@ -55,6 +79,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Components do
   attr :pressure_chart, :list, required: true
   attr :slide_chart, :list, required: true
   attr :bend_chart, :list, required: true
+  attr :active_preset_name, :string, default: "No Active Preset"
+  attr :active_preset_id, :string, default: nil
 
   def note_matrix_keyboard_overview(assigns) do
     ~H"""
@@ -63,25 +89,48 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Components do
 
     <div
       id="group-note-matrix-overview"
-      class="rounded-sm border border-indigo-300/25 bg-zinc-950/65 p-2"
+      class="space-y-2"
     >
-      <div class="mb-1 flex items-center justify-between gap-2">
-        <div class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+      <div class="flex items-center justify-between gap-2">
+        <.heading3>
+          {@active_preset_name}
+        </.heading3>
+
+        <.subtle_action_button
+          :if={@active_preset_id}
+          type="button"
+          phx-click="open_edit_group_preset_modal"
+          phx-value-preset_id={@active_preset_id}
+          class="shrink-0"
+        >
+          <.icon name="hero-pencil-square" class="size-3" /> Edit Preset
+        </.subtle_action_button>
+
+        <.subtle_action_button
+          :if={is_nil(@active_preset_id)}
+          type="button"
+          disabled
+          class="shrink-0"
+        >
+          <.icon name="hero-pencil-square" class="size-3" /> Edit Preset
+        </.subtle_action_button>
+      </div>
+
+      <div
+        id="group-note-matrix-scroll"
+        class="relative mt-2 rounded-sm border border-zinc-700/70"
+      >
+        <span class="pointer-events-none absolute bottom-1 right-1 z-30 font-mono text-[9px] uppercase tracking-wide text-zinc-500">
           MPE Piano Roll (A0-C8)
-        </div>
-        <div class="flex flex-wrap items-center justify-end gap-1.5">
+        </span>
+
+        <div class="pointer-events-none absolute right-1.5 top-1.5 z-40 flex max-w-[70%] flex-wrap items-center justify-end gap-1.5">
           <p :if={@note_matrix == []} class="font-mono text-[10px] text-zinc-500">
             Play a pad to draw notes
           </p>
-          <span
-            :if={piano_roll_chord_name(@keyboard_source)}
-            class="inline-flex items-center rounded-sm border border-cyan-500/45 bg-cyan-950/30 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-cyan-100"
-          >
-            {piano_roll_chord_name(@keyboard_source)}
-          </span>
           <div
             :for={entry <- note_legend}
-            class="inline-flex items-center gap-1 rounded-sm border border-zinc-700/80 bg-zinc-900/80 px-1.5 py-0.5"
+            class="inline-flex items-center gap-1 rounded-sm border border-zinc-700/80 bg-zinc-900/85 px-1.5 py-0.5"
           >
             <span
               class="inline-block h-2.5 w-2.5 rounded-[2px] border border-zinc-500/80"
@@ -90,12 +139,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Components do
             <span class="font-mono text-[9px] text-zinc-300">{entry.label}</span>
           </div>
         </div>
-      </div>
 
-      <div
-        id="group-note-matrix-scroll"
-        class="rounded-sm border border-zinc-700/70"
-      >
         <div class="flex items-stretch gap-2 bg-zinc-900/70 p-1.5">
           <div class="w-16 shrink-0 rounded-sm border border-zinc-700/70 bg-zinc-950/70 py-1.5">
             <div
@@ -103,7 +147,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Components do
               data-piano-roll-row="true"
               data-midi={row.midi_note}
               class={[
-                "relative flex h-1.5 items-center border-b border-zinc-700/40 px-1 last:border-0",
+                "relative flex h-[4.8px] items-center border-b border-zinc-700/40 px-1 last:border-0",
                 piano_roll_white_key?(row.midi_note) && "bg-zinc-100 text-zinc-900",
                 piano_roll_black_key?(row.midi_note) && "bg-zinc-950 text-zinc-200"
               ]}
@@ -125,6 +169,13 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Components do
           </div>
 
           <div class="relative flex-1 py-1.5">
+            <span
+              :if={piano_roll_chord_name(@keyboard_source)}
+              class="pointer-events-none absolute left-1 top-1 z-20 inline-flex items-center font-mono text-lg font-bold leading-none tracking-tight text-zinc-400"
+            >
+              {piano_roll_chord_name(@keyboard_source)}
+            </span>
+
             <div
               :for={x <- @grid.subbeat_pcts}
               class="pointer-events-none absolute inset-y-0 z-0 w-px bg-zinc-700/30"
@@ -150,7 +201,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Components do
               data-piano-roll-target="matrix"
               data-midi={row.midi_note}
               class={[
-                "relative z-10 flex h-1.5 items-center border-b border-zinc-700/50 last:border-0",
+                "relative z-10 flex h-[4.8px] items-center border-b border-zinc-700/50 last:border-0",
                 rem(index, 2) == 0 && "bg-zinc-900/60"
               ]}
             >
@@ -192,7 +243,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive.Components do
               <svg
                 viewBox={"0 0 600 #{NoteMatrix.mpe_chart_height()}"}
                 preserveAspectRatio="none"
-                class="h-[84px] w-full flex-1 bg-zinc-950/70"
+                class="h-[50.4px] w-full flex-1 bg-zinc-950/70"
               >
                 <line
                   :for={x <- @chart_grid.subbeat_xs}

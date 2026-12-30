@@ -3759,15 +3759,19 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
   @impl true
   def handle_event("set_edit_group_preset_machine_settings", %{"preset_edit" => params}, socket) do
-    blueprint_id =
-      if is_binary(socket.assigns.editing_preset_id) do
-        socket.assigns.edit_preset_machine_settings["blueprint_id"]
-      else
-        params["blueprint_id"] || socket.assigns.edit_preset_machine_settings["blueprint_id"]
-      end
+    current_settings = socket.assigns.edit_preset_machine_settings
+
+    selected_blueprint_id =
+      Map.get(params, "blueprint_id", current_settings["blueprint_id"])
+
+    incoming_additional = Map.get(params, "additional", %{})
 
     machine_settings =
-      normalize_machine_settings(blueprint_id, Map.get(params, "additional", %{}))
+      if selected_blueprint_id != current_settings["blueprint_id"] do
+        normalize_machine_settings(selected_blueprint_id, %{})
+      else
+        normalize_machine_settings(selected_blueprint_id, incoming_additional)
+      end
 
     {:noreply,
      socket
@@ -3783,7 +3787,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
            params["pad_silence_mbeats"],
            selected_group_preset_pad_silence_mbeats(socket)
          ),
-         blueprint_id
+         machine_settings["blueprint_id"]
        )
      )
      |> assign(:edit_preset_machine_settings, machine_settings)
@@ -3794,7 +3798,12 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   def handle_event("save_edit_group_preset_modal", %{"preset_edit" => params}, socket) do
     case socket.assigns.editing_preset_id do
       preset_id when is_binary(preset_id) ->
-        locked_blueprint_id = socket.assigns.edit_preset_machine_settings["blueprint_id"]
+        selected_blueprint_id =
+          Map.get(
+            params,
+            "blueprint_id",
+            socket.assigns.edit_preset_machine_settings["blueprint_id"]
+          )
 
         existing_preset =
           Enum.find(
@@ -3805,7 +3814,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
         preset_color = if(existing_preset, do: Map.get(existing_preset, :color), else: nil)
 
         with {:ok, attrs} <-
-               preset_update_attrs_from_params(params, locked_blueprint_id, preset_color),
+               preset_update_attrs_from_params(params, selected_blueprint_id, preset_color),
              {:ok, _group} <-
                ChordMatrixFolders.update_group_preset(socket.assigns.group.id, preset_id, attrs) do
           reset_machine_settings =
@@ -3831,7 +3840,10 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
         else
           {:error, :preset_locked_by_sample} ->
             machine_settings =
-              normalize_machine_settings(locked_blueprint_id, Map.get(params, "additional", %{}))
+              normalize_machine_settings(
+                selected_blueprint_id,
+                Map.get(params, "additional", %{})
+              )
 
             {:noreply,
              socket
@@ -3856,7 +3868,10 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
           {:error, reason} ->
             machine_settings =
-              normalize_machine_settings(locked_blueprint_id, Map.get(params, "additional", %{}))
+              normalize_machine_settings(
+                selected_blueprint_id,
+                Map.get(params, "additional", %{})
+              )
 
             {:noreply,
              socket
@@ -3991,17 +4006,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
     ~H"""
     <Layouts.app flash={@flash} midi_status={@midi_status} nav_active={:chord_matrix}>
       <section class="mx-auto w-full max-w-7xl space-y-4">
-        <div :if={@group} class="flex">
-          <.link
-            navigate={~p"/chord-matrix"}
-            class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-xs text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-          >
-            Back
-          </.link>
-        </div>
-
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div class="space-y-2">
+        <div class="flex w-full items-start gap-3">
+          <div class="min-w-0 flex-1 space-y-2">
             <.form
               :if={@group}
               id="matrix-settings-form"
@@ -4030,366 +4036,257 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
             </.form>
           </div>
 
-          <div :if={@group} class="shrink-0">
-            <div>
-              <div class="flex items-center gap-2">
-                <.white_action_button
-                  id="open-sample-presets-modal"
-                  phx-click="open_sample_presets_modal"
-                >
-                  Sample Presets
-                </.white_action_button>
-              </div>
-            </div>
+          <div :if={@group} class="ml-auto mr-0 shrink-0 self-start">
+            <.subtle_action_button
+              id="open-sample-presets-modal"
+              phx-click="open_sample_presets_modal"
+            >
+              Manage MIDI Samples
+            </.subtle_action_button>
           </div>
         </div>
 
         <div :if={@group} class="space-y-4">
           <div class="space-y-4">
             <div class="flex flex-col gap-6 xl:flex-row">
-              <div class="space-y-2 xl:basis-[62%] xl:max-w-[62%] xl:flex-none">
-                <div class="space-y-5">
-                  <div class="space-y-3">
-                    <div class="flex items-center gap-2">
-                      <.heading3>
-                        Chord Matrices
-                      </.heading3>
+              <div class="flex flex-col gap-5 xl:basis-[calc(62%-0.75rem)] xl:max-w-[calc(62%-0.75rem)] xl:flex-none">
+                <div class="order-2 space-y-3">
+                  <div class="flex items-center gap-2">
+                    <.heading3>
+                      Chord Matrices
+                    </.heading3>
 
-                      <button
-                        id="toggle-group-play-mode"
-                        type="button"
-                        role="switch"
-                        aria-checked={to_string(group_play_mode(@group))}
-                        phx-click="toggle_group_play_mode"
-                        class={[
-                          "group inline-flex items-center gap-2 rounded-sm border px-2 py-1 font-mono text-[10px] uppercase tracking-wide transition-colors duration-150",
-                          if(group_play_mode(@group),
-                            do:
-                              "border-emerald-500/80 bg-emerald-900/30 text-emerald-100 hover:border-emerald-400",
-                            else: "border-zinc-600 bg-zinc-900/60 text-zinc-300 hover:border-zinc-500"
-                          )
-                        ]}
-                      >
-                        <span class={[
-                          "relative h-4 w-8 overflow-hidden rounded-full border transition-colors duration-150",
-                          if(group_play_mode(@group),
-                            do: "border-emerald-400/80 bg-emerald-500/25",
-                            else: "border-zinc-500 bg-zinc-700/70"
-                          )
-                        ]}>
-                          <span class={[
-                            "absolute left-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-transform duration-150",
-                            if(group_play_mode(@group), do: "translate-x-4", else: "translate-x-0")
-                          ]} />
-                        </span>
-
-                        <span>Group Play Mode</span>
-                      </button>
-                    </div>
-
-                    <div
-                      id="group-matrix-pad-context-layer"
-                      phx-hook="MatrixPadContextMenu"
-                      class="space-y-3"
+                    <button
+                      id="toggle-group-play-mode"
+                      type="button"
+                      role="switch"
+                      aria-checked={to_string(group_play_mode(@group))}
+                      phx-click="toggle_group_play_mode"
+                      class={[
+                        "group inline-flex items-center gap-2 rounded-sm border px-2 py-1 font-mono text-[10px] uppercase tracking-wide transition-colors duration-150",
+                        if(group_play_mode(@group),
+                          do:
+                            "border-emerald-500/80 bg-emerald-900/30 text-emerald-100 hover:border-emerald-400",
+                          else: "border-zinc-600 bg-zinc-900/60 text-zinc-300 hover:border-zinc-500"
+                        )
+                      ]}
                     >
-                      <div
-                        :for={set <- @sets_with_matrices}
-                        id={"group-set-row-#{set.id}"}
-                        class="space-y-2"
-                      >
-                        <div class="flex items-center justify-between gap-2 rounded-sm border border-zinc-700/60 bg-zinc-900/45 px-2 py-1.5">
-                          <div class="min-w-0">
-                            <p class="truncate font-mono text-[11px] uppercase tracking-wide text-zinc-200">
-                              {set.name}
-                            </p>
-                            <p class="truncate font-mono text-[10px] text-zinc-400">
-                              {set.description}
-                            </p>
-                          </div>
+                      <span class={[
+                        "relative h-4 w-8 overflow-hidden rounded-full border transition-colors duration-150",
+                        if(group_play_mode(@group),
+                          do: "border-emerald-400/80 bg-emerald-500/25",
+                          else: "border-zinc-500 bg-zinc-700/70"
+                        )
+                      ]}>
+                        <span class={[
+                          "absolute left-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-transform duration-150",
+                          if(group_play_mode(@group), do: "translate-x-4", else: "translate-x-0")
+                        ]} />
+                      </span>
 
-                          <div class="flex items-center gap-1.5">
-                            <span class={[
-                              "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
-                              group_validity_badge_class(%{validity: set.validity})
-                            ]}>
-                              {group_validity_label(%{validity: set.validity})}
-                            </span>
+                      <span>Group Play Mode</span>
+                    </button>
+                  </div>
 
-                            <button
-                              type="button"
-                              phx-click="open_edit_group_set_modal"
-                              phx-value-set_id={set.id}
-                              class="rounded-sm border border-zinc-700/80 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-200 transition-colors duration-150 hover:border-zinc-500"
-                            >
-                              Edit
-                            </button>
-
-                            <button
-                              id={"delete-group-set-#{set.id}"}
-                              type="button"
-                              phx-click="open_delete_group_set_modal"
-                              phx-value-set_id={set.id}
-                              class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
-                              disabled={length(@group.sets) <= 1}
-                            >
-                              Delete
-                            </button>
-                          </div>
+                  <div
+                    id="group-matrix-pad-context-layer"
+                    phx-hook="MatrixPadContextMenu"
+                    class="space-y-3"
+                  >
+                    <div
+                      :for={set <- @sets_with_matrices}
+                      id={"group-set-row-#{set.id}"}
+                      class="space-y-2"
+                    >
+                      <div class="flex items-center justify-between gap-2 rounded-sm border border-zinc-700/60 bg-zinc-900/45 px-2 py-1.5">
+                        <div class="min-w-0">
+                          <p class="truncate font-mono text-[11px] uppercase tracking-wide text-zinc-200">
+                            {set.name}
+                          </p>
+                          <p class="truncate font-mono text-[10px] text-zinc-400">
+                            {set.description}
+                          </p>
                         </div>
 
-                        <div class="flex flex-wrap gap-2">
+                        <div class="flex items-center gap-1.5">
+                          <span class={[
+                            "rounded-sm border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide",
+                            group_validity_badge_class(%{validity: set.validity})
+                          ]}>
+                            {group_validity_label(%{validity: set.validity})}
+                          </span>
+
                           <button
-                            :for={matrix <- set_matrix_records(set)}
-                            id={"group-matrix-tab-#{matrix.id}"}
                             type="button"
-                            phx-click="select_matrix_quick"
-                            phx-value-matrix_id={matrix.id}
+                            phx-click="open_edit_group_set_modal"
                             phx-value-set_id={set.id}
-                            data-matrix-pad-id={matrix.id}
-                            class={[
-                              "relative h-[4.25rem] w-[4.25rem] overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
-                              if(@selected_matrix_id == matrix.id,
-                                do:
-                                  "border-cyan-200 bg-cyan-950/55 text-cyan-100 ring-2 ring-cyan-300/70",
-                                else:
-                                  "border-cyan-500/70 bg-zinc-900/65 text-zinc-300 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-200"
-                              )
-                            ]}
+                            class="rounded-sm border border-zinc-700/80 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-200 transition-colors duration-150 hover:border-zinc-500"
                           >
-                            <span class={[
-                              "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
-                              set_matrix_status_dot_class(set, matrix.id)
-                            ]}></span>
-
-                            <.pad_label class="pb-4">
-                              {matrix.name}
-                            </.pad_label>
-
-                            <div class="pointer-events-none absolute inset-x-1.5 bottom-1">
-                              <div
-                                class="grid h-3.5 w-full gap-[1px]"
-                                style={
-                                  "grid-template-columns: repeat(#{matrix_preview_columns(matrix)}, minmax(0, 1fr)); grid-template-rows: repeat(#{matrix_preview_rows(matrix)}, minmax(0, 1fr));"
-                                }
-                              >
-                                <span
-                                  :for={cell <- matrix_pad_preview_cells(matrix)}
-                                  class={[
-                                    "rounded-[1px]",
-                                    if(cell.assigned?,
-                                      do: "bg-cyan-400/65",
-                                      else: "bg-cyan-400/20"
-                                    )
-                                  ]}
-                                ></span>
-                              </div>
-                            </div>
+                            Edit
                           </button>
 
                           <button
-                            id={"group-matrix-tab-new-#{set.id}"}
+                            id={"delete-group-set-#{set.id}"}
                             type="button"
-                            phx-click="create_group_matrix"
+                            phx-click="open_delete_group_set_modal"
                             phx-value-set_id={set.id}
-                            class="h-[4.25rem] w-[4.25rem] rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[9px] uppercase tracking-wide text-cyan-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-50"
+                            class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
+                            disabled={length(@group.sets) <= 1}
                           >
-                            <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
-                              <span class="text-base leading-none">+</span>
-                              <span>New Matrix</span>
-                            </span>
+                            Delete
                           </button>
                         </div>
                       </div>
 
-                      <button
-                        id="group-set-new"
-                        type="button"
-                        phx-click="create_group_set"
-                        class="w-full rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wide text-cyan-100 transition-colors duration-150 hover:border-cyan-300 hover:text-cyan-50"
-                      >
-                        + New Set
-                      </button>
+                      <div class="flex flex-wrap gap-2">
+                        <button
+                          :for={matrix <- set_matrix_records(set)}
+                          id={"group-matrix-tab-#{matrix.id}"}
+                          type="button"
+                          phx-click="select_matrix_quick"
+                          phx-value-matrix_id={matrix.id}
+                          phx-value-set_id={set.id}
+                          data-matrix-pad-id={matrix.id}
+                          class={[
+                            "relative h-[4.25rem] w-[4.25rem] overflow-hidden rounded-sm border px-2 py-2 text-left transition-all duration-150",
+                            if(@selected_matrix_id == matrix.id,
+                              do:
+                                "border-cyan-200 bg-cyan-950/55 text-cyan-100 ring-2 ring-cyan-300/70",
+                              else:
+                                "border-cyan-500/70 bg-zinc-900/65 text-zinc-300 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-200"
+                            )
+                          ]}
+                        >
+                          <span class={[
+                            "absolute right-1 top-1 inline-block h-2 w-2 rounded-full",
+                            set_matrix_status_dot_class(set, matrix.id)
+                          ]}></span>
+
+                          <.pad_label class="pb-4">
+                            {matrix.name}
+                          </.pad_label>
+
+                          <div class="pointer-events-none absolute inset-x-1.5 bottom-1">
+                            <div
+                              class="grid h-3.5 w-full gap-[1px]"
+                              style={
+                                  "grid-template-columns: repeat(#{matrix_preview_columns(matrix)}, minmax(0, 1fr)); grid-template-rows: repeat(#{matrix_preview_rows(matrix)}, minmax(0, 1fr));"
+                                }
+                            >
+                              <span
+                                :for={cell <- matrix_pad_preview_cells(matrix)}
+                                class={[
+                                  "rounded-[1px]",
+                                  if(cell.assigned?,
+                                    do: "bg-cyan-400/65",
+                                    else: "bg-cyan-400/20"
+                                  )
+                                ]}
+                              ></span>
+                            </div>
+                          </div>
+                        </button>
+
+                        <button
+                          id={"group-matrix-tab-new-#{set.id}"}
+                          type="button"
+                          phx-click="create_group_matrix"
+                          phx-value-set_id={set.id}
+                          class="h-[4.25rem] w-[4.25rem] rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-2 py-2 text-center font-mono text-[9px] uppercase tracking-wide text-cyan-100 transition-all duration-150 hover:-translate-y-0.5 hover:border-cyan-300 hover:text-cyan-50"
+                        >
+                          <span class="flex h-full w-full flex-col items-center justify-center gap-1.5 leading-tight">
+                            <span class="text-base leading-none">+</span>
+                            <span>New Matrix</span>
+                          </span>
+                        </button>
+                      </div>
                     </div>
+
+                    <button
+                      id="group-set-new"
+                      type="button"
+                      phx-click="create_group_set"
+                      class="w-full rounded-sm border border-dashed border-cyan-500/70 bg-zinc-900/65 px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wide text-cyan-100 transition-colors duration-150 hover:border-cyan-300 hover:text-cyan-50"
+                    >
+                      + New Set
+                    </button>
                   </div>
                 </div>
 
-                <.heading3 id="active-matrix-title">
-                  {if selected = selected_matrix(@matrices, @selected_matrix_id),
-                    do: selected.name,
-                    else: "No Matrix Selected"}
-                </.heading3>
+                <div class="order-1 space-y-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <.heading3 id="active-matrix-title">
+                      {if selected = selected_matrix(@matrices, @selected_matrix_id),
+                        do: selected.name,
+                        else: "No Matrix Selected"}
+                    </.heading3>
 
-                <div
-                  id="matrix-board-context-layer"
-                  phx-hook="BoardContextMenu"
-                  data-has-selection={
-                    to_string(selection_present?(@selected_pad, @selected_row, @selected_column))
-                  }
-                  class="space-y-3"
-                >
-                  <div class="overflow-x-auto">
-                    <% matrix_record = selected_matrix(@matrices, @selected_matrix_id) %>
-                    <% board = board_dimension_model(@matrices, @selected_matrix_id, @group) %>
-                    <div
-                      id="group-chord-matrix-board"
-                      class="inline-grid gap-1"
-                      style={"grid-template-columns: repeat(#{board.display_columns + 1}, minmax(0, 6rem));"}
+                    <.subtle_action_link
+                      :if={@selected_matrix_id}
+                      navigate={
+                        ~p"/chord-matrix-groups/#{@group.id}/matrices/#{@selected_matrix_id}/optimizer"
+                      }
+                      class="shrink-0"
                     >
-                      <div class="aspect-square w-full rounded-sm border border-zinc-800/60 bg-zinc-950/30">
-                      </div>
+                      <.icon name="hero-sparkles" class="size-4" /> Open Chord Matrix Optimizer
+                    </.subtle_action_link>
+                  </div>
 
-                      <%= for col <- board.column_indices do %>
-                        <%= if col < board.actual_columns do %>
-                          <% column_scope_accepted =
-                            scope_override_active?(@group, @selected_matrix_id, :column, col) %>
-                          <% column_scope_extra =
-                            scope_is_extra_dimension?(
-                              :column,
-                              col,
-                              @matrices,
-                              @selected_matrix_id,
-                              @group
-                            ) %>
-                          <button
-                            id={"group-column-header-#{col}"}
-                            type="button"
-                            phx-click="select_column"
-                            phx-value-column={col}
-                            data-column-index={col}
-                            class={
-                              column_header_classes(
-                                @selected_column == col,
-                                column_scope_accepted
-                              )
-                            }
-                          >
-                            <span>C{col + 1}</span>
-                            <span
-                              :if={column_scope_extra and not column_scope_accepted}
-                              id={"group-column-extra-badge-#{col}"}
-                              class="pointer-events-none absolute bottom-0.5 left-0.5 rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
-                            >
-                              EXTRA
-                            </span>
-                            <span
-                              :if={column_scope_accepted}
-                              id={"group-column-accepted-badge-#{col}"}
-                              class="pointer-events-none absolute right-0.5 top-0.5 rounded-[3px] border border-amber-500/80 bg-amber-900/35 px-1 text-[8px] font-semibold leading-none text-amber-200"
-                            >
-                              OK
-                            </span>
-                          </button>
-                        <% else %>
-                          <div
-                            id={"group-column-header-ghost-#{col}"}
-                            class={[
-                              "flex aspect-square w-full items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
-                              if(
-                                missing_scope_override_active?(
-                                  @group,
-                                  @selected_matrix_id,
-                                  :column,
-                                  col
-                                ),
-                                do: "border-amber-500/80 bg-amber-900/30 text-amber-100",
-                                else: "border-rose-700/80 bg-rose-950/25 text-rose-200"
-                              )
-                            ]}
-                          >
-                            <span class="opacity-80">C{col + 1}</span>
-                            <span
-                              id={"group-column-missing-badge-#{col}"}
-                              class="pointer-events-none rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
-                            >
-                              MISSING
-                            </span>
-                            <button
-                              id={"group-add-missing-column-#{col}"}
-                              type="button"
-                              phx-click="add_missing_column"
-                              phx-value-column={col}
-                              class="rounded-sm border border-emerald-500/80 bg-emerald-900/35 p-0.5 text-emerald-200 transition-colors duration-150 hover:border-emerald-300"
-                              title="Add missing column"
-                            >
-                              <.icon name="hero-check" class="size-3" />
-                            </button>
-                            <button
-                              :if={
-                                not missing_scope_override_active?(
-                                  @group,
-                                  @selected_matrix_id,
-                                  :column,
-                                  col
-                                )
-                              }
-                              id={"group-accept-missing-column-#{col}"}
-                              type="button"
-                              phx-click="accept_missing_column_override"
-                              phx-value-column={col}
-                              class="rounded-sm border border-amber-500/80 bg-amber-900/35 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
-                              title="Accept missing column"
-                            >
-                              <.icon name="hero-shield-check" class="size-3" />
-                            </button>
-                            <button
-                              :if={
-                                missing_scope_override_active?(
-                                  @group,
-                                  @selected_matrix_id,
-                                  :column,
-                                  col
-                                )
-                              }
-                              id={"group-remove-missing-column-acceptance-#{col}"}
-                              type="button"
-                              phx-click="remove_missing_column_override"
-                              phx-value-column={col}
-                              class="rounded-sm border border-amber-500/80 bg-amber-950/25 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
-                              title="Remove missing column acceptance"
-                            >
-                              <.icon name="hero-x-mark" class="size-3" />
-                            </button>
-                          </div>
-                        <% end %>
-                      <% end %>
+                  <div
+                    id="matrix-board-context-layer"
+                    phx-hook="BoardContextMenu"
+                    data-has-selection={
+                      to_string(selection_present?(@selected_pad, @selected_row, @selected_column))
+                    }
+                    class="space-y-3"
+                  >
+                    <div class="overflow-x-auto">
+                      <% matrix_record = selected_matrix(@matrices, @selected_matrix_id) %>
+                      <% board = board_dimension_model(@matrices, @selected_matrix_id, @group) %>
+                      <div
+                        id="group-chord-matrix-board"
+                        class="inline-grid gap-1"
+                        style={"grid-template-columns: repeat(#{board.display_columns + 1}, minmax(0, 6rem));"}
+                      >
+                        <div class="aspect-square w-full rounded-sm border border-zinc-800/60 bg-zinc-950/30">
+                        </div>
 
-                      <%= for row <- board.row_indices do %>
-                        <div class="contents">
-                          <%= if row < board.actual_rows do %>
-                            <% row_scope_accepted =
-                              scope_override_active?(@group, @selected_matrix_id, :row, row) %>
-                            <% row_scope_extra =
+                        <%= for col <- board.column_indices do %>
+                          <%= if col < board.actual_columns do %>
+                            <% column_scope_accepted =
+                              scope_override_active?(@group, @selected_matrix_id, :column, col) %>
+                            <% column_scope_extra =
                               scope_is_extra_dimension?(
-                                :row,
-                                row,
+                                :column,
+                                col,
                                 @matrices,
                                 @selected_matrix_id,
                                 @group
                               ) %>
                             <button
-                              id={"group-row-header-#{row}"}
+                              id={"group-column-header-#{col}"}
                               type="button"
-                              phx-click="select_row"
-                              phx-value-row={row}
-                              data-row-index={row}
+                              phx-click="select_column"
+                              phx-value-column={col}
+                              data-column-index={col}
                               class={
-                                row_header_classes(
-                                  @selected_row == row,
-                                  row_scope_accepted
+                                column_header_classes(
+                                  @selected_column == col,
+                                  column_scope_accepted
                                 )
                               }
                             >
-                              <span>R{row + 1}</span>
+                              <span>C{col + 1}</span>
                               <span
-                                :if={row_scope_extra and not row_scope_accepted}
-                                id={"group-row-extra-badge-#{row}"}
+                                :if={column_scope_extra and not column_scope_accepted}
+                                id={"group-column-extra-badge-#{col}"}
                                 class="pointer-events-none absolute bottom-0.5 left-0.5 rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
                               >
                                 EXTRA
                               </span>
                               <span
-                                :if={row_scope_accepted}
-                                id={"group-row-accepted-badge-#{row}"}
+                                :if={column_scope_accepted}
+                                id={"group-column-accepted-badge-#{col}"}
                                 class="pointer-events-none absolute right-0.5 top-0.5 rounded-[3px] border border-amber-500/80 bg-amber-900/35 px-1 text-[8px] font-semibold leading-none text-amber-200"
                               >
                                 OK
@@ -4397,35 +4294,35 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                             </button>
                           <% else %>
                             <div
-                              id={"group-row-header-ghost-#{row}"}
+                              id={"group-column-header-ghost-#{col}"}
                               class={[
-                                "flex h-full w-full items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
+                                "flex aspect-square w-full items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
                                 if(
                                   missing_scope_override_active?(
                                     @group,
                                     @selected_matrix_id,
-                                    :row,
-                                    row
+                                    :column,
+                                    col
                                   ),
                                   do: "border-amber-500/80 bg-amber-900/30 text-amber-100",
                                   else: "border-rose-700/80 bg-rose-950/25 text-rose-200"
                                 )
                               ]}
                             >
-                              <span class="opacity-80">R{row + 1}</span>
+                              <span class="opacity-80">C{col + 1}</span>
                               <span
-                                id={"group-row-missing-badge-#{row}"}
+                                id={"group-column-missing-badge-#{col}"}
                                 class="pointer-events-none rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
                               >
                                 MISSING
                               </span>
                               <button
-                                id={"group-add-missing-row-#{row}"}
+                                id={"group-add-missing-column-#{col}"}
                                 type="button"
-                                phx-click="add_missing_row"
-                                phx-value-row={row}
+                                phx-click="add_missing_column"
+                                phx-value-column={col}
                                 class="rounded-sm border border-emerald-500/80 bg-emerald-900/35 p-0.5 text-emerald-200 transition-colors duration-150 hover:border-emerald-300"
-                                title="Add missing row"
+                                title="Add missing column"
                               >
                                 <.icon name="hero-check" class="size-3" />
                               </button>
@@ -4434,16 +4331,16 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                                   not missing_scope_override_active?(
                                     @group,
                                     @selected_matrix_id,
-                                    :row,
-                                    row
+                                    :column,
+                                    col
                                   )
                                 }
-                                id={"group-accept-missing-row-#{row}"}
+                                id={"group-accept-missing-column-#{col}"}
                                 type="button"
-                                phx-click="accept_missing_row_override"
-                                phx-value-row={row}
+                                phx-click="accept_missing_column_override"
+                                phx-value-column={col}
                                 class="rounded-sm border border-amber-500/80 bg-amber-900/35 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
-                                title="Accept missing row"
+                                title="Accept missing column"
                               >
                                 <.icon name="hero-shield-check" class="size-3" />
                               </button>
@@ -4452,431 +4349,541 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                                   missing_scope_override_active?(
                                     @group,
                                     @selected_matrix_id,
-                                    :row,
-                                    row
+                                    :column,
+                                    col
                                   )
                                 }
-                                id={"group-remove-missing-row-acceptance-#{row}"}
+                                id={"group-remove-missing-column-acceptance-#{col}"}
                                 type="button"
-                                phx-click="remove_missing_row_override"
-                                phx-value-row={row}
+                                phx-click="remove_missing_column_override"
+                                phx-value-column={col}
                                 class="rounded-sm border border-amber-500/80 bg-amber-950/25 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
-                                title="Remove missing row acceptance"
+                                title="Remove missing column acceptance"
                               >
                                 <.icon name="hero-x-mark" class="size-3" />
                               </button>
                             </div>
                           <% end %>
+                        <% end %>
 
-                          <%= for col <- board.column_indices do %>
-                            <%= if row < board.actual_rows and col < board.actual_columns do %>
+                        <%= for row <- board.row_indices do %>
+                          <div class="contents">
+                            <%= if row < board.actual_rows do %>
+                              <% row_scope_accepted =
+                                scope_override_active?(@group, @selected_matrix_id, :row, row) %>
+                              <% row_scope_extra =
+                                scope_is_extra_dimension?(
+                                  :row,
+                                  row,
+                                  @matrices,
+                                  @selected_matrix_id,
+                                  @group
+                                ) %>
                               <button
-                                id={"group-pad-#{row}-#{col}"}
+                                id={"group-row-header-#{row}"}
                                 type="button"
-                                phx-click="select_pad"
+                                phx-click="select_row"
                                 phx-value-row={row}
-                                phx-value-col={col}
-                                data-pad-row={row}
-                                data-pad-col={col}
+                                data-row-index={row}
                                 class={
-                                  pad_cell_classes(
-                                    @selected_pad == {row, col},
-                                    pad_assignment(matrix_record, row, col) != nil
+                                  row_header_classes(
+                                    @selected_row == row,
+                                    row_scope_accepted
                                   )
                                 }
                               >
+                                <span>R{row + 1}</span>
                                 <span
-                                  :if={
-                                    pad_cluster_label(pad_assignment(matrix_record, row, col)) != nil
-                                  }
-                                  class="pointer-events-none absolute left-1 top-1 z-20 rounded-sm border border-violet-400/80 bg-violet-950/60 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-violet-100"
+                                  :if={row_scope_extra and not row_scope_accepted}
+                                  id={"group-row-extra-badge-#{row}"}
+                                  class="pointer-events-none absolute bottom-0.5 left-0.5 rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
                                 >
-                                  {"CL #{pad_cluster_label(pad_assignment(matrix_record, row, col))}"}
-                                </span>
-
-                                <%= if @selected_pad != {row, col} do %>
-                                  <span
-                                    :if={@selected_row == row and @selected_column == col}
-                                    class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-intersection-cue)] cm-pad-intersection-pulse"
-                                  ></span>
-                                  <span
-                                    :if={@selected_row == row and @selected_column != col}
-                                    class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-row-cue)]"
-                                  ></span>
-                                  <span
-                                    :if={@selected_column == col and @selected_row != row}
-                                    class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-column-cue)]"
-                                  ></span>
-                                <% end %>
-
-                                <%= case pad_assignment(matrix_record, row, col) do %>
-                                  <% nil -> %>
-                                    <span class="relative z-10 flex h-full w-full items-center justify-center font-mono text-[10px] text-zinc-500">
-                                      {row},{col}
-                                    </span>
-                                  <% assignment -> %>
-                                    <span class="relative z-10 flex h-full w-full items-center justify-center">
-                                      <span class="w-full truncate text-center font-mono text-base font-semibold leading-none tracking-tight text-inherit">
-                                        {ChordSpec.symbol_label(assignment.chord_spec)}
-                                      </span>
-                                    </span>
-                                <% end %>
-                                <span
-                                  :if={pad_nonconforming?(@nonconforming_pad_expectations, row, col)}
-                                  id={"group-pad-nonconforming-hint-#{row}-#{col}"}
-                                  class="pointer-events-none absolute bottom-0.5 left-1 right-1 z-20 truncate rounded-sm border border-red-500/80 bg-red-950/45 px-1 py-0.5 text-center font-mono text-[9px] tracking-wide text-red-200"
-                                >
-                                  {pad_nonconforming_hint(@nonconforming_pad_expectations, row, col)}
+                                  EXTRA
                                 </span>
                                 <span
-                                  :if={
-                                    pad_accepted_override?(
-                                      @accepted_override_pad_expectations,
-                                      row,
-                                      col
-                                    )
-                                  }
-                                  id={"group-pad-accepted-hint-#{row}-#{col}"}
-                                  class="pointer-events-none absolute bottom-0.5 left-1 right-1 z-20 truncate rounded-sm border border-amber-500/80 bg-amber-900/35 px-1 py-0.5 text-center font-mono text-[9px] tracking-wide text-amber-200"
+                                  :if={row_scope_accepted}
+                                  id={"group-row-accepted-badge-#{row}"}
+                                  class="pointer-events-none absolute right-0.5 top-0.5 rounded-[3px] border border-amber-500/80 bg-amber-900/35 px-1 text-[8px] font-semibold leading-none text-amber-200"
                                 >
-                                  <span class="mr-1">{pad_accepted_override_source_label(
-                                    @accepted_override_pad_expectations,
-                                    row,
-                                    col
-                                  )}</span>
-                                  <span class="decoration-amber-300/90 line-through">
-                                    {pad_accepted_override_expected(
-                                      @accepted_override_pad_expectations,
-                                      row,
-                                      col
-                                    )}
-                                  </span>
+                                  OK
                                 </span>
                               </button>
                             <% else %>
                               <div
-                                id={"group-pad-ghost-#{row}-#{col}"}
-                                class="pointer-events-none relative aspect-square w-full overflow-hidden rounded-sm border border-rose-800/80 bg-rose-950/25 px-1.5 py-1"
+                                id={"group-row-header-ghost-#{row}"}
+                                class={[
+                                  "flex h-full w-full items-center justify-center gap-1 rounded-sm border px-1 font-mono text-[10px]",
+                                  if(
+                                    missing_scope_override_active?(
+                                      @group,
+                                      @selected_matrix_id,
+                                      :row,
+                                      row
+                                    ),
+                                    do: "border-amber-500/80 bg-amber-900/30 text-amber-100",
+                                    else: "border-rose-700/80 bg-rose-950/25 text-rose-200"
+                                  )
+                                ]}
                               >
-                                <span class="flex h-full w-full items-center justify-center font-mono text-[10px] text-rose-300/80 line-through">
-                                  missing
+                                <span class="opacity-80">R{row + 1}</span>
+                                <span
+                                  id={"group-row-missing-badge-#{row}"}
+                                  class="pointer-events-none rounded-[3px] border border-rose-500/80 bg-rose-900/35 px-1 text-[8px] font-semibold leading-none text-rose-200"
+                                >
+                                  MISSING
                                 </span>
+                                <button
+                                  id={"group-add-missing-row-#{row}"}
+                                  type="button"
+                                  phx-click="add_missing_row"
+                                  phx-value-row={row}
+                                  class="rounded-sm border border-emerald-500/80 bg-emerald-900/35 p-0.5 text-emerald-200 transition-colors duration-150 hover:border-emerald-300"
+                                  title="Add missing row"
+                                >
+                                  <.icon name="hero-check" class="size-3" />
+                                </button>
+                                <button
+                                  :if={
+                                    not missing_scope_override_active?(
+                                      @group,
+                                      @selected_matrix_id,
+                                      :row,
+                                      row
+                                    )
+                                  }
+                                  id={"group-accept-missing-row-#{row}"}
+                                  type="button"
+                                  phx-click="accept_missing_row_override"
+                                  phx-value-row={row}
+                                  class="rounded-sm border border-amber-500/80 bg-amber-900/35 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
+                                  title="Accept missing row"
+                                >
+                                  <.icon name="hero-shield-check" class="size-3" />
+                                </button>
+                                <button
+                                  :if={
+                                    missing_scope_override_active?(
+                                      @group,
+                                      @selected_matrix_id,
+                                      :row,
+                                      row
+                                    )
+                                  }
+                                  id={"group-remove-missing-row-acceptance-#{row}"}
+                                  type="button"
+                                  phx-click="remove_missing_row_override"
+                                  phx-value-row={row}
+                                  class="rounded-sm border border-amber-500/80 bg-amber-950/25 p-0.5 text-amber-200 transition-colors duration-150 hover:border-amber-300"
+                                  title="Remove missing row acceptance"
+                                >
+                                  <.icon name="hero-x-mark" class="size-3" />
+                                </button>
                               </div>
                             <% end %>
-                          <% end %>
-                        </div>
-                      <% end %>
+
+                            <%= for col <- board.column_indices do %>
+                              <%= if row < board.actual_rows and col < board.actual_columns do %>
+                                <button
+                                  id={"group-pad-#{row}-#{col}"}
+                                  type="button"
+                                  phx-click="select_pad"
+                                  phx-value-row={row}
+                                  phx-value-col={col}
+                                  data-pad-row={row}
+                                  data-pad-col={col}
+                                  class={
+                                    pad_cell_classes(
+                                      @selected_pad == {row, col},
+                                      pad_assignment(matrix_record, row, col) != nil
+                                    )
+                                  }
+                                >
+                                  <span
+                                    :if={
+                                      pad_cluster_label(pad_assignment(matrix_record, row, col)) !=
+                                        nil
+                                    }
+                                    class="pointer-events-none absolute left-1 top-1 z-20 rounded-sm border border-violet-400/80 bg-violet-950/60 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-violet-100"
+                                  >
+                                    {"CL #{pad_cluster_label(pad_assignment(matrix_record, row, col))}"}
+                                  </span>
+
+                                  <%= if @selected_pad != {row, col} do %>
+                                    <span
+                                      :if={@selected_row == row and @selected_column == col}
+                                      class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-intersection-cue)] cm-pad-intersection-pulse"
+                                    ></span>
+                                    <span
+                                      :if={@selected_row == row and @selected_column != col}
+                                      class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-row-cue)]"
+                                    ></span>
+                                    <span
+                                      :if={@selected_column == col and @selected_row != row}
+                                      class="pointer-events-none absolute inset-0 rounded-[inherit] bg-[var(--cm-pad-column-cue)]"
+                                    ></span>
+                                  <% end %>
+
+                                  <%= case pad_assignment(matrix_record, row, col) do %>
+                                    <% nil -> %>
+                                      <span class="relative z-10 flex h-full w-full items-center justify-center font-mono text-[10px] text-zinc-500">
+                                        {row},{col}
+                                      </span>
+                                    <% assignment -> %>
+                                      <span class="relative z-10 flex h-full w-full items-center justify-center">
+                                        <span class="w-full truncate text-center font-mono text-base font-semibold leading-none tracking-tight text-inherit">
+                                          {ChordSpec.symbol_label(assignment.chord_spec)}
+                                        </span>
+                                      </span>
+                                  <% end %>
+                                  <span
+                                    :if={
+                                      pad_nonconforming?(@nonconforming_pad_expectations, row, col)
+                                    }
+                                    id={"group-pad-nonconforming-hint-#{row}-#{col}"}
+                                    class="pointer-events-none absolute bottom-0.5 left-1 right-1 z-20 truncate rounded-sm border border-red-500/80 bg-red-950/45 px-1 py-0.5 text-center font-mono text-[9px] tracking-wide text-red-200"
+                                  >
+                                    {pad_nonconforming_hint(@nonconforming_pad_expectations, row, col)}
+                                  </span>
+                                  <span
+                                    :if={
+                                      pad_accepted_override?(
+                                        @accepted_override_pad_expectations,
+                                        row,
+                                        col
+                                      )
+                                    }
+                                    id={"group-pad-accepted-hint-#{row}-#{col}"}
+                                    class="pointer-events-none absolute bottom-0.5 left-1 right-1 z-20 truncate rounded-sm border border-amber-500/80 bg-amber-900/35 px-1 py-0.5 text-center font-mono text-[9px] tracking-wide text-amber-200"
+                                  >
+                                    <span class="mr-1">{pad_accepted_override_source_label(
+                                      @accepted_override_pad_expectations,
+                                      row,
+                                      col
+                                    )}</span>
+                                    <span class="decoration-amber-300/90 line-through">
+                                      {pad_accepted_override_expected(
+                                        @accepted_override_pad_expectations,
+                                        row,
+                                        col
+                                      )}
+                                    </span>
+                                  </span>
+                                </button>
+                              <% else %>
+                                <div
+                                  id={"group-pad-ghost-#{row}-#{col}"}
+                                  class="pointer-events-none relative aspect-square w-full overflow-hidden rounded-sm border border-rose-800/80 bg-rose-950/25 px-1.5 py-1"
+                                >
+                                  <span class="flex h-full w-full items-center justify-center font-mono text-[10px] text-rose-300/80 line-through">
+                                    missing
+                                  </span>
+                                </div>
+                              <% end %>
+                            <% end %>
+                          </div>
+                        <% end %>
+                      </div>
                     </div>
-                  </div>
 
-                  <.link
-                    :if={@selected_matrix_id}
-                    navigate={
-                      ~p"/chord-matrix-groups/#{@group.id}/matrices/#{@selected_matrix_id}/optimizer"
-                    }
-                    class="inline-flex items-center gap-2 rounded-sm border border-cyan-400/80 bg-cyan-900/30 px-3 py-2 font-mono text-xs font-semibold uppercase tracking-wide text-cyan-100 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-800/35"
-                  >
-                    <.icon name="hero-sparkles" class="size-4" /> Open Chord Matrix Optimizer
-                  </.link>
-
-                  <%= if @show_board_context_menu do %>
-                    <div
-                      id="matrix-board-context-menu-overlay"
-                      class="fixed inset-0 z-40"
-                      phx-click="close_board_context_menu"
-                    >
-                    </div>
-
-                    <div
-                      id="matrix-board-context-menu"
-                      class="fixed z-50 min-w-[15rem] rounded-sm border border-zinc-600 bg-zinc-900/95 p-1.5 shadow-2xl"
-                      style={"left: #{@board_context_menu_x}px; top: #{@board_context_menu_y}px;"}
-                    >
-                      <p class="px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
-                        {selection_scope_label(current_selection_scope(assigns))}
-                      </p>
-
-                      <button
-                        id="context-copy-selection"
-                        type="button"
-                        phx-click="copy_board_selection"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
-                      >
-                        <span>Copy</span>
-                        <.icon name="hero-document-duplicate" class="size-3" />
-                      </button>
-
-                      <button
-                        id="context-paste-selection"
-                        type="button"
-                        phx-click="paste_board_selection"
-                        disabled={not board_paste_available?(assigns)}
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <span>Paste {board_clipboard_label(assigns)}</span>
-                        <.icon name="hero-clipboard-document-check" class="size-3" />
-                      </button>
-
-                      <button
-                        id="context-assign-selection"
-                        type="button"
-                        phx-click="assign_current_selection"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500"
-                      >
-                        <span>Add Chord(s) From Progression...</span>
-                        <span class="text-[10px] text-emerald-300">Enter</span>
-                      </button>
-
-                      <button
-                        :if={match?({:pad, _, _}, current_selection_scope(assigns))}
-                        id="context-specify-pad-chord"
-                        type="button"
-                        phx-click="open_specify_pad_chord_modal_from_context"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-cyan-100 transition-colors duration-150 hover:border-cyan-400"
-                      >
-                        <span>{pad_chord_context_action_label(assigns)}</span>
-                        <.icon name="hero-pencil-square" class="size-3" />
-                      </button>
-
-                      <button
-                        :if={
-                          match?(
-                            {axis, _} when axis in [:row, :column],
-                            current_selection_scope(assigns)
-                          )
-                        }
-                        id="context-specify-progression"
-                        type="button"
-                        phx-click="open_specify_progression_modal_from_context"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-600/80 bg-amber-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-400"
-                      >
-                        <span>{progression_context_action_label(assigns)}</span>
-                        <.icon name="hero-list-bullet" class="size-3" />
-                      </button>
-
-                      <button
-                        id="context-clear-selection"
-                        type="button"
-                        phx-click="clear_current_selection"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                      >
-                        <span>Clear Assignment(s)</span>
-                        <span class="text-[10px] text-rose-300">Del</span>
-                      </button>
-
+                    <%= if @show_board_context_menu do %>
                       <div
-                        :if={match?({:pad, _, _}, current_selection_scope(assigns))}
-                        class="mt-1 rounded-sm border border-violet-700/70 bg-violet-950/20 px-2 py-1.5"
+                        id="matrix-board-context-menu-overlay"
+                        class="fixed inset-0 z-40"
+                        phx-click="close_board_context_menu"
                       >
-                        <p class="font-mono text-[10px] uppercase tracking-wide text-violet-200">
-                          Cluster
-                        </p>
-                        <div class="mt-1 grid grid-cols-4 gap-1">
-                          <button
-                            :for={cluster <- pad_cluster_options()}
-                            type="button"
-                            phx-click="set_selected_pad_cluster"
-                            phx-value-cluster={cluster}
-                            class="rounded-sm border border-violet-500/80 bg-violet-900/25 px-2 py-1 text-[10px] font-mono text-violet-100 transition-colors duration-150 hover:border-violet-300"
-                          >
-                            {cluster}
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          phx-click="clear_selected_pad_cluster"
-                          class="mt-1 w-full rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1.5 text-left font-mono text-[11px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                        >
-                          Clear Cluster
-                        </button>
                       </div>
 
-                      <button
-                        :if={context_menu_row_scope?(assigns)}
-                        id="context-row-insert-before"
-                        type="button"
-                        phx-click="insert_row_before_selected"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                      <div
+                        id="matrix-board-context-menu"
+                        class="fixed z-50 min-w-[15rem] rounded-sm border border-zinc-600 bg-zinc-900/95 p-1.5 shadow-2xl"
+                        style={"left: #{@board_context_menu_x}px; top: #{@board_context_menu_y}px;"}
                       >
-                        <span>Add Row Before</span>
-                        <.icon name="hero-arrow-up" class="size-3" />
-                      </button>
+                        <p class="px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                          {selection_scope_label(current_selection_scope(assigns))}
+                        </p>
 
-                      <button
-                        :if={context_menu_row_scope?(assigns)}
-                        id="context-row-insert-after"
-                        type="button"
-                        phx-click="insert_row_after_selected"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
-                      >
-                        <span>Add Row After</span>
-                        <.icon name="hero-arrow-down" class="size-3" />
-                      </button>
+                        <button
+                          id="context-copy-selection"
+                          type="button"
+                          phx-click="copy_board_selection"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                        >
+                          <span>Copy</span>
+                          <.icon name="hero-document-duplicate" class="size-3" />
+                        </button>
 
-                      <button
-                        :if={context_menu_row_scope?(assigns)}
-                        id="context-row-move-up"
-                        type="button"
-                        phx-click="move_selected_row_up"
-                        disabled={not context_menu_can_move_row_up?(assigns)}
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <span>Move Row Up</span>
-                        <.icon name="hero-chevron-double-up" class="size-3" />
-                      </button>
+                        <button
+                          id="context-paste-selection"
+                          type="button"
+                          phx-click="paste_board_selection"
+                          disabled={not board_paste_available?(assigns)}
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <span>Paste {board_clipboard_label(assigns)}</span>
+                          <.icon name="hero-clipboard-document-check" class="size-3" />
+                        </button>
 
-                      <button
-                        :if={context_menu_row_scope?(assigns)}
-                        id="context-row-move-down"
-                        type="button"
-                        phx-click="move_selected_row_down"
-                        disabled={not context_menu_can_move_row_down?(assigns)}
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <span>Move Row Down</span>
-                        <.icon name="hero-chevron-double-down" class="size-3" />
-                      </button>
+                        <button
+                          id="context-assign-selection"
+                          type="button"
+                          phx-click="assign_current_selection"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500"
+                        >
+                          <span>Add Chord(s) From Progression...</span>
+                          <span class="text-[10px] text-emerald-300">Enter</span>
+                        </button>
 
-                      <button
-                        :if={context_menu_row_scope?(assigns)}
-                        id="context-row-remove"
-                        type="button"
-                        phx-click="remove_selected_row"
-                        disabled={not context_menu_can_remove_row?(assigns)}
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <span>Remove Row</span>
-                        <.icon name="hero-minus" class="size-3" />
-                      </button>
+                        <button
+                          :if={match?({:pad, _, _}, current_selection_scope(assigns))}
+                          id="context-specify-pad-chord"
+                          type="button"
+                          phx-click="open_specify_pad_chord_modal_from_context"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-cyan-100 transition-colors duration-150 hover:border-cyan-400"
+                        >
+                          <span>{pad_chord_context_action_label(assigns)}</span>
+                          <.icon name="hero-pencil-square" class="size-3" />
+                        </button>
 
-                      <button
-                        :if={context_menu_column_scope?(assigns)}
-                        id="context-column-insert-left"
-                        type="button"
-                        phx-click="insert_column_left_selected"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
-                      >
-                        <span>Add Column Left</span>
-                        <.icon name="hero-arrow-left" class="size-3" />
-                      </button>
+                        <button
+                          :if={
+                            match?(
+                              {axis, _} when axis in [:row, :column],
+                              current_selection_scope(assigns)
+                            )
+                          }
+                          id="context-specify-progression"
+                          type="button"
+                          phx-click="open_specify_progression_modal_from_context"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-600/80 bg-amber-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-400"
+                        >
+                          <span>{progression_context_action_label(assigns)}</span>
+                          <.icon name="hero-list-bullet" class="size-3" />
+                        </button>
 
-                      <button
-                        :if={context_menu_column_scope?(assigns)}
-                        id="context-column-insert-right"
-                        type="button"
-                        phx-click="insert_column_right_selected"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
-                      >
-                        <span>Add Column Right</span>
-                        <.icon name="hero-arrow-right" class="size-3" />
-                      </button>
+                        <button
+                          id="context-clear-selection"
+                          type="button"
+                          phx-click="clear_current_selection"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                        >
+                          <span>Clear Assignment(s)</span>
+                          <span class="text-[10px] text-rose-300">Del</span>
+                        </button>
 
-                      <button
-                        :if={context_menu_column_scope?(assigns)}
-                        id="context-column-move-left"
-                        type="button"
-                        phx-click="move_selected_column_left"
-                        disabled={not context_menu_can_move_column_left?(assigns)}
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <span>Move Column Left</span>
-                        <.icon name="hero-chevron-double-left" class="size-3" />
-                      </button>
+                        <div
+                          :if={match?({:pad, _, _}, current_selection_scope(assigns))}
+                          class="mt-1 rounded-sm border border-violet-700/70 bg-violet-950/20 px-2 py-1.5"
+                        >
+                          <p class="font-mono text-[10px] uppercase tracking-wide text-violet-200">
+                            Cluster
+                          </p>
+                          <div class="mt-1 grid grid-cols-4 gap-1">
+                            <button
+                              :for={cluster <- pad_cluster_options()}
+                              type="button"
+                              phx-click="set_selected_pad_cluster"
+                              phx-value-cluster={cluster}
+                              class="rounded-sm border border-violet-500/80 bg-violet-900/25 px-2 py-1 text-[10px] font-mono text-violet-100 transition-colors duration-150 hover:border-violet-300"
+                            >
+                              {cluster}
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            phx-click="clear_selected_pad_cluster"
+                            class="mt-1 w-full rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1.5 text-left font-mono text-[11px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                          >
+                            Clear Cluster
+                          </button>
+                        </div>
 
-                      <button
-                        :if={context_menu_column_scope?(assigns)}
-                        id="context-column-move-right"
-                        type="button"
-                        phx-click="move_selected_column_right"
-                        disabled={not context_menu_can_move_column_right?(assigns)}
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <span>Move Column Right</span>
-                        <.icon name="hero-chevron-double-right" class="size-3" />
-                      </button>
+                        <button
+                          :if={context_menu_row_scope?(assigns)}
+                          id="context-row-insert-before"
+                          type="button"
+                          phx-click="insert_row_before_selected"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                        >
+                          <span>Add Row Before</span>
+                          <.icon name="hero-arrow-up" class="size-3" />
+                        </button>
 
-                      <button
-                        :if={context_menu_column_scope?(assigns)}
-                        id="context-column-remove"
-                        type="button"
-                        phx-click="remove_selected_column"
-                        disabled={not context_menu_can_remove_column?(assigns)}
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <span>Remove Column</span>
-                        <.icon name="hero-minus" class="size-3" />
-                      </button>
-                      <button
-                        :if={
-                          can_accept_selected_pad_override?(
-                            @selected_pad,
-                            @nonconforming_pad_expectations
-                          )
-                        }
-                        id="context-accept-selected-override"
-                        type="button"
-                        phx-click="accept_selected_pad_override"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-900/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
-                      >
-                        <span>Mark As Accepted</span>
-                        <span class="text-[10px] text-amber-300">Manual</span>
-                      </button>
-                      <button
-                        :if={
-                          can_accept_selected_scope_override?(
-                            current_selection_scope(assigns),
-                            @nonconforming_pad_expectations,
-                            @matrices,
-                            @selected_matrix_id,
-                            @group
-                          )
-                        }
-                        id="context-accept-selected-scope-override"
-                        type="button"
-                        phx-click="accept_selected_scope_override"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-900/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
-                      >
-                        <span>Mark Row/Column Accepted</span>
-                        <span class="text-[10px] text-amber-300">Manual</span>
-                      </button>
-                      <button
-                        :if={
-                          can_remove_selected_pad_override?(
-                            @selected_pad,
-                            @accepted_override_pad_expectations
-                          )
-                        }
-                        id="context-remove-selected-override"
-                        type="button"
-                        phx-click="remove_selected_pad_override"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-950/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
-                      >
-                        <span>Remove Acceptance</span>
-                        <span class="text-[10px] text-amber-300">Manual</span>
-                      </button>
-                      <button
-                        :if={
-                          can_remove_selected_scope_override?(
-                            current_selection_scope(assigns),
-                            @group,
-                            @selected_matrix_id
-                          )
-                        }
-                        id="context-remove-selected-scope-override"
-                        type="button"
-                        phx-click="remove_selected_scope_override"
-                        class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-950/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
-                      >
-                        <span>Remove Row/Column Acceptance</span>
-                        <span class="text-[10px] text-amber-300">Manual</span>
-                      </button>
-                    </div>
-                  <% end %>
+                        <button
+                          :if={context_menu_row_scope?(assigns)}
+                          id="context-row-insert-after"
+                          type="button"
+                          phx-click="insert_row_after_selected"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                        >
+                          <span>Add Row After</span>
+                          <.icon name="hero-arrow-down" class="size-3" />
+                        </button>
+
+                        <button
+                          :if={context_menu_row_scope?(assigns)}
+                          id="context-row-move-up"
+                          type="button"
+                          phx-click="move_selected_row_up"
+                          disabled={not context_menu_can_move_row_up?(assigns)}
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <span>Move Row Up</span>
+                          <.icon name="hero-chevron-double-up" class="size-3" />
+                        </button>
+
+                        <button
+                          :if={context_menu_row_scope?(assigns)}
+                          id="context-row-move-down"
+                          type="button"
+                          phx-click="move_selected_row_down"
+                          disabled={not context_menu_can_move_row_down?(assigns)}
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <span>Move Row Down</span>
+                          <.icon name="hero-chevron-double-down" class="size-3" />
+                        </button>
+
+                        <button
+                          :if={context_menu_row_scope?(assigns)}
+                          id="context-row-remove"
+                          type="button"
+                          phx-click="remove_selected_row"
+                          disabled={not context_menu_can_remove_row?(assigns)}
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <span>Remove Row</span>
+                          <.icon name="hero-minus" class="size-3" />
+                        </button>
+
+                        <button
+                          :if={context_menu_column_scope?(assigns)}
+                          id="context-column-insert-left"
+                          type="button"
+                          phx-click="insert_column_left_selected"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                        >
+                          <span>Add Column Left</span>
+                          <.icon name="hero-arrow-left" class="size-3" />
+                        </button>
+
+                        <button
+                          :if={context_menu_column_scope?(assigns)}
+                          id="context-column-insert-right"
+                          type="button"
+                          phx-click="insert_column_right_selected"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+                        >
+                          <span>Add Column Right</span>
+                          <.icon name="hero-arrow-right" class="size-3" />
+                        </button>
+
+                        <button
+                          :if={context_menu_column_scope?(assigns)}
+                          id="context-column-move-left"
+                          type="button"
+                          phx-click="move_selected_column_left"
+                          disabled={not context_menu_can_move_column_left?(assigns)}
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <span>Move Column Left</span>
+                          <.icon name="hero-chevron-double-left" class="size-3" />
+                        </button>
+
+                        <button
+                          :if={context_menu_column_scope?(assigns)}
+                          id="context-column-move-right"
+                          type="button"
+                          phx-click="move_selected_column_right"
+                          disabled={not context_menu_can_move_column_right?(assigns)}
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <span>Move Column Right</span>
+                          <.icon name="hero-chevron-double-right" class="size-3" />
+                        </button>
+
+                        <button
+                          :if={context_menu_column_scope?(assigns)}
+                          id="context-column-remove"
+                          type="button"
+                          phx-click="remove_selected_column"
+                          disabled={not context_menu_can_remove_column?(assigns)}
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <span>Remove Column</span>
+                          <.icon name="hero-minus" class="size-3" />
+                        </button>
+                        <button
+                          :if={
+                            can_accept_selected_pad_override?(
+                              @selected_pad,
+                              @nonconforming_pad_expectations
+                            )
+                          }
+                          id="context-accept-selected-override"
+                          type="button"
+                          phx-click="accept_selected_pad_override"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-900/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                        >
+                          <span>Mark As Accepted</span>
+                          <span class="text-[10px] text-amber-300">Manual</span>
+                        </button>
+                        <button
+                          :if={
+                            can_accept_selected_scope_override?(
+                              current_selection_scope(assigns),
+                              @nonconforming_pad_expectations,
+                              @matrices,
+                              @selected_matrix_id,
+                              @group
+                            )
+                          }
+                          id="context-accept-selected-scope-override"
+                          type="button"
+                          phx-click="accept_selected_scope_override"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-900/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                        >
+                          <span>Mark Row/Column Accepted</span>
+                          <span class="text-[10px] text-amber-300">Manual</span>
+                        </button>
+                        <button
+                          :if={
+                            can_remove_selected_pad_override?(
+                              @selected_pad,
+                              @accepted_override_pad_expectations
+                            )
+                          }
+                          id="context-remove-selected-override"
+                          type="button"
+                          phx-click="remove_selected_pad_override"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-950/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                        >
+                          <span>Remove Acceptance</span>
+                          <span class="text-[10px] text-amber-300">Manual</span>
+                        </button>
+                        <button
+                          :if={
+                            can_remove_selected_scope_override?(
+                              current_selection_scope(assigns),
+                              @group,
+                              @selected_matrix_id
+                            )
+                          }
+                          id="context-remove-selected-scope-override"
+                          type="button"
+                          phx-click="remove_selected_scope_override"
+                          class="mt-1 flex w-full items-center justify-between rounded-sm border border-amber-500/80 bg-amber-950/25 px-2 py-1.5 text-left font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                        >
+                          <span>Remove Row/Column Acceptance</span>
+                          <span class="text-[10px] text-amber-300">Manual</span>
+                        </button>
+                      </div>
+                    <% end %>
+                  </div>
                 </div>
               </div>
 
-              <div class="space-y-3 xl:basis-[38%] xl:max-w-[38%] xl:flex-none">
-                <div class="space-y-2">
+              <div class="flex flex-col gap-3 xl:basis-[calc(38%-0.75rem)] xl:max-w-[calc(38%-0.75rem)] xl:flex-none">
+                <div class="order-2 space-y-2">
                   <div class="flex items-center gap-2">
                     <.heading3>
                       Performance Presets
@@ -5068,73 +5075,612 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                   </div>
                 </div>
 
-                <div
-                  id="group-active-preset-blueprint-panel"
-                  class="space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2"
-                >
+                <div class="order-1">
                   <% active_preset = active_group_preset(@group, @active_preset_set_id) %>
+                  <.note_matrix_keyboard_overview
+                    note_matrix={@note_matrix}
+                    keyboard_source={@keyboard_source}
+                    grid={@note_matrix_grid}
+                    chart_grid={@chart_grid}
+                    pressure_chart={@pressure_chart}
+                    slide_chart={@slide_chart}
+                    bend_chart={@bend_chart}
+                    active_preset_name={
+                      if(is_map(active_preset), do: active_preset.name, else: "No Active Preset")
+                    }
+                    active_preset_id={if(is_map(active_preset), do: active_preset.id, else: nil)}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
 
-                  <div class="flex items-center justify-between gap-2">
-                    <h4 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                      Active Preset Blueprint Settings
-                    </h4>
-                    <p class="truncate font-mono text-[10px] text-zinc-400">
-                      {if(is_map(active_preset), do: active_preset.name, else: "No active preset")}
+          <%= if @show_sample_presets_modal do %>
+            <div
+              id="sample-presets-modal"
+              class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+            >
+              <div class="w-full max-w-6xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 class="font-mono text-sm text-zinc-100">Sample Presets</h4>
+                    <p class="mt-1 font-mono text-xs text-zinc-400">
+                      Manage matrix and preset sample combinations.
                     </p>
                   </div>
 
-                  <form
-                    id="group-active-preset-blueprint-form"
-                    phx-change="set_active_group_preset_machine_settings"
-                    phx-submit="save_active_group_preset_machine_settings"
-                    class="space-y-2"
-                  >
-                    <label class="space-y-1">
-                      <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                        Machine Blueprint
-                      </span>
-                      <select
-                        name="machine[blueprint_id]"
-                        value={@active_preset_machine_settings["blueprint_id"]}
-                        class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
-                      >
-                        <option
-                          :for={bp <- machine_blueprint_options()}
-                          value={bp.id}
-                          selected={@active_preset_machine_settings["blueprint_id"] == bp.id}
+                  <div class="flex items-center gap-2">
+                    <.link
+                      id="sample-presets-download-all"
+                      href={~p"/exports/group/#{@group.id}/samples.zip"}
+                      class="rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-2 py-1 font-mono text-[11px] text-cyan-100 transition-colors duration-150 hover:border-cyan-400"
+                    >
+                      Download All
+                    </.link>
+                    <button
+                      id="sample-presets-modal-close"
+                      type="button"
+                      phx-click="close_sample_presets_modal"
+                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+
+                <div class="mt-3 max-h-[72vh] max-w-[95vw] overflow-auto rounded-sm border border-zinc-700/70">
+                  <% total_preset_columns =
+                    @preset_sets_with_presets
+                    |> Enum.map(&(Map.get(&1, :preset_records, []) |> length()))
+                    |> Enum.sum() %>
+
+                  <table class="w-max min-w-full text-left font-mono text-[11px] text-zinc-200">
+                    <thead>
+                      <tr class="border-b border-zinc-700/70 text-zinc-300">
+                        <th class="sticky left-0 z-30 min-w-[15rem] bg-zinc-900/95 px-2 py-1.5 font-normal">
+                          Matrix Set / Matrix
+                        </th>
+                        <th
+                          :for={
+                            {preset_set, preset_set_index} <-
+                              Enum.with_index(@preset_sets_with_presets)
+                          }
+                          colspan={length(Map.get(preset_set, :preset_records, []))}
+                          class={[
+                            "px-2 py-1.5 text-center font-semibold uppercase tracking-wide",
+                            if(rem(preset_set_index, 2) == 0,
+                              do: "bg-cyan-900/25 text-cyan-100",
+                              else: "bg-emerald-900/25 text-emerald-100"
+                            )
+                          ]}
                         >
-                          {bp.label}
-                        </option>
-                      </select>
-                    </label>
+                          {preset_set.name}
+                          <span class="ml-1 text-[10px] opacity-75">
+                            ({length(Map.get(preset_set, :preset_records, []))})
+                          </span>
+                        </th>
+                      </tr>
+
+                      <tr class="border-b border-zinc-700/70 text-zinc-400">
+                        <th class="sticky left-0 z-30 bg-zinc-900/95 px-2 py-1.5 font-normal">
+                          Matrix
+                        </th>
+                        <%= for {preset_set, preset_set_index} <- Enum.with_index(@preset_sets_with_presets) do %>
+                          <th
+                            :for={preset <- Map.get(preset_set, :preset_records, [])}
+                            class={[
+                              "min-w-[7rem] px-2 py-1.5 font-normal",
+                              if(rem(preset_set_index, 2) == 0,
+                                do: "bg-cyan-950/20",
+                                else: "bg-emerald-950/20"
+                              )
+                            ]}
+                          >
+                            {preset.name}
+                          </th>
+                        <% end %>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      <%= if total_preset_columns == 0 do %>
+                        <tr>
+                          <td class="px-2 py-2 text-zinc-400">No presets available</td>
+                        </tr>
+                      <% else %>
+                        <%= for set <- @sets_with_matrices do %>
+                          <tr
+                            id={"sample-grid-set-row-#{set.id}"}
+                            class="border-t border-zinc-700/80 bg-zinc-950/50"
+                          >
+                            <td class="sticky left-0 z-20 bg-zinc-950/95 px-2 py-1.5 text-[10px] uppercase tracking-wide text-zinc-300">
+                              {set.name}
+                              <span class="ml-1 text-zinc-500">({length(set_matrix_records(set))})</span>
+                            </td>
+                            <td
+                              colspan={total_preset_columns}
+                              class="px-2 py-1.5 text-[10px] text-zinc-500"
+                            >
+                              {set.description}
+                            </td>
+                          </tr>
+
+                          <tr
+                            :for={matrix <- set_matrix_records(set)}
+                            id={"sample-grid-row-#{set.id}-#{matrix.id}"}
+                            class="border-b border-zinc-700/40 last:border-b-0"
+                          >
+                            <td class="sticky left-0 z-20 bg-zinc-900/95 px-2 py-1.5 text-zinc-300">
+                              {matrix.name}
+                            </td>
+
+                            <%= for {preset_set, preset_set_index} <- Enum.with_index(@preset_sets_with_presets) do %>
+                              <td
+                                :for={preset <- Map.get(preset_set, :preset_records, [])}
+                                class={[
+                                  "px-2 py-1.5 align-top",
+                                  if(rem(preset_set_index, 2) == 0,
+                                    do: "bg-cyan-950/10",
+                                    else: "bg-emerald-950/10"
+                                  )
+                                ]}
+                              >
+                                <%= case sample_for_cell(@samples_by_cell, matrix.id, preset.id) do %>
+                                  <% nil -> %>
+                                    <button
+                                      id={"sample-grid-create-#{set.id}-#{preset_set.id}-#{matrix.id}-#{preset.id}"}
+                                      type="button"
+                                      phx-click="create_sample_cell"
+                                      phx-value-matrix_id={matrix.id}
+                                      phx-value-preset_id={preset.id}
+                                      phx-value-set_id={set.id}
+                                      phx-value-preset_set_id={preset_set.id}
+                                      class="rounded-sm border border-emerald-600/80 bg-emerald-900/20 px-2 py-1 font-mono text-[10px] text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                                    >
+                                      Create
+                                    </button>
+                                  <% sample -> %>
+                                    <div class="flex flex-wrap gap-1.5">
+                                      <.link
+                                        id={"sample-grid-open-#{set.id}-#{preset_set.id}-#{matrix.id}-#{preset.id}"}
+                                        navigate={~p"/chord-matrix/#{matrix.id}/samples/#{sample.id}"}
+                                        class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                                      >
+                                        Open
+                                      </.link>
+                                      <button
+                                        id={"sample-grid-delete-#{set.id}-#{preset_set.id}-#{matrix.id}-#{preset.id}"}
+                                        type="button"
+                                        phx-click="delete_sample_cell"
+                                        phx-value-matrix_id={matrix.id}
+                                        phx-value-preset_id={preset.id}
+                                        class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                                      >
+                                        Delete
+                                      </button>
+                                    </div>
+                                <% end %>
+                              </td>
+                            <% end %>
+                          </tr>
+                        <% end %>
+                      <% end %>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          <% end %>
+
+          <%= if @show_preset_pad_context_menu do %>
+            <div
+              id="preset-pad-context-menu-overlay"
+              class="fixed inset-0 z-40"
+              phx-click="close_group_preset_pad_context_menu"
+            >
+            </div>
+
+            <div
+              id="preset-pad-context-menu"
+              class="fixed z-50 min-w-[15rem] rounded-sm border border-zinc-600 bg-zinc-900/95 p-1.5 shadow-2xl"
+              style={"left: #{@preset_pad_context_menu_x}px; top: #{@preset_pad_context_menu_y}px;"}
+            >
+              <p class="px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                Preset Pad
+              </p>
+
+              <button
+                id="preset-pad-context-copy"
+                type="button"
+                phx-click="copy_group_preset_data"
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+              >
+                <span>Copy Preset Data</span>
+                <.icon name="hero-document-duplicate" class="size-3" />
+              </button>
+
+              <button
+                id="preset-pad-context-paste"
+                type="button"
+                phx-click="paste_group_preset_data"
+                disabled={
+                  not (is_binary(@copied_preset_id) and @copied_preset_id != "" and
+                         is_binary(@copied_preset_set_id) and @copied_preset_set_id != "")
+                }
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span>Paste Preset Data</span>
+                <.icon name="hero-clipboard-document-check" class="size-3" />
+              </button>
+
+              <button
+                id="preset-pad-context-activate"
+                type="button"
+                phx-click="activate_group_preset"
+                phx-value-preset_id={@preset_pad_context_preset_id}
+                phx-value-set_id={@preset_pad_context_set_id}
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500"
+              >
+                <span>Activate Preset</span>
+                <.icon name="hero-play" class="size-3" />
+              </button>
+
+              <button
+                id="preset-pad-context-make-leader"
+                type="button"
+                phx-click="make_group_preset_leader"
+                disabled={
+                  current_preset_set_leader_id(@group, @active_preset_set_id) ==
+                    @preset_pad_context_preset_id
+                }
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span>Make Leader</span>
+                <.icon name="hero-star" class="size-3" />
+              </button>
+
+              <button
+                id="preset-pad-context-edit"
+                type="button"
+                phx-click="open_edit_group_preset_modal"
+                phx-value-preset_id={@preset_pad_context_preset_id}
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1.5 text-left font-mono text-[11px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+              >
+                <span>Edit Preset</span>
+                <.icon name="hero-pencil-square" class="size-3" />
+              </button>
+
+              <button
+                id="preset-pad-context-delete"
+                type="button"
+                phx-click="delete_group_preset"
+                phx-value-preset_id={@preset_pad_context_preset_id}
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+              >
+                <span>Delete Preset</span>
+                <.icon name="hero-trash" class="size-3" />
+              </button>
+
+              <button
+                id="preset-pad-context-toggle-color-options"
+                type="button"
+                phx-click="toggle_group_preset_pad_color_options"
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+              >
+                <span>Set Background Color</span>
+                <.icon
+                  name={
+                    if(@show_preset_pad_color_options,
+                      do: "hero-chevron-down",
+                      else: "hero-chevron-right"
+                    )
+                  }
+                  class="size-3"
+                />
+              </button>
+
+              <div :if={@show_preset_pad_color_options} class="mt-1 grid grid-cols-2 gap-1">
+                <button
+                  :for={entry <- preset_pad_palette()}
+                  id={"preset-pad-color-option-#{entry.key}"}
+                  type="button"
+                  phx-click="set_group_preset_pad_color"
+                  phx-value-color={entry.key}
+                  class="flex items-center gap-1.5 rounded-sm border border-zinc-700/80 bg-zinc-900/80 px-2 py-1 text-left font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-500"
+                >
+                  <span
+                    class="inline-block h-3 w-3 rounded-sm border border-zinc-500/60"
+                    style={preset_palette_swatch_style(entry)}
+                  ></span>
+                  <span class="truncate">{entry.label}</span>
+                </button>
+              </div>
+            </div>
+          <% end %>
+
+          <%= if @show_matrix_pad_context_menu do %>
+            <div
+              id="matrix-pad-context-menu-overlay"
+              class="fixed inset-0 z-40"
+              phx-click="close_group_matrix_pad_context_menu"
+            >
+            </div>
+
+            <div
+              id="matrix-pad-context-menu"
+              class="fixed z-50 min-w-[15rem] rounded-sm border border-zinc-600 bg-zinc-900/95 p-1.5 shadow-2xl"
+              style={"left: #{@matrix_pad_context_menu_x}px; top: #{@matrix_pad_context_menu_y}px;"}
+            >
+              <p class="px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+                Chord Matrix
+              </p>
+
+              <button
+                id="matrix-pad-context-copy"
+                type="button"
+                phx-click="copy_group_matrix_data"
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
+              >
+                <span>Copy Matrix Data</span>
+                <.icon name="hero-document-duplicate" class="size-3" />
+              </button>
+
+              <button
+                id="matrix-pad-context-paste"
+                type="button"
+                phx-click="paste_group_matrix_data"
+                disabled={not (is_binary(@copied_matrix_id) and @copied_matrix_id != "")}
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span>Paste Matrix Data</span>
+                <.icon name="hero-clipboard-document-check" class="size-3" />
+              </button>
+
+              <button
+                id="matrix-pad-context-make-leader"
+                type="button"
+                phx-click="make_group_matrix_leader"
+                disabled={active_leader_matrix_id(@group) == @matrix_pad_context_matrix_id}
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span>Make Leader</span>
+                <.icon name="hero-star" class="size-3" />
+              </button>
+
+              <button
+                id="matrix-pad-context-edit"
+                type="button"
+                phx-click="open_edit_group_matrix_name_modal"
+                phx-value-matrix_id={@matrix_pad_context_matrix_id}
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1.5 text-left font-mono text-[11px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+              >
+                <span>Edit Chord Matrix</span>
+                <.icon name="hero-pencil-square" class="size-3" />
+              </button>
+
+              <button
+                id="matrix-pad-context-delete"
+                type="button"
+                phx-click="open_delete_group_matrix_modal"
+                phx-value-matrix_id={@matrix_pad_context_matrix_id}
+                class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+              >
+                <span>Delete Matrix</span>
+                <.icon name="hero-trash" class="size-3" />
+              </button>
+            </div>
+          <% end %>
+
+          <%= if @show_edit_set_modal do %>
+            <div
+              id="group-set-edit-modal"
+              class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+            >
+              <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 class="font-mono text-sm text-zinc-100">Edit Set</h4>
+                    <p class="mt-1 font-mono text-xs text-zinc-400">
+                      Update set name and description.
+                    </p>
+                  </div>
+
+                  <button
+                    id="group-set-edit-modal-close"
+                    type="button"
+                    phx-click="close_edit_group_set_modal"
+                    class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <.form
+                  for={@edit_set_form}
+                  id="group-set-edit-form"
+                  phx-submit="save_edit_group_set_modal"
+                  class="mt-3 space-y-3"
+                >
+                  <.input field={@edit_set_form[:set_id]} type="hidden" />
+                  <.input field={@edit_set_form[:name]} type="text" label="Set Name" required />
+                  <.input
+                    field={@edit_set_form[:description]}
+                    type="text"
+                    label="Set Description"
+                  />
+
+                  <div class="flex items-center justify-end gap-2">
+                    <button
+                      id="group-set-edit-cancel"
+                      type="button"
+                      phx-click="close_edit_group_set_modal"
+                      class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      id="group-set-edit-save"
+                      type="submit"
+                      class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                    >
+                      Save Set
+                    </button>
+                  </div>
+                </.form>
+              </div>
+            </div>
+          <% end %>
+
+          <%= if @show_edit_matrix_name_modal do %>
+            <div
+              id="group-matrix-name-edit-modal"
+              class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+            >
+              <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 class="font-mono text-sm text-zinc-100">Edit Chord Matrix</h4>
+                    <p class="mt-1 font-mono text-xs text-zinc-400">
+                      Update the chord matrix name.
+                    </p>
+                  </div>
+
+                  <button
+                    id="group-matrix-name-edit-modal-close"
+                    type="button"
+                    phx-click="close_edit_group_matrix_name_modal"
+                    class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <.form
+                  for={@edit_matrix_name_form}
+                  id="group-matrix-name-edit-form"
+                  phx-submit="save_edit_group_matrix_name_modal"
+                  class="mt-3 space-y-3"
+                >
+                  <.input
+                    field={@edit_matrix_name_form[:name]}
+                    type="text"
+                    label="Matrix Name"
+                    required
+                  />
+                  <.input field={@edit_matrix_name_form[:matrix_id]} type="hidden" />
+
+                  <div class="flex items-center justify-end gap-2">
+                    <button
+                      id="group-matrix-name-edit-cancel"
+                      type="button"
+                      phx-click="close_edit_group_matrix_name_modal"
+                      class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      id="group-matrix-name-edit-save"
+                      type="submit"
+                      class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                    >
+                      Save Matrix
+                    </button>
+                  </div>
+                </.form>
+              </div>
+            </div>
+          <% end %>
+
+          <%= if @show_edit_preset_modal do %>
+            <div
+              id="group-preset-edit-modal"
+              class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+            >
+              <div class="w-full max-w-xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 class="font-mono text-sm text-zinc-100">
+                      {if is_binary(@editing_preset_id),
+                        do: "Edit Group Preset",
+                        else: "Add Group Preset"}
+                    </h4>
+                    <p class="mt-1 font-mono text-xs text-zinc-400">
+                      {if is_binary(@editing_preset_id),
+                        do: "Update preset name, sound duration, and machine blueprint.",
+                        else:
+                          "Create a preset by setting name, sound and silence durations, and machine blueprint."}
+                    </p>
+                  </div>
+
+                  <button
+                    id="group-preset-edit-modal-close"
+                    type="button"
+                    phx-click="close_edit_group_preset_modal"
+                    class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <.form
+                  for={@edit_preset_form}
+                  id="group-edit-preset-form"
+                  phx-change="set_edit_group_preset_machine_settings"
+                  phx-submit="save_edit_group_preset_modal"
+                  class="mt-3 grid gap-2 md:grid-cols-4"
+                >
+                  <.input field={@edit_preset_form[:name]} type="text" label="Preset Name" required />
+                  <.input
+                    field={@edit_preset_form[:pad_sound_mbeats]}
+                    type="number"
+                    min="1"
+                    label="Pad Sound mbeats"
+                    required
+                  />
+                  <.input
+                    field={@edit_preset_form[:pad_silence_mbeats]}
+                    type="number"
+                    min="0"
+                    label="Pad Silence mbeats"
+                    required
+                  />
+                  <.input
+                    field={@edit_preset_form[:blueprint_id]}
+                    type="select"
+                    label="Machine Blueprint"
+                    options={blueprint_options()}
+                    class="md:col-span-4"
+                  />
+
+                  <div class="md:col-span-4 space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3">
+                    <h5 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+                      Machine Configuration
+                    </h5>
 
                     <div
-                      :if={@active_preset_machine_schema == []}
+                      :if={@edit_preset_machine_schema == []}
                       class="font-mono text-xs text-zinc-400"
                     >
-                      No parameters required for this blueprint.
+                      No parameters required for this machine.
                     </div>
 
-                    <div
-                      :if={@active_preset_machine_schema != []}
-                      class="grid gap-2 lg:grid-cols-2"
-                    >
-                      <div :for={field <- @active_preset_machine_schema} class="space-y-1">
+                    <div :if={@edit_preset_machine_schema != []} class="grid gap-2 md:grid-cols-3">
+                      <div :for={field <- @edit_preset_machine_schema} class="space-y-1">
                         <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">
                           {field.label}
                         </label>
 
                         <select
                           :if={field.type == :enum}
-                          name={"machine[additional][#{field.name}]"}
-                          value={machine_additional_value(@active_preset_machine_settings, field)}
+                          name={"preset_edit[additional][#{field.name}]"}
+                          value={machine_additional_value(@edit_preset_machine_settings, field)}
                           class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
                         >
                           <option
                             :for={option <- Map.get(field, :options, [])}
                             value={option.value}
                             selected={
-                              machine_additional_value(@active_preset_machine_settings, field) ==
+                              machine_additional_value(@edit_preset_machine_settings, field) ==
                                 to_string(option.value)
                             }
                           >
@@ -5144,2671 +5690,2020 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
                         <input
                           :if={field.type in [:int, :float]}
-                          name={"machine[additional][#{field.name}]"}
+                          name={"preset_edit[additional][#{field.name}]"}
                           type="number"
                           min={Map.get(field, :min)}
                           max={Map.get(field, :max)}
                           step={machine_field_input_step(field)}
-                          value={machine_additional_value(@active_preset_machine_settings, field)}
+                          value={machine_additional_value(@edit_preset_machine_settings, field)}
                           class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
                         />
                       </div>
                     </div>
+                  </div>
 
-                    <div class="flex items-center justify-end">
-                      <button
-                        id="group-active-preset-blueprint-save"
-                        type="submit"
-                        class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                      >
-                        Save Blueprint Settings
-                      </button>
-                    </div>
-                  </form>
-                </div>
-
-                <.note_matrix_keyboard_overview
-                  note_matrix={@note_matrix}
-                  keyboard_source={@keyboard_source}
-                  grid={@note_matrix_grid}
-                  chart_grid={@chart_grid}
-                  pressure_chart={@pressure_chart}
-                  slide_chart={@slide_chart}
-                  bend_chart={@bend_chart}
-                />
+                  <div class="md:col-span-4 flex items-center justify-end gap-2">
+                    <button
+                      id="group-edit-preset-cancel"
+                      type="button"
+                      phx-click="close_edit_group_preset_modal"
+                      class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      id="group-edit-preset-save"
+                      type="submit"
+                      class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                    >
+                      {if is_binary(@editing_preset_id), do: "Save Preset", else: "Add Preset"}
+                    </button>
+                  </div>
+                </.form>
               </div>
             </div>
+          <% end %>
 
-            <%= if @show_sample_presets_modal do %>
-              <div
-                id="sample-presets-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-6xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h4 class="font-mono text-sm text-zinc-100">Sample Presets</h4>
-                      <p class="mt-1 font-mono text-xs text-zinc-400">
-                        Manage matrix and preset sample combinations.
-                      </p>
-                    </div>
-
-                    <div class="flex items-center gap-2">
-                      <.link
-                        id="sample-presets-download-all"
-                        href={~p"/exports/group/#{@group.id}/samples.zip"}
-                        class="rounded-sm border border-cyan-600/80 bg-cyan-900/20 px-2 py-1 font-mono text-[11px] text-cyan-100 transition-colors duration-150 hover:border-cyan-400"
-                      >
-                        Download All
-                      </.link>
-                      <button
-                        id="sample-presets-modal-close"
-                        type="button"
-                        phx-click="close_sample_presets_modal"
-                        class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                      >
-                        Close
-                      </button>
-                    </div>
-                  </div>
-
-                  <div class="mt-3 max-h-[72vh] max-w-[95vw] overflow-auto rounded-sm border border-zinc-700/70">
-                    <% total_preset_columns =
-                      @preset_sets_with_presets
-                      |> Enum.map(&(Map.get(&1, :preset_records, []) |> length()))
-                      |> Enum.sum() %>
-
-                    <table class="w-max min-w-full text-left font-mono text-[11px] text-zinc-200">
-                      <thead>
-                        <tr class="border-b border-zinc-700/70 text-zinc-300">
-                          <th class="sticky left-0 z-30 min-w-[15rem] bg-zinc-900/95 px-2 py-1.5 font-normal">
-                            Matrix Set / Matrix
-                          </th>
-                          <th
-                            :for={
-                              {preset_set, preset_set_index} <-
-                                Enum.with_index(@preset_sets_with_presets)
-                            }
-                            colspan={length(Map.get(preset_set, :preset_records, []))}
-                            class={[
-                              "px-2 py-1.5 text-center font-semibold uppercase tracking-wide",
-                              if(rem(preset_set_index, 2) == 0,
-                                do: "bg-cyan-900/25 text-cyan-100",
-                                else: "bg-emerald-900/25 text-emerald-100"
-                              )
-                            ]}
-                          >
-                            {preset_set.name}
-                            <span class="ml-1 text-[10px] opacity-75">
-                              ({length(Map.get(preset_set, :preset_records, []))})
-                            </span>
-                          </th>
-                        </tr>
-
-                        <tr class="border-b border-zinc-700/70 text-zinc-400">
-                          <th class="sticky left-0 z-30 bg-zinc-900/95 px-2 py-1.5 font-normal">
-                            Matrix
-                          </th>
-                          <%= for {preset_set, preset_set_index} <- Enum.with_index(@preset_sets_with_presets) do %>
-                            <th
-                              :for={preset <- Map.get(preset_set, :preset_records, [])}
-                              class={[
-                                "min-w-[7rem] px-2 py-1.5 font-normal",
-                                if(rem(preset_set_index, 2) == 0,
-                                  do: "bg-cyan-950/20",
-                                  else: "bg-emerald-950/20"
-                                )
-                              ]}
-                            >
-                              {preset.name}
-                            </th>
-                          <% end %>
-                        </tr>
-                      </thead>
-
-                      <tbody>
-                        <%= if total_preset_columns == 0 do %>
-                          <tr>
-                            <td class="px-2 py-2 text-zinc-400">No presets available</td>
-                          </tr>
-                        <% else %>
-                          <%= for set <- @sets_with_matrices do %>
-                            <tr
-                              id={"sample-grid-set-row-#{set.id}"}
-                              class="border-t border-zinc-700/80 bg-zinc-950/50"
-                            >
-                              <td class="sticky left-0 z-20 bg-zinc-950/95 px-2 py-1.5 text-[10px] uppercase tracking-wide text-zinc-300">
-                                {set.name}
-                                <span class="ml-1 text-zinc-500">({length(set_matrix_records(set))})</span>
-                              </td>
-                              <td
-                                colspan={total_preset_columns}
-                                class="px-2 py-1.5 text-[10px] text-zinc-500"
-                              >
-                                {set.description}
-                              </td>
-                            </tr>
-
-                            <tr
-                              :for={matrix <- set_matrix_records(set)}
-                              id={"sample-grid-row-#{set.id}-#{matrix.id}"}
-                              class="border-b border-zinc-700/40 last:border-b-0"
-                            >
-                              <td class="sticky left-0 z-20 bg-zinc-900/95 px-2 py-1.5 text-zinc-300">
-                                {matrix.name}
-                              </td>
-
-                              <%= for {preset_set, preset_set_index} <- Enum.with_index(@preset_sets_with_presets) do %>
-                                <td
-                                  :for={preset <- Map.get(preset_set, :preset_records, [])}
-                                  class={[
-                                    "px-2 py-1.5 align-top",
-                                    if(rem(preset_set_index, 2) == 0,
-                                      do: "bg-cyan-950/10",
-                                      else: "bg-emerald-950/10"
-                                    )
-                                  ]}
-                                >
-                                  <%= case sample_for_cell(@samples_by_cell, matrix.id, preset.id) do %>
-                                    <% nil -> %>
-                                      <button
-                                        id={"sample-grid-create-#{set.id}-#{preset_set.id}-#{matrix.id}-#{preset.id}"}
-                                        type="button"
-                                        phx-click="create_sample_cell"
-                                        phx-value-matrix_id={matrix.id}
-                                        phx-value-preset_id={preset.id}
-                                        phx-value-set_id={set.id}
-                                        phx-value-preset_set_id={preset_set.id}
-                                        class="rounded-sm border border-emerald-600/80 bg-emerald-900/20 px-2 py-1 font-mono text-[10px] text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                                      >
-                                        Create
-                                      </button>
-                                    <% sample -> %>
-                                      <div class="flex flex-wrap gap-1.5">
-                                        <.link
-                                          id={"sample-grid-open-#{set.id}-#{preset_set.id}-#{matrix.id}-#{preset.id}"}
-                                          navigate={
-                                            ~p"/chord-matrix/#{matrix.id}/samples/#{sample.id}"
-                                          }
-                                          class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                                        >
-                                          Open
-                                        </.link>
-                                        <button
-                                          id={"sample-grid-delete-#{set.id}-#{preset_set.id}-#{matrix.id}-#{preset.id}"}
-                                          type="button"
-                                          phx-click="delete_sample_cell"
-                                          phx-value-matrix_id={matrix.id}
-                                          phx-value-preset_id={preset.id}
-                                          class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[10px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                                        >
-                                          Delete
-                                        </button>
-                                      </div>
-                                  <% end %>
-                                </td>
-                              <% end %>
-                            </tr>
-                          <% end %>
-                        <% end %>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            <% end %>
-
-            <%= if @show_preset_pad_context_menu do %>
-              <div
-                id="preset-pad-context-menu-overlay"
-                class="fixed inset-0 z-40"
-                phx-click="close_group_preset_pad_context_menu"
-              >
-              </div>
-
-              <div
-                id="preset-pad-context-menu"
-                class="fixed z-50 min-w-[15rem] rounded-sm border border-zinc-600 bg-zinc-900/95 p-1.5 shadow-2xl"
-                style={"left: #{@preset_pad_context_menu_x}px; top: #{@preset_pad_context_menu_y}px;"}
-              >
-                <p class="px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
-                  Preset Pad
+          <%= if @show_delete_matrix_modal do %>
+            <div
+              id="delete-matrix-modal"
+              class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+            >
+              <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <h4 class="font-mono text-sm text-zinc-100">Delete Matrix</h4>
+                <p class="mt-2 font-mono text-xs text-zinc-300">
+                  This will permanently delete the selected matrix from this group.Continue?
                 </p>
 
-                <button
-                  id="preset-pad-context-copy"
-                  type="button"
-                  phx-click="copy_group_preset_data"
-                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
-                >
-                  <span>Copy Preset Data</span>
-                  <.icon name="hero-document-duplicate" class="size-3" />
-                </button>
-
-                <button
-                  id="preset-pad-context-paste"
-                  type="button"
-                  phx-click="paste_group_preset_data"
-                  disabled={
-                    not (is_binary(@copied_preset_id) and @copied_preset_id != "" and
-                           is_binary(@copied_preset_set_id) and @copied_preset_set_id != "")
-                  }
-                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <span>Paste Preset Data</span>
-                  <.icon name="hero-clipboard-document-check" class="size-3" />
-                </button>
-
-                <button
-                  id="preset-pad-context-activate"
-                  type="button"
-                  phx-click="activate_group_preset"
-                  phx-value-preset_id={@preset_pad_context_preset_id}
-                  phx-value-set_id={@preset_pad_context_set_id}
-                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500"
-                >
-                  <span>Activate Preset</span>
-                  <.icon name="hero-play" class="size-3" />
-                </button>
-
-                <button
-                  id="preset-pad-context-make-leader"
-                  type="button"
-                  phx-click="make_group_preset_leader"
-                  disabled={
-                    current_preset_set_leader_id(@group, @active_preset_set_id) ==
-                      @preset_pad_context_preset_id
-                  }
-                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <span>Make Leader</span>
-                  <.icon name="hero-star" class="size-3" />
-                </button>
-
-                <button
-                  id="preset-pad-context-edit"
-                  type="button"
-                  phx-click="open_edit_group_preset_modal"
-                  phx-value-preset_id={@preset_pad_context_preset_id}
-                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1.5 text-left font-mono text-[11px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                >
-                  <span>Edit Preset</span>
-                  <.icon name="hero-pencil-square" class="size-3" />
-                </button>
-
-                <button
-                  id="preset-pad-context-delete"
-                  type="button"
-                  phx-click="delete_group_preset"
-                  phx-value-preset_id={@preset_pad_context_preset_id}
-                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                >
-                  <span>Delete Preset</span>
-                  <.icon name="hero-trash" class="size-3" />
-                </button>
-
-                <button
-                  id="preset-pad-context-toggle-color-options"
-                  type="button"
-                  phx-click="toggle_group_preset_pad_color_options"
-                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
-                >
-                  <span>Set Background Color</span>
-                  <.icon
-                    name={
-                      if(@show_preset_pad_color_options,
-                        do: "hero-chevron-down",
-                        else: "hero-chevron-right"
-                      )
-                    }
-                    class="size-3"
-                  />
-                </button>
-
-                <div :if={@show_preset_pad_color_options} class="mt-1 grid grid-cols-2 gap-1">
+                <div class="mt-3 flex items-center justify-end gap-2">
                   <button
-                    :for={entry <- preset_pad_palette()}
-                    id={"preset-pad-color-option-#{entry.key}"}
+                    id="delete-matrix-cancel"
                     type="button"
-                    phx-click="set_group_preset_pad_color"
-                    phx-value-color={entry.key}
-                    class="flex items-center gap-1.5 rounded-sm border border-zinc-700/80 bg-zinc-900/80 px-2 py-1 text-left font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-500"
+                    phx-click="close_delete_group_matrix_modal"
+                    class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
                   >
-                    <span
-                      class="inline-block h-3 w-3 rounded-sm border border-zinc-500/60"
-                      style={preset_palette_swatch_style(entry)}
-                    ></span>
-                    <span class="truncate">{entry.label}</span>
+                    Cancel
+                  </button>
+                  <button
+                    id="delete-matrix-confirm"
+                    type="button"
+                    phx-click="confirm_delete_group_matrix"
+                    class="rounded-sm border border-rose-600/90 bg-rose-900/30 px-2.5 py-1.5 font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-400"
+                  >
+                    Delete
                   </button>
                 </div>
               </div>
-            <% end %>
+            </div>
+          <% end %>
 
-            <%= if @show_matrix_pad_context_menu do %>
-              <div
-                id="matrix-pad-context-menu-overlay"
-                class="fixed inset-0 z-40"
-                phx-click="close_group_matrix_pad_context_menu"
-              >
-              </div>
-
-              <div
-                id="matrix-pad-context-menu"
-                class="fixed z-50 min-w-[15rem] rounded-sm border border-zinc-600 bg-zinc-900/95 p-1.5 shadow-2xl"
-                style={"left: #{@matrix_pad_context_menu_x}px; top: #{@matrix_pad_context_menu_y}px;"}
-              >
-                <p class="px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
-                  Chord Matrix
+          <%= if @show_delete_set_modal do %>
+            <div
+              id="delete-set-modal"
+              class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+            >
+              <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <h4 class="font-mono text-sm text-zinc-100">Delete Set</h4>
+                <p class="mt-2 font-mono text-xs text-zinc-300">
+                  This will permanently delete the selected set and all matrices in it. Continue?
                 </p>
 
-                <button
-                  id="matrix-pad-context-copy"
-                  type="button"
-                  phx-click="copy_group_matrix_data"
-                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400"
-                >
-                  <span>Copy Matrix Data</span>
-                  <.icon name="hero-document-duplicate" class="size-3" />
-                </button>
-
-                <button
-                  id="matrix-pad-context-paste"
-                  type="button"
-                  phx-click="paste_group_matrix_data"
-                  disabled={not (is_binary(@copied_matrix_id) and @copied_matrix_id != "")}
-                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-sky-600/80 bg-sky-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-sky-100 transition-colors duration-150 hover:border-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <span>Paste Matrix Data</span>
-                  <.icon name="hero-clipboard-document-check" class="size-3" />
-                </button>
-
-                <button
-                  id="matrix-pad-context-make-leader"
-                  type="button"
-                  phx-click="make_group_matrix_leader"
-                  disabled={active_leader_matrix_id(@group) == @matrix_pad_context_matrix_id}
-                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-emerald-700/70 bg-emerald-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <span>Make Leader</span>
-                  <.icon name="hero-star" class="size-3" />
-                </button>
-
-                <button
-                  id="matrix-pad-context-edit"
-                  type="button"
-                  phx-click="open_edit_group_matrix_name_modal"
-                  phx-value-matrix_id={@matrix_pad_context_matrix_id}
-                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-zinc-600/90 bg-zinc-900/70 px-2 py-1.5 text-left font-mono text-[11px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                >
-                  <span>Edit Chord Matrix</span>
-                  <.icon name="hero-pencil-square" class="size-3" />
-                </button>
-
-                <button
-                  id="matrix-pad-context-delete"
-                  type="button"
-                  phx-click="open_delete_group_matrix_modal"
-                  phx-value-matrix_id={@matrix_pad_context_matrix_id}
-                  class="mt-1 flex w-full items-center justify-between rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 text-left font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
-                >
-                  <span>Delete Matrix</span>
-                  <.icon name="hero-trash" class="size-3" />
-                </button>
-              </div>
-            <% end %>
-
-            <%= if @show_edit_set_modal do %>
-              <div
-                id="group-set-edit-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h4 class="font-mono text-sm text-zinc-100">Edit Set</h4>
-                      <p class="mt-1 font-mono text-xs text-zinc-400">
-                        Update set name and description.
-                      </p>
-                    </div>
-
-                    <button
-                      id="group-set-edit-modal-close"
-                      type="button"
-                      phx-click="close_edit_group_set_modal"
-                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  <.form
-                    for={@edit_set_form}
-                    id="group-set-edit-form"
-                    phx-submit="save_edit_group_set_modal"
-                    class="mt-3 space-y-3"
+                <div class="mt-3 flex items-center justify-end gap-2">
+                  <button
+                    id="delete-set-cancel"
+                    type="button"
+                    phx-click="close_delete_group_set_modal"
+                    class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
                   >
-                    <.input field={@edit_set_form[:set_id]} type="hidden" />
-                    <.input field={@edit_set_form[:name]} type="text" label="Set Name" required />
-                    <.input
-                      field={@edit_set_form[:description]}
-                      type="text"
-                      label="Set Description"
-                    />
-
-                    <div class="flex items-center justify-end gap-2">
-                      <button
-                        id="group-set-edit-cancel"
-                        type="button"
-                        phx-click="close_edit_group_set_modal"
-                        class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        id="group-set-edit-save"
-                        type="submit"
-                        class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                      >
-                        Save Set
-                      </button>
-                    </div>
-                  </.form>
-                </div>
-              </div>
-            <% end %>
-
-            <%= if @show_edit_matrix_name_modal do %>
-              <div
-                id="group-matrix-name-edit-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h4 class="font-mono text-sm text-zinc-100">Edit Chord Matrix</h4>
-                      <p class="mt-1 font-mono text-xs text-zinc-400">
-                        Update the chord matrix name.
-                      </p>
-                    </div>
-
-                    <button
-                      id="group-matrix-name-edit-modal-close"
-                      type="button"
-                      phx-click="close_edit_group_matrix_name_modal"
-                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  <.form
-                    for={@edit_matrix_name_form}
-                    id="group-matrix-name-edit-form"
-                    phx-submit="save_edit_group_matrix_name_modal"
-                    class="mt-3 space-y-3"
+                    Cancel
+                  </button>
+                  <button
+                    id="delete-set-confirm"
+                    type="button"
+                    phx-click="confirm_delete_group_set"
+                    class="rounded-sm border border-rose-600/90 bg-rose-900/30 px-2.5 py-1.5 font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-400"
                   >
-                    <.input
-                      field={@edit_matrix_name_form[:name]}
-                      type="text"
-                      label="Matrix Name"
-                      required
-                    />
-                    <.input field={@edit_matrix_name_form[:matrix_id]} type="hidden" />
-
-                    <div class="flex items-center justify-end gap-2">
-                      <button
-                        id="group-matrix-name-edit-cancel"
-                        type="button"
-                        phx-click="close_edit_group_matrix_name_modal"
-                        class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        id="group-matrix-name-edit-save"
-                        type="submit"
-                        class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                      >
-                        Save Matrix
-                      </button>
-                    </div>
-                  </.form>
+                    Delete
+                  </button>
                 </div>
               </div>
-            <% end %>
+            </div>
+          <% end %>
 
-            <%= if @show_edit_preset_modal do %>
-              <div
-                id="group-preset-edit-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h4 class="font-mono text-sm text-zinc-100">
-                        {if is_binary(@editing_preset_id),
-                          do: "Edit Group Preset",
-                          else: "Add Group Preset"}
-                      </h4>
-                      <p class="mt-1 font-mono text-xs text-zinc-400">
-                        {if is_binary(@editing_preset_id),
-                          do: "Update preset name, sound duration, and machine blueprint.",
-                          else:
-                            "Create a preset by setting name, sound and silence durations, and machine blueprint."}
-                      </p>
-                    </div>
-
-                    <button
-                      id="group-preset-edit-modal-close"
-                      type="button"
-                      phx-click="close_edit_group_preset_modal"
-                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  <.form
-                    for={@edit_preset_form}
-                    id="group-edit-preset-form"
-                    phx-change="set_edit_group_preset_machine_settings"
-                    phx-submit="save_edit_group_preset_modal"
-                    class="mt-3 grid gap-2 md:grid-cols-4"
-                  >
-                    <.input field={@edit_preset_form[:name]} type="text" label="Preset Name" required />
-                    <.input
-                      field={@edit_preset_form[:pad_sound_mbeats]}
-                      type="number"
-                      min="1"
-                      label="Pad Sound mbeats"
-                      required
-                    />
-                    <.input
-                      field={@edit_preset_form[:pad_silence_mbeats]}
-                      type="number"
-                      min="0"
-                      label="Pad Silence mbeats"
-                      required
-                    />
-                    <%= if is_binary(@editing_preset_id) do %>
-                      <.input
-                        field={@edit_preset_form[:blueprint_id]}
-                        type="hidden"
-                      />
-
-                      <label class="md:col-span-4 space-y-1">
-                        <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                          Machine Blueprint
-                        </span>
-                        <span class="block rounded-sm border border-zinc-700/70 bg-zinc-900/60 px-2 py-1 font-mono text-xs text-zinc-100">
-                          {machine_blueprint_label(@edit_preset_machine_settings["blueprint_id"])}
-                        </span>
-                      </label>
-                    <% else %>
-                      <.input
-                        field={@edit_preset_form[:blueprint_id]}
-                        type="select"
-                        label="Machine Blueprint"
-                        options={blueprint_options()}
-                        class="md:col-span-4"
-                      />
-                    <% end %>
-
-                    <div class="md:col-span-4 space-y-3 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-3">
-                      <h5 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                        Machine Configuration
-                      </h5>
-
-                      <div
-                        :if={@edit_preset_machine_schema == []}
-                        class="font-mono text-xs text-zinc-400"
-                      >
-                        No parameters required for this machine.
-                      </div>
-
-                      <div :if={@edit_preset_machine_schema != []} class="grid gap-2 md:grid-cols-3">
-                        <div :for={field <- @edit_preset_machine_schema} class="space-y-1">
-                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-                            {field.label}
-                          </label>
-
-                          <select
-                            :if={field.type == :enum}
-                            name={"preset_edit[additional][#{field.name}]"}
-                            value={machine_additional_value(@edit_preset_machine_settings, field)}
-                            class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
-                          >
-                            <option
-                              :for={option <- Map.get(field, :options, [])}
-                              value={option.value}
-                              selected={
-                                machine_additional_value(@edit_preset_machine_settings, field) ==
-                                  to_string(option.value)
-                              }
-                            >
-                              {option.label}
-                            </option>
-                          </select>
-
-                          <input
-                            :if={field.type in [:int, :float]}
-                            name={"preset_edit[additional][#{field.name}]"}
-                            type="number"
-                            min={Map.get(field, :min)}
-                            max={Map.get(field, :max)}
-                            step={machine_field_input_step(field)}
-                            value={machine_additional_value(@edit_preset_machine_settings, field)}
-                            class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="md:col-span-4 flex items-center justify-end gap-2">
-                      <button
-                        id="group-edit-preset-cancel"
-                        type="button"
-                        phx-click="close_edit_group_preset_modal"
-                        class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        id="group-edit-preset-save"
-                        type="submit"
-                        class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                      >
-                        {if is_binary(@editing_preset_id), do: "Save Preset", else: "Add Preset"}
-                      </button>
-                    </div>
-                  </.form>
-                </div>
-              </div>
-            <% end %>
-
-            <%= if @show_delete_matrix_modal do %>
-              <div
-                id="delete-matrix-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <h4 class="font-mono text-sm text-zinc-100">Delete Matrix</h4>
-                  <p class="mt-2 font-mono text-xs text-zinc-300">
-                    This will permanently delete the selected matrix from this group.Continue?
-                  </p>
-
-                  <div class="mt-3 flex items-center justify-end gap-2">
-                    <button
-                      id="delete-matrix-cancel"
-                      type="button"
-                      phx-click="close_delete_group_matrix_modal"
-                      class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      id="delete-matrix-confirm"
-                      type="button"
-                      phx-click="confirm_delete_group_matrix"
-                      class="rounded-sm border border-rose-600/90 bg-rose-900/30 px-2.5 py-1.5 font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-400"
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              </div>
-            <% end %>
-
-            <%= if @show_delete_set_modal do %>
-              <div
-                id="delete-set-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <h4 class="font-mono text-sm text-zinc-100">Delete Set</h4>
-                  <p class="mt-2 font-mono text-xs text-zinc-300">
-                    This will permanently delete the selected set and all matrices in it. Continue?
-                  </p>
-
-                  <div class="mt-3 flex items-center justify-end gap-2">
-                    <button
-                      id="delete-set-cancel"
-                      type="button"
-                      phx-click="close_delete_group_set_modal"
-                      class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      id="delete-set-confirm"
-                      type="button"
-                      phx-click="confirm_delete_group_set"
-                      class="rounded-sm border border-rose-600/90 bg-rose-900/30 px-2.5 py-1.5 font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-400"
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              </div>
-            <% end %>
-
-            <%= if @show_edit_preset_set_modal do %>
-              <div
-                id="group-preset-set-edit-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h4 class="font-mono text-sm text-zinc-100">Edit Preset Set</h4>
-                      <p class="mt-1 font-mono text-xs text-zinc-400">
-                        Update preset set name, description, and transport context.
-                      </p>
-                    </div>
-
-                    <button
-                      id="group-preset-set-edit-modal-close"
-                      type="button"
-                      phx-click="close_edit_group_preset_set_modal"
-                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  <.form
-                    for={@edit_preset_set_form}
-                    id="group-preset-set-edit-form"
-                    phx-submit="save_edit_group_preset_set_modal"
-                    class="mt-3 space-y-3"
-                  >
-                    <.input field={@edit_preset_set_form[:set_id]} type="hidden" />
-                    <.input
-                      field={@edit_preset_set_form[:name]}
-                      type="text"
-                      label="Preset Set Name"
-                      required
-                    />
-                    <.input
-                      field={@edit_preset_set_form[:description]}
-                      type="text"
-                      label="Preset Set Description"
-                    />
-
-                    <.input
-                      field={@edit_preset_set_form[:bpm]}
-                      type="number"
-                      min="1"
-                      label="BPM"
-                      required
-                    />
-
-                    <.input
-                      field={@edit_preset_set_form[:frame_mbeats]}
-                      type="number"
-                      min="1"
-                      label="Frame mbeats"
-                      required
-                    />
-
-                    <div class="grid grid-cols-2 gap-2">
-                      <.input
-                        field={@edit_preset_set_form[:time_signature_numerator]}
-                        type="number"
-                        min="1"
-                        label="Time Signature Num"
-                        required
-                      />
-                      <.input
-                        field={@edit_preset_set_form[:time_signature_denominator]}
-                        type="number"
-                        min="1"
-                        label="Time Signature Den"
-                        required
-                      />
-                    </div>
-
-                    <div class="flex items-center justify-end gap-2">
-                      <button
-                        id="group-preset-set-edit-cancel"
-                        type="button"
-                        phx-click="close_edit_group_preset_set_modal"
-                        class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        id="group-preset-set-edit-save"
-                        type="submit"
-                        class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                      >
-                        Save Preset Set
-                      </button>
-                    </div>
-                  </.form>
-                </div>
-              </div>
-            <% end %>
-
-            <%= if @show_delete_preset_set_modal do %>
-              <div
-                id="delete-preset-set-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <h4 class="font-mono text-sm text-zinc-100">Delete Preset Set</h4>
-                  <p class="mt-2 font-mono text-xs text-zinc-300">
-                    This will permanently delete the selected preset set. Continue?
-                  </p>
-
-                  <div class="mt-3 flex items-center justify-end gap-2">
-                    <button
-                      id="delete-preset-set-cancel"
-                      type="button"
-                      phx-click="close_delete_group_preset_set_modal"
-                      class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      id="delete-preset-set-confirm"
-                      type="button"
-                      phx-click="confirm_delete_group_preset_set"
-                      class="rounded-sm border border-rose-600/90 bg-rose-900/30 px-2.5 py-1.5 font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-400"
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              </div>
-            <% end %>
-
-            <%= if @bulk_assign_confirm do %>
-              <div
-                id="bulk-assign-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <h4 class="font-mono text-sm text-zinc-100">Progression Overflow</h4>
-                  <p class="mt-2 font-mono text-xs text-zinc-300">
-                    {truncate_confirmation_message(@bulk_assign_confirm)}
-                  </p>
-
-                  <div class="mt-3 flex items-center justify-end gap-2">
-                    <button
-                      id="bulk-assign-cancel"
-                      type="button"
-                      phx-click="cancel_bulk_assign_truncate"
-                      class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      id="bulk-assign-confirm"
-                      type="button"
-                      phx-click="confirm_bulk_assign_truncate"
-                      class="rounded-sm border border-amber-500/90 bg-amber-900/30 px-2.5 py-1.5 font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
-                    >
-                      Discard Remaining
-                    </button>
-                    <button
-                      id="bulk-assign-continue"
-                      type="button"
-                      phx-click="confirm_bulk_assign_continue"
-                      class="rounded-sm border border-emerald-500/90 bg-emerald-900/30 px-2.5 py-1.5 font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-300"
-                    >
-                      {continue_bulk_assign_label(@bulk_assign_confirm)}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            <% end %>
-
-            <%= if @board_paste_confirm do %>
-              <div
-                id="board-paste-confirm-modal"
-                class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
-              >
-                <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <h4 class="font-mono text-sm text-zinc-100">Confirm Paste</h4>
-                  <p class="mt-2 font-mono text-xs text-zinc-300">
-                    {board_paste_confirmation_message(@board_paste_confirm)}
-                  </p>
-
-                  <% paste_details = board_paste_confirmation_details(@board_paste_confirm) %>
-
-                  <div
-                    :if={paste_details.assign_label}
-                    class="mt-2 rounded-sm border border-zinc-700/70 bg-zinc-950/60 px-2 py-1.5"
-                  >
-                    <p class="font-mono text-[11px] text-zinc-200">
-                      Chord to assign: <span class="text-cyan-200">{paste_details.assign_label}</span>
+          <%= if @show_edit_preset_set_modal do %>
+            <div
+              id="group-preset-set-edit-modal"
+              class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+            >
+              <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 class="font-mono text-sm text-zinc-100">Edit Preset Set</h4>
+                    <p class="mt-1 font-mono text-xs text-zinc-400">
+                      Update preset set name, description, and transport context.
                     </p>
                   </div>
 
-                  <div
-                    :if={paste_details.pasted_labels != [] or paste_details.discarded_labels != []}
-                    class="mt-2 space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2"
+                  <button
+                    id="group-preset-set-edit-modal-close"
+                    type="button"
+                    phx-click="close_edit_group_preset_set_modal"
+                    class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
                   >
-                    <div :if={paste_details.pasted_labels != []}>
-                      <p class="font-mono text-[10px] uppercase tracking-wide text-emerald-300">
-                        Will Paste ({length(paste_details.pasted_labels)})
-                      </p>
-                      <p class="mt-1 font-mono text-[11px] text-zinc-200">
-                        {Enum.join(paste_details.pasted_labels, ", ")}
-                      </p>
-                    </div>
+                    Close
+                  </button>
+                </div>
 
-                    <div :if={paste_details.discarded_labels != []}>
-                      <p class="font-mono text-[10px] uppercase tracking-wide text-rose-300">
-                        Will Be Discarded ({length(paste_details.discarded_labels)})
-                      </p>
-                      <p class="mt-1 font-mono text-[11px] text-zinc-200">
-                        {Enum.join(paste_details.discarded_labels, ", ")}
-                      </p>
-                    </div>
+                <.form
+                  for={@edit_preset_set_form}
+                  id="group-preset-set-edit-form"
+                  phx-submit="save_edit_group_preset_set_modal"
+                  class="mt-3 space-y-3"
+                >
+                  <.input field={@edit_preset_set_form[:set_id]} type="hidden" />
+                  <.input
+                    field={@edit_preset_set_form[:name]}
+                    type="text"
+                    label="Preset Set Name"
+                    required
+                  />
+                  <.input
+                    field={@edit_preset_set_form[:description]}
+                    type="text"
+                    label="Preset Set Description"
+                  />
+
+                  <.input
+                    field={@edit_preset_set_form[:bpm]}
+                    type="number"
+                    min="1"
+                    label="BPM"
+                    required
+                  />
+
+                  <.input
+                    field={@edit_preset_set_form[:frame_mbeats]}
+                    type="number"
+                    min="1"
+                    label="Frame mbeats"
+                    required
+                  />
+
+                  <div class="grid grid-cols-2 gap-2">
+                    <.input
+                      field={@edit_preset_set_form[:time_signature_numerator]}
+                      type="number"
+                      min="1"
+                      label="Time Signature Num"
+                      required
+                    />
+                    <.input
+                      field={@edit_preset_set_form[:time_signature_denominator]}
+                      type="number"
+                      min="1"
+                      label="Time Signature Den"
+                      required
+                    />
                   </div>
 
-                  <div class="mt-3 flex items-center justify-end gap-2">
+                  <div class="flex items-center justify-end gap-2">
                     <button
-                      id="board-paste-confirm-cancel"
+                      id="group-preset-set-edit-cancel"
                       type="button"
-                      phx-click="cancel_board_paste_confirm"
+                      phx-click="close_edit_group_preset_set_modal"
                       class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
                     >
                       Cancel
                     </button>
                     <button
-                      id="board-paste-confirm-apply"
-                      type="button"
-                      phx-click="confirm_board_paste"
-                      class="rounded-sm border border-amber-500/90 bg-amber-900/30 px-2.5 py-1.5 font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                      id="group-preset-set-edit-save"
+                      type="submit"
+                      class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
                     >
-                      Confirm Paste
+                      Save Preset Set
                     </button>
                   </div>
+                </.form>
+              </div>
+            </div>
+          <% end %>
+
+          <%= if @show_delete_preset_set_modal do %>
+            <div
+              id="delete-preset-set-modal"
+              class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+            >
+              <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <h4 class="font-mono text-sm text-zinc-100">Delete Preset Set</h4>
+                <p class="mt-2 font-mono text-xs text-zinc-300">
+                  This will permanently delete the selected preset set. Continue?
+                </p>
+
+                <div class="mt-3 flex items-center justify-end gap-2">
+                  <button
+                    id="delete-preset-set-cancel"
+                    type="button"
+                    phx-click="close_delete_group_preset_set_modal"
+                    class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    id="delete-preset-set-confirm"
+                    type="button"
+                    phx-click="confirm_delete_group_preset_set"
+                    class="rounded-sm border border-rose-600/90 bg-rose-900/30 px-2.5 py-1.5 font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-400"
+                  >
+                    Delete
+                  </button>
                 </div>
               </div>
-            <% end %>
+            </div>
+          <% end %>
 
-            <%= if @show_selection_assign_modal do %>
-              <div class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4">
-                <div class="w-full max-w-xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h4 class="font-mono text-sm text-zinc-100">Assign To Selection</h4>
-                      <p class="mt-1 font-mono text-xs text-zinc-400">
-                        {selection_scope_label(@selection_assign_scope)}
-                      </p>
-                    </div>
+          <%= if @bulk_assign_confirm do %>
+            <div
+              id="bulk-assign-modal"
+              class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+            >
+              <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <h4 class="font-mono text-sm text-zinc-100">Progression Overflow</h4>
+                <p class="mt-2 font-mono text-xs text-zinc-300">
+                  {truncate_confirmation_message(@bulk_assign_confirm)}
+                </p>
 
-                    <button
-                      id="selection-assign-modal-close"
-                      type="button"
-                      phx-click="close_selection_assign_modal"
-                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Close
-                    </button>
+                <div class="mt-3 flex items-center justify-end gap-2">
+                  <button
+                    id="bulk-assign-cancel"
+                    type="button"
+                    phx-click="cancel_bulk_assign_truncate"
+                    class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    id="bulk-assign-confirm"
+                    type="button"
+                    phx-click="confirm_bulk_assign_truncate"
+                    class="rounded-sm border border-amber-500/90 bg-amber-900/30 px-2.5 py-1.5 font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                  >
+                    Discard Remaining
+                  </button>
+                  <button
+                    id="bulk-assign-continue"
+                    type="button"
+                    phx-click="confirm_bulk_assign_continue"
+                    class="rounded-sm border border-emerald-500/90 bg-emerald-900/30 px-2.5 py-1.5 font-mono text-[11px] text-emerald-100 transition-colors duration-150 hover:border-emerald-300"
+                  >
+                    {continue_bulk_assign_label(@bulk_assign_confirm)}
+                  </button>
+                </div>
+              </div>
+            </div>
+          <% end %>
+
+          <%= if @board_paste_confirm do %>
+            <div
+              id="board-paste-confirm-modal"
+              class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+            >
+              <div class="w-full max-w-md rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <h4 class="font-mono text-sm text-zinc-100">Confirm Paste</h4>
+                <p class="mt-2 font-mono text-xs text-zinc-300">
+                  {board_paste_confirmation_message(@board_paste_confirm)}
+                </p>
+
+                <% paste_details = board_paste_confirmation_details(@board_paste_confirm) %>
+
+                <div
+                  :if={paste_details.assign_label}
+                  class="mt-2 rounded-sm border border-zinc-700/70 bg-zinc-950/60 px-2 py-1.5"
+                >
+                  <p class="font-mono text-[11px] text-zinc-200">
+                    Chord to assign: <span class="text-cyan-200">{paste_details.assign_label}</span>
+                  </p>
+                </div>
+
+                <div
+                  :if={paste_details.pasted_labels != [] or paste_details.discarded_labels != []}
+                  class="mt-2 space-y-2 rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2"
+                >
+                  <div :if={paste_details.pasted_labels != []}>
+                    <p class="font-mono text-[10px] uppercase tracking-wide text-emerald-300">
+                      Will Paste ({length(paste_details.pasted_labels)})
+                    </p>
+                    <p class="mt-1 font-mono text-[11px] text-zinc-200">
+                      {Enum.join(paste_details.pasted_labels, ", ")}
+                    </p>
                   </div>
 
-                  <.form
-                    for={@selection_assign_form}
-                    id="selection-assign-form"
-                    phx-change="selection_assign_change"
-                    phx-submit="submit_selection_assign"
-                    class="mt-3 space-y-3"
+                  <div :if={paste_details.discarded_labels != []}>
+                    <p class="font-mono text-[10px] uppercase tracking-wide text-rose-300">
+                      Will Be Discarded ({length(paste_details.discarded_labels)})
+                    </p>
+                    <p class="mt-1 font-mono text-[11px] text-zinc-200">
+                      {Enum.join(paste_details.discarded_labels, ", ")}
+                    </p>
+                  </div>
+                </div>
+
+                <div class="mt-3 flex items-center justify-end gap-2">
+                  <button
+                    id="board-paste-confirm-cancel"
+                    type="button"
+                    phx-click="cancel_board_paste_confirm"
+                    class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
                   >
-                    <label class="space-y-1">
-                      <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                        Progression
-                      </span>
-                      <select
-                        name="selection_assign[progression_id]"
-                        value={@selection_assign_form[:progression_id].value}
-                        class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                    Cancel
+                  </button>
+                  <button
+                    id="board-paste-confirm-apply"
+                    type="button"
+                    phx-click="confirm_board_paste"
+                    class="rounded-sm border border-amber-500/90 bg-amber-900/30 px-2.5 py-1.5 font-mono text-[11px] text-amber-100 transition-colors duration-150 hover:border-amber-300"
+                  >
+                    Confirm Paste
+                  </button>
+                </div>
+              </div>
+            </div>
+          <% end %>
+
+          <%= if @show_selection_assign_modal do %>
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4">
+              <div class="w-full max-w-xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 class="font-mono text-sm text-zinc-100">Assign To Selection</h4>
+                    <p class="mt-1 font-mono text-xs text-zinc-400">
+                      {selection_scope_label(@selection_assign_scope)}
+                    </p>
+                  </div>
+
+                  <button
+                    id="selection-assign-modal-close"
+                    type="button"
+                    phx-click="close_selection_assign_modal"
+                    class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <.form
+                  for={@selection_assign_form}
+                  id="selection-assign-form"
+                  phx-change="selection_assign_change"
+                  phx-submit="submit_selection_assign"
+                  class="mt-3 space-y-3"
+                >
+                  <label class="space-y-1">
+                    <span class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                      Progression
+                    </span>
+                    <select
+                      name="selection_assign[progression_id]"
+                      value={@selection_assign_form[:progression_id].value}
+                      class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                    >
+                      <option
+                        value=""
+                        selected={@selection_assign_form[:progression_id].value in [nil, ""]}
                       >
-                        <option
-                          value=""
-                          selected={@selection_assign_form[:progression_id].value in [nil, ""]}
-                        >
-                          Select progression...
-                        </option>
-                        <option
-                          :for={item <- @progressions}
-                          value={item.id}
-                          selected={@selection_assign_form[:progression_id].value == item.id}
-                        >
-                          {item.name}
-                        </option>
-                      </select>
-                    </label>
+                        Select progression...
+                      </option>
+                      <option
+                        :for={item <- @progressions}
+                        value={item.id}
+                        selected={@selection_assign_form[:progression_id].value == item.id}
+                      >
+                        {item.name}
+                      </option>
+                    </select>
+                  </label>
 
-                    <input
-                      type="hidden"
-                      name="selection_assign[chord_index]"
-                      value={@selection_assign_form[:chord_index].value}
-                    />
+                  <input
+                    type="hidden"
+                    name="selection_assign[chord_index]"
+                    value={@selection_assign_form[:chord_index].value}
+                  />
 
-                    <div class="space-y-1">
-                      <p class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                        Preview Chords
+                  <div class="space-y-1">
+                    <p class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                      Preview Chords
+                    </p>
+
+                    <div
+                      :if={@selection_assign_form[:progression_id].value in [nil, ""]}
+                      class="rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2 font-mono text-xs text-zinc-500"
+                    >
+                      Select a progression to preview available chords.
+                    </div>
+
+                    <div
+                      :if={@selection_assign_form[:progression_id].value not in [nil, ""]}
+                      class="max-h-44 space-y-1 overflow-y-auto rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2"
+                    >
+                      <% chord_options =
+                        progression_chord_options(
+                          @progression_records,
+                          @selection_assign_form[:progression_id].value
+                        ) %>
+
+                      <p
+                        :if={selection_scope_kind(@selection_assign_scope) == :pad}
+                        class="font-mono text-[10px] text-zinc-400"
+                      >
+                        Click Play on a chord to preview it and select it for assignment.
                       </p>
 
-                      <div
-                        :if={@selection_assign_form[:progression_id].value in [nil, ""]}
-                        class="rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2 font-mono text-xs text-zinc-500"
+                      <p
+                        :if={selection_scope_kind(@selection_assign_scope) in [:row, :column]}
+                        class="font-mono text-[10px] text-zinc-400"
                       >
-                        Select a progression to preview available chords.
-                      </div>
+                        Highlighted chords are the ones that will be assigned to the selected {selection_scope_kind(
+                          @selection_assign_scope
+                        )}.
+                      </p>
 
-                      <div
-                        :if={@selection_assign_form[:progression_id].value not in [nil, ""]}
-                        class="max-h-44 space-y-1 overflow-y-auto rounded-sm border border-zinc-700/70 bg-zinc-950/60 p-2"
-                      >
-                        <% chord_options =
-                          progression_chord_options(
-                            @progression_records,
-                            @selection_assign_form[:progression_id].value
-                          ) %>
-
-                        <p
-                          :if={selection_scope_kind(@selection_assign_scope) == :pad}
-                          class="font-mono text-[10px] text-zinc-400"
-                        >
-                          Click Play on a chord to preview it and select it for assignment.
-                        </p>
-
-                        <p
-                          :if={selection_scope_kind(@selection_assign_scope) in [:row, :column]}
-                          class="font-mono text-[10px] text-zinc-400"
-                        >
-                          Highlighted chords are the ones that will be assigned to the selected {selection_scope_kind(
-                            @selection_assign_scope
-                          )}.
-                        </p>
-
-                        <p
-                          :if={
-                            selection_assign_overflow_count(
-                              selected_matrix(@matrices, @selected_matrix_id),
-                              @selection_assign_scope,
-                              chord_options
-                            ) > 0
-                          }
-                          class="rounded-sm border border-amber-600/70 bg-amber-900/20 px-2 py-1 font-mono text-[10px] text-amber-200"
-                        >
-                          Only the first {selection_assign_capacity(
-                            selected_matrix(@matrices, @selected_matrix_id),
-                            @selection_assign_scope
-                          )} chord(s) will be assigned.{selection_assign_overflow_count(
+                      <p
+                        :if={
+                          selection_assign_overflow_count(
                             selected_matrix(@matrices, @selected_matrix_id),
                             @selection_assign_scope,
                             chord_options
-                          )} trailing chord(s) will be skipped.
-                        </p>
-
-                        <div
-                          :for={option <- chord_options}
-                          class={[
-                            "flex items-center gap-2 rounded-sm border p-1",
-                            if(
-                              selection_assign_highlight?(
-                                selected_matrix(@matrices, @selected_matrix_id),
-                                @selection_assign_scope,
-                                option.index,
-                                @selection_assign_form[:chord_index].value
-                              ),
-                              do: "border-sky-300/80 bg-sky-900/25",
-                              else: "border-zinc-700/60 bg-zinc-900/70"
-                            )
-                          ]}
-                        >
-                          <button
-                            id={"selection-assign-play-#{option.index}"}
-                            type="button"
-                            phx-click="play_progression_chord"
-                            phx-value-progression_id={@selection_assign_form[:progression_id].value}
-                            phx-value-chord_index={option.index}
-                            phx-value-select_for_assignment="true"
-                            class="rounded-sm border border-emerald-600/80 bg-emerald-900/20 px-1.5 py-1 font-mono text-[10px] text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
-                          >
-                            Play
-                          </button>
-
-                          <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-100">
-                            {option.label}
-                          </span>
-                        </div>
-
-                        <p :if={chord_options == []} class="font-mono text-xs text-zinc-500">
-                          No chords available for this progression.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div class="flex items-center justify-end gap-2">
-                      <button
-                        id="selection-assign-submit"
-                        type="submit"
-                        class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                          ) > 0
+                        }
+                        class="rounded-sm border border-amber-600/70 bg-amber-900/20 px-2 py-1 font-mono text-[10px] text-amber-200"
                       >
-                        Assign
-                      </button>
-                    </div>
-                  </.form>
-                </div>
-              </div>
-            <% end %>
+                        Only the first {selection_assign_capacity(
+                          selected_matrix(@matrices, @selected_matrix_id),
+                          @selection_assign_scope
+                        )} chord(s) will be assigned.{selection_assign_overflow_count(
+                          selected_matrix(@matrices, @selected_matrix_id),
+                          @selection_assign_scope,
+                          chord_options
+                        )} trailing chord(s) will be skipped.
+                      </p>
 
-            <%= if @show_specify_progression_modal do %>
-              <% progression_values = @specify_progression_values %>
-              <% progression_transforms = Map.get(progression_values, "transforms", []) %>
-              <% stage_progressions_result =
-                specify_progression_stage_progressions(progression_values) %>
-              <div class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4">
-                <div class="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h4 class="font-mono text-sm text-zinc-100">
-                        {progression_modal_title(assigns)}
-                      </h4>
-                      <p class="mt-1 font-mono text-xs text-zinc-400">
-                        {selection_scope_label(@specify_progression_scope)}
+                      <div
+                        :for={option <- chord_options}
+                        class={[
+                          "flex items-center gap-2 rounded-sm border p-1",
+                          if(
+                            selection_assign_highlight?(
+                              selected_matrix(@matrices, @selected_matrix_id),
+                              @selection_assign_scope,
+                              option.index,
+                              @selection_assign_form[:chord_index].value
+                            ),
+                            do: "border-sky-300/80 bg-sky-900/25",
+                            else: "border-zinc-700/60 bg-zinc-900/70"
+                          )
+                        ]}
+                      >
+                        <button
+                          id={"selection-assign-play-#{option.index}"}
+                          type="button"
+                          phx-click="play_progression_chord"
+                          phx-value-progression_id={@selection_assign_form[:progression_id].value}
+                          phx-value-chord_index={option.index}
+                          phx-value-select_for_assignment="true"
+                          class="rounded-sm border border-emerald-600/80 bg-emerald-900/20 px-1.5 py-1 font-mono text-[10px] text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                        >
+                          Play
+                        </button>
+
+                        <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-100">
+                          {option.label}
+                        </span>
+                      </div>
+
+                      <p :if={chord_options == []} class="font-mono text-xs text-zinc-500">
+                        No chords available for this progression.
                       </p>
                     </div>
-
-                    <button
-                      id="specify-progression-modal-close"
-                      type="button"
-                      phx-click="close_specify_progression_modal"
-                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                    >
-                      Close
-                    </button>
                   </div>
 
-                  <p
-                    :if={is_binary(@specify_progression_error) and @specify_progression_error != ""}
-                    class="mt-3 rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 font-mono text-[11px] text-rose-100"
+                  <div class="flex items-center justify-end gap-2">
+                    <button
+                      id="selection-assign-submit"
+                      type="submit"
+                      class="rounded-sm border border-emerald-600/70 bg-emerald-900/20 px-3 py-1.5 font-mono text-xs text-emerald-100 transition-colors duration-150 hover:border-emerald-400"
+                    >
+                      Assign
+                    </button>
+                  </div>
+                </.form>
+              </div>
+            </div>
+          <% end %>
+
+          <%= if @show_specify_progression_modal do %>
+            <% progression_values = @specify_progression_values %>
+            <% progression_transforms = Map.get(progression_values, "transforms", []) %>
+            <% stage_progressions_result =
+              specify_progression_stage_progressions(progression_values) %>
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4">
+              <div class="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 class="font-mono text-sm text-zinc-100">
+                      {progression_modal_title(assigns)}
+                    </h4>
+                    <p class="mt-1 font-mono text-xs text-zinc-400">
+                      {selection_scope_label(@specify_progression_scope)}
+                    </p>
+                  </div>
+
+                  <button
+                    id="specify-progression-modal-close"
+                    type="button"
+                    phx-click="close_specify_progression_modal"
+                    class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
                   >
-                    {@specify_progression_error}
-                  </p>
+                    Close
+                  </button>
+                </div>
 
-                  <form
-                    id="specify-progression-form"
-                    phx-change="specify_progression_change"
-                    class="mt-3 space-y-3"
-                  >
-                    <%= case stage_progressions_result do %>
-                      <% {:ok, stage_progressions} -> %>
-                        <div class="space-y-4">
-                          <div
-                            :for={
-                              {stage_progression, stage_index} <- Enum.with_index(stage_progressions)
-                            }
-                            class="space-y-3"
-                          >
-                            <div class="ui-radius-table border border-zinc-700/70 bg-zinc-950/55 p-3">
-                              <div class="mb-2 flex items-center justify-between gap-2">
-                                <div>
-                                  <h5 class="font-mono text-xs uppercase tracking-wide text-zinc-300">
-                                    <%= if stage_index == 0 do %>
-                                      Stage 0 - Initial Progression
+                <p
+                  :if={is_binary(@specify_progression_error) and @specify_progression_error != ""}
+                  class="mt-3 rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 font-mono text-[11px] text-rose-100"
+                >
+                  {@specify_progression_error}
+                </p>
+
+                <form
+                  id="specify-progression-form"
+                  phx-change="specify_progression_change"
+                  class="mt-3 space-y-3"
+                >
+                  <%= case stage_progressions_result do %>
+                    <% {:ok, stage_progressions} -> %>
+                      <div class="space-y-4">
+                        <div
+                          :for={
+                            {stage_progression, stage_index} <- Enum.with_index(stage_progressions)
+                          }
+                          class="space-y-3"
+                        >
+                          <div class="ui-radius-table border border-zinc-700/70 bg-zinc-950/55 p-3">
+                            <div class="mb-2 flex items-center justify-between gap-2">
+                              <div>
+                                <h5 class="font-mono text-xs uppercase tracking-wide text-zinc-300">
+                                  <%= if stage_index == 0 do %>
+                                    Stage 0 - Initial Progression
+                                  <% else %>
+                                    Stage {stage_index} - Result
+                                  <% end %>
+                                </h5>
+                                <p class="mt-1 font-mono text-[11px] text-zinc-500">
+                                  <%= if stage_index == 0 do %>
+                                    <%= if stage_progression.chords == [] do %>
+                                      Empty source list. Add transforms to build progressively.
                                     <% else %>
-                                      Stage {stage_index} - Result
+                                      Loaded from current row/column assignments.
                                     <% end %>
-                                  </h5>
-                                  <p class="mt-1 font-mono text-[11px] text-zinc-500">
-                                    <%= if stage_index == 0 do %>
-                                      <%= if stage_progression.chords == [] do %>
-                                        Empty source list. Add transforms to build progressively.
-                                      <% else %>
-                                        Loaded from current row/column assignments.
-                                      <% end %>
-                                    <% else %>
-                                      Built from {specify_progression_transform_label(
-                                        Map.get(
-                                          Enum.at(progression_transforms, stage_index - 1, %{}),
-                                          "id",
-                                          ""
-                                        )
-                                      )}
-                                    <% end %>
-                                  </p>
-                                </div>
-
-                                <button
-                                  type="button"
-                                  phx-click="apply_specify_progression_stage_to_matrix"
-                                  phx-value-stage_index={stage_index}
-                                  disabled={stage_progression.chords == []}
-                                  class="rounded-sm border border-cyan-600/80 bg-cyan-900/25 px-2.5 py-1.5 font-mono text-[11px] text-cyan-100 transition-colors duration-150 enabled:hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
-                                >
-                                  Apply Stage {stage_index} To Chord Matrix
-                                </button>
-                              </div>
-
-                              <div
-                                :if={stage_progression.chords == []}
-                                class="rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-3"
-                              >
-                                <p class="font-mono text-xs text-zinc-400">
-                                  No chords in this stage yet.
+                                  <% else %>
+                                    Built from {specify_progression_transform_label(
+                                      Map.get(
+                                        Enum.at(progression_transforms, stage_index - 1, %{}),
+                                        "id",
+                                        ""
+                                      )
+                                    )}
+                                  <% end %>
                                 </p>
                               </div>
 
-                              <div :if={stage_progression.chords != []} class="grid gap-2">
-                                <%= for {chord_spec, chord_index} <- Enum.with_index(stage_progression.chords) do %>
-                                  <% chord_values = pad_chord_values_from_spec(chord_spec) %>
-                                  <% preview = pad_chord_preview_result(chord_values) %>
-                                  <% preview_notes = pad_chord_preview_notes(preview) %>
-                                  <div class="rounded-sm border border-zinc-800/80 bg-zinc-950/70 p-2">
-                                    <div class="mb-1 flex items-center justify-between">
-                                      <p class="font-mono text-xs text-zinc-200">
-                                        {ChordSpec.symbol_label(chord_spec)}
-                                      </p>
-                                      <button
-                                        type="button"
-                                        phx-click="play_specify_progression_stage_chord"
-                                        phx-value-stage_index={stage_index}
-                                        phx-value-chord_index={chord_index}
-                                        disabled={preview_notes == []}
-                                        class={[
-                                          "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                          preview_notes == [] &&
-                                            "cursor-not-allowed border-zinc-800 bg-zinc-950/70 text-zinc-600 opacity-50",
-                                          preview_notes != [] &&
-                                            "border-emerald-300 bg-emerald-400/20 text-emerald-100 hover:bg-emerald-400/30"
-                                        ]}
-                                      >
-                                        Play
-                                      </button>
-                                    </div>
-                                    <MenschWeb.FullPianoKeyboard.keyboard
-                                      id={"specify-progression-stage-#{stage_index}-#{chord_index}"}
-                                      keys={pad_chord_preview_keyboard_keys(chord_values, preview)}
-                                      height_class="h-24"
-                                      color_mode={:dark}
-                                    />
-                                  </div>
-                                <% end %>
-                              </div>
+                              <button
+                                type="button"
+                                phx-click="apply_specify_progression_stage_to_matrix"
+                                phx-value-stage_index={stage_index}
+                                disabled={stage_progression.chords == []}
+                                class="rounded-sm border border-cyan-600/80 bg-cyan-900/25 px-2.5 py-1.5 font-mono text-[11px] text-cyan-100 transition-colors duration-150 enabled:hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                Apply Stage {stage_index} To Chord Matrix
+                              </button>
                             </div>
 
-                            <%= if stage_index == length(progression_transforms) do %>
-                              <div class="ui-radius-table border border-zinc-700/70 bg-zinc-950/45 p-3">
-                                <h5 class="mb-2 font-mono text-xs uppercase tracking-wide text-zinc-400">
-                                  Transforms
-                                </h5>
-                                <div class="flex flex-wrap items-start gap-3">
-                                  <div
-                                    :for={
-                                      {group, group_index} <-
-                                        Enum.with_index(specify_progression_transform_groups())
-                                    }
-                                    class={[
-                                      "space-y-2",
-                                      group_index > 0 && "border-l border-zinc-700/70 pl-3"
-                                    ]}
-                                  >
-                                    <p class="font-mono text-[11px] uppercase tracking-wide text-zinc-500">
-                                      {group.label}
+                            <div
+                              :if={stage_progression.chords == []}
+                              class="rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-3"
+                            >
+                              <p class="font-mono text-xs text-zinc-400">
+                                No chords in this stage yet.
+                              </p>
+                            </div>
+
+                            <div :if={stage_progression.chords != []} class="grid gap-2">
+                              <%= for {chord_spec, chord_index} <- Enum.with_index(stage_progression.chords) do %>
+                                <% chord_values = pad_chord_values_from_spec(chord_spec) %>
+                                <% preview = pad_chord_preview_result(chord_values) %>
+                                <% preview_notes = pad_chord_preview_notes(preview) %>
+                                <div class="rounded-sm border border-zinc-800/80 bg-zinc-950/70 p-2">
+                                  <div class="mb-1 flex items-center justify-between">
+                                    <p class="font-mono text-xs text-zinc-200">
+                                      {ChordSpec.symbol_label(chord_spec)}
                                     </p>
-                                    <div class="flex flex-wrap items-center gap-2">
-                                      <button
-                                        :for={id <- group.ids}
-                                        type="button"
-                                        phx-click="add_specify_progression_transform"
-                                        phx-value-stage_index={stage_index}
-                                        phx-value-transform_id={id}
-                                        title={specify_progression_transform_label(id)}
-                                        class="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-zinc-600 bg-zinc-900/70 text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                                      >
-                                        <.icon
-                                          name={specify_progression_transform_icon(id)}
-                                          class="h-4 w-4"
-                                        />
-                                      </button>
-                                    </div>
+                                    <button
+                                      type="button"
+                                      phx-click="play_specify_progression_stage_chord"
+                                      phx-value-stage_index={stage_index}
+                                      phx-value-chord_index={chord_index}
+                                      disabled={preview_notes == []}
+                                      class={[
+                                        "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                        preview_notes == [] &&
+                                          "cursor-not-allowed border-zinc-800 bg-zinc-950/70 text-zinc-600 opacity-50",
+                                        preview_notes != [] &&
+                                          "border-emerald-300 bg-emerald-400/20 text-emerald-100 hover:bg-emerald-400/30"
+                                      ]}
+                                    >
+                                      Play
+                                    </button>
+                                  </div>
+                                  <MenschWeb.FullPianoKeyboard.keyboard
+                                    id={"specify-progression-stage-#{stage_index}-#{chord_index}"}
+                                    keys={pad_chord_preview_keyboard_keys(chord_values, preview)}
+                                    height_class="h-24"
+                                    color_mode={:dark}
+                                  />
+                                </div>
+                              <% end %>
+                            </div>
+                          </div>
+
+                          <%= if stage_index == length(progression_transforms) do %>
+                            <div class="ui-radius-table border border-zinc-700/70 bg-zinc-950/45 p-3">
+                              <h5 class="mb-2 font-mono text-xs uppercase tracking-wide text-zinc-400">
+                                Transforms
+                              </h5>
+                              <div class="flex flex-wrap items-start gap-3">
+                                <div
+                                  :for={
+                                    {group, group_index} <-
+                                      Enum.with_index(specify_progression_transform_groups())
+                                  }
+                                  class={[
+                                    "space-y-2",
+                                    group_index > 0 && "border-l border-zinc-700/70 pl-3"
+                                  ]}
+                                >
+                                  <p class="font-mono text-[11px] uppercase tracking-wide text-zinc-500">
+                                    {group.label}
+                                  </p>
+                                  <div class="flex flex-wrap items-center gap-2">
+                                    <button
+                                      :for={id <- group.ids}
+                                      type="button"
+                                      phx-click="add_specify_progression_transform"
+                                      phx-value-stage_index={stage_index}
+                                      phx-value-transform_id={id}
+                                      title={specify_progression_transform_label(id)}
+                                      class="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-zinc-600 bg-zinc-900/70 text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
+                                    >
+                                      <.icon
+                                        name={specify_progression_transform_icon(id)}
+                                        class="h-4 w-4"
+                                      />
+                                    </button>
                                   </div>
                                 </div>
                               </div>
-                            <% end %>
+                            </div>
+                          <% end %>
 
-                            <%= if stage_index < length(progression_transforms) do %>
-                              <% transform = Enum.at(progression_transforms, stage_index) %>
-                              <% transform_id = Map.get(transform, "id", "append_chord") %>
-                              <% opts = Map.get(transform, "opts", %{}) %>
-                              <div class="ui-radius-table border border-zinc-700/70 bg-zinc-950/45 p-3">
-                                <div class="mb-2 flex items-center justify-between gap-2">
-                                  <h5 class="font-mono text-xs uppercase tracking-wide text-zinc-300">
-                                    Transform {stage_index + 1}: {specify_progression_transform_label(
-                                      transform_id
-                                    )}
-                                  </h5>
-                                  <button
-                                    type="button"
-                                    phx-click="remove_specify_progression_transform"
-                                    phx-value-index={stage_index}
-                                    class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                          <%= if stage_index < length(progression_transforms) do %>
+                            <% transform = Enum.at(progression_transforms, stage_index) %>
+                            <% transform_id = Map.get(transform, "id", "append_chord") %>
+                            <% opts = Map.get(transform, "opts", %{}) %>
+                            <div class="ui-radius-table border border-zinc-700/70 bg-zinc-950/45 p-3">
+                              <div class="mb-2 flex items-center justify-between gap-2">
+                                <h5 class="font-mono text-xs uppercase tracking-wide text-zinc-300">
+                                  Transform {stage_index + 1}: {specify_progression_transform_label(
+                                    transform_id
+                                  )}
+                                </h5>
+                                <button
+                                  type="button"
+                                  phx-click="remove_specify_progression_transform"
+                                  phx-value-index={stage_index}
+                                  class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1 font-mono text-[11px] text-rose-100 transition-colors duration-150 hover:border-rose-500"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+
+                              <label class="block space-y-1">
+                                <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">Type</span>
+                                <select
+                                  name={"specify_progression[transforms][#{stage_index}][id]"}
+                                  class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
+                                >
+                                  <option
+                                    :for={id <- specify_progression_transform_ids()}
+                                    value={id}
+                                    selected={id == transform_id}
                                   >
-                                    Remove
-                                  </button>
-                                </div>
+                                    {specify_progression_transform_label(id)}
+                                  </option>
+                                </select>
+                              </label>
 
-                                <label class="block space-y-1">
-                                  <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">Type</span>
-                                  <select
-                                    name={"specify_progression[transforms][#{stage_index}][id]"}
-                                    class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
-                                  >
-                                    <option
-                                      :for={id <- specify_progression_transform_ids()}
-                                      value={id}
-                                      selected={id == transform_id}
-                                    >
-                                      {specify_progression_transform_label(id)}
-                                    </option>
-                                  </select>
-                                </label>
+                              <%= if transform_id == "append_chord" do %>
+                                <% append_chord = Map.get(opts, "chord", default_pad_chord_values()) %>
+                                <% append_min_voice_count =
+                                  pad_chord_minimum_voice_count(append_chord) %>
+                                <% append_voice_count_slider_value =
+                                  pad_chord_voice_count_slider_value(append_chord) %>
+                                <% append_preview = pad_chord_preview_result(append_chord) %>
+                                <% append_preview_notes = pad_chord_preview_notes(append_preview) %>
+                                <div class="mt-2 space-y-3">
+                                  <input
+                                    type="hidden"
+                                    name={"specify_progression[transforms][#{stage_index}][opts][chord][root]"}
+                                    value={append_chord["root"]}
+                                  />
+                                  <input
+                                    type="hidden"
+                                    name={"specify_progression[transforms][#{stage_index}][opts][chord][quality]"}
+                                    value={append_chord["quality"]}
+                                  />
+                                  <input
+                                    type="hidden"
+                                    name={"specify_progression[transforms][#{stage_index}][opts][chord][foreign_bass_pitch_class]"}
+                                    value={append_chord["foreign_bass_pitch_class"]}
+                                  />
+                                  <input
+                                    type="hidden"
+                                    name={"specify_progression[transforms][#{stage_index}][opts][chord][foreign_bass_mode]"}
+                                    value={append_chord["foreign_bass_mode"]}
+                                  />
+                                  <input
+                                    type="hidden"
+                                    name={"specify_progression[transforms][#{stage_index}][opts][chord][inversion_resolution_mode]"}
+                                    value={append_chord["inversion_resolution_mode"]}
+                                  />
+                                  <input
+                                    type="hidden"
+                                    name={"specify_progression[transforms][#{stage_index}][opts][chord][doubling]"}
+                                    value={append_chord["doubling"]}
+                                  />
+                                  <input
+                                    type="hidden"
+                                    name={"specify_progression[transforms][#{stage_index}][opts][chord][voicing_type]"}
+                                    value={append_chord["voicing_type"]}
+                                  />
 
-                                <%= if transform_id == "append_chord" do %>
-                                  <% append_chord = Map.get(opts, "chord", default_pad_chord_values()) %>
-                                  <% append_min_voice_count =
-                                    pad_chord_minimum_voice_count(append_chord) %>
-                                  <% append_voice_count_slider_value =
-                                    pad_chord_voice_count_slider_value(append_chord) %>
-                                  <% append_preview = pad_chord_preview_result(append_chord) %>
-                                  <% append_preview_notes = pad_chord_preview_notes(append_preview) %>
-                                  <div class="mt-2 space-y-3">
-                                    <input
-                                      type="hidden"
-                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][root]"}
-                                      value={append_chord["root"]}
-                                    />
-                                    <input
-                                      type="hidden"
-                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][quality]"}
-                                      value={append_chord["quality"]}
-                                    />
-                                    <input
-                                      type="hidden"
-                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][foreign_bass_pitch_class]"}
-                                      value={append_chord["foreign_bass_pitch_class"]}
-                                    />
-                                    <input
-                                      type="hidden"
-                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][foreign_bass_mode]"}
-                                      value={append_chord["foreign_bass_mode"]}
-                                    />
-                                    <input
-                                      type="hidden"
-                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][inversion_resolution_mode]"}
-                                      value={append_chord["inversion_resolution_mode"]}
-                                    />
-                                    <input
-                                      type="hidden"
-                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][doubling]"}
-                                      value={append_chord["doubling"]}
-                                    />
-                                    <input
-                                      type="hidden"
-                                      name={"specify_progression[transforms][#{stage_index}][opts][chord][voicing_type]"}
-                                      value={append_chord["voicing_type"]}
-                                    />
+                                  <div class="grid gap-4 lg:grid-cols-3">
+                                    <div class="ui-radius-table space-y-3 border border-zinc-700/60 bg-black/30 p-4">
+                                      <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-3">
+                                        <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                          Harmonic Identity
+                                        </h3>
+                                        <p class="font-mono text-[11px] text-zinc-300">
+                                          {pad_chord_identity_summary(append_chord)}
+                                        </p>
+                                      </div>
 
-                                    <div class="grid gap-4 lg:grid-cols-3">
-                                      <div class="ui-radius-table space-y-3 border border-zinc-700/60 bg-black/30 p-4">
-                                        <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-3">
-                                          <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                                            Harmonic Identity
-                                          </h3>
-                                          <p class="font-mono text-[11px] text-zinc-300">
-                                            {pad_chord_identity_summary(append_chord)}
-                                          </p>
+                                      <div class="space-y-3">
+                                        <MenschWeb.PitchClassKeyboard.mini
+                                          id={"progression-append-root-#{stage_index}"}
+                                          label="Root"
+                                          event="set_specify_progression_transform_pitch_class"
+                                          selected_key={
+                                            pad_chord_selected_root_keyboard_key(append_chord)
+                                          }
+                                          selected_key_color="#9bf25a"
+                                          value_index={stage_index}
+                                          value_field="root"
+                                        />
+
+                                        <div class="space-y-1">
+                                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">Quality</label>
+                                          <div class="rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                            <div class="mb-1 grid grid-cols-5 gap-1">
+                                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Major</span>
+                                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Minor</span>
+                                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dominant</span>
+                                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Suspended</span>
+                                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dim/Aug</span>
+                                            </div>
+
+                                            <div class="grid grid-cols-5 grid-rows-6 gap-1">
+                                              <button
+                                                :for={tile <- pad_chord_quality_tiles()}
+                                                type="button"
+                                                phx-click="set_specify_progression_transform_quality"
+                                                phx-value-index={stage_index}
+                                                phx-value-quality={tile.value}
+                                                class={[
+                                                  "h-9 rounded-md border font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                  tile.position,
+                                                  append_chord["quality"] == tile.value &&
+                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                  append_chord["quality"] != tile.value &&
+                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                                ]}
+                                                title={tile.value}
+                                              >
+                                                {tile.label}
+                                              </button>
+                                            </div>
+                                          </div>
                                         </div>
+                                      </div>
 
-                                        <div class="space-y-3">
-                                          <MenschWeb.PitchClassKeyboard.mini
-                                            id={"progression-append-root-#{stage_index}"}
-                                            label="Root"
-                                            event="set_specify_progression_transform_pitch_class"
-                                            selected_key={
-                                              pad_chord_selected_root_keyboard_key(append_chord)
-                                            }
-                                            selected_key_color="#9bf25a"
-                                            value_index={stage_index}
-                                            value_field="root"
-                                          />
+                                      <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                        <MenschWeb.PitchClassKeyboard.mini
+                                          id={"progression-append-foreign-bass-#{stage_index}"}
+                                          label="Foreign Bass Pitch"
+                                          event="set_specify_progression_transform_pitch_class"
+                                          selected_key={
+                                            pad_chord_selected_foreign_bass_keyboard_key(append_chord)
+                                          }
+                                          selected_key_color="#ff4d6d"
+                                          value_index={stage_index}
+                                          value_field="foreign_bass_pitch_class"
+                                          header_action={true}
+                                          header_action_label="No Foreign Bass"
+                                          header_action_value=""
+                                          clear_label="No Foreign Bass"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-4">
+                                      <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                        <div class="space-y-2">
+                                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                            Bass Placement
+                                          </label>
+                                          <div class="grid grid-cols-2 gap-1">
+                                            <button
+                                              type="button"
+                                              phx-click="set_specify_progression_transform_mode"
+                                              phx-value-index={stage_index}
+                                              phx-value-field="foreign_bass_mode"
+                                              phx-value-value="relative"
+                                              class={[
+                                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                append_chord["foreign_bass_mode"] == "relative" &&
+                                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                append_chord["foreign_bass_mode"] != "relative" &&
+                                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                              ]}
+                                            >
+                                              Relative
+                                            </button>
+                                            <button
+                                              type="button"
+                                              phx-click="set_specify_progression_transform_mode"
+                                              phx-value-index={stage_index}
+                                              phx-value-field="foreign_bass_mode"
+                                              phx-value-value="absolute"
+                                              class={[
+                                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                append_chord["foreign_bass_mode"] == "absolute" &&
+                                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                append_chord["foreign_bass_mode"] != "absolute" &&
+                                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                              ]}
+                                            >
+                                              Absolute
+                                            </button>
+                                          </div>
 
                                           <div class="space-y-1">
-                                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">Quality</label>
-                                            <div class="rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
-                                              <div class="mb-1 grid grid-cols-5 gap-1">
-                                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Major</span>
-                                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Minor</span>
-                                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dominant</span>
-                                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Suspended</span>
-                                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dim/Aug</span>
-                                              </div>
-
-                                              <div class="grid grid-cols-5 grid-rows-6 gap-1">
-                                                <button
-                                                  :for={tile <- pad_chord_quality_tiles()}
-                                                  type="button"
-                                                  phx-click="set_specify_progression_transform_quality"
-                                                  phx-value-index={stage_index}
-                                                  phx-value-quality={tile.value}
-                                                  class={[
-                                                    "h-9 rounded-md border font-mono text-[10px] font-semibold transition-colors duration-150",
-                                                    tile.position,
-                                                    append_chord["quality"] == tile.value &&
-                                                      "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                                    append_chord["quality"] != tile.value &&
-                                                      "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                                  ]}
-                                                  title={tile.value}
-                                                >
-                                                  {tile.label}
-                                                </button>
-                                              </div>
-                                            </div>
-                                          </div>
-                                        </div>
-
-                                        <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
-                                          <MenschWeb.PitchClassKeyboard.mini
-                                            id={"progression-append-foreign-bass-#{stage_index}"}
-                                            label="Foreign Bass Pitch"
-                                            event="set_specify_progression_transform_pitch_class"
-                                            selected_key={
-                                              pad_chord_selected_foreign_bass_keyboard_key(
-                                                append_chord
-                                              )
-                                            }
-                                            selected_key_color="#ff4d6d"
-                                            value_index={stage_index}
-                                            value_field="foreign_bass_pitch_class"
-                                            header_action={true}
-                                            header_action_label="No Foreign Bass"
-                                            header_action_value=""
-                                            clear_label="No Foreign Bass"
-                                          />
-                                        </div>
-                                      </div>
-
-                                      <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-4">
-                                        <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
-                                          <div class="space-y-2">
-                                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                                              Bass Placement
-                                            </label>
-                                            <div class="grid grid-cols-2 gap-1">
-                                              <button
-                                                type="button"
-                                                phx-click="set_specify_progression_transform_mode"
-                                                phx-value-index={stage_index}
-                                                phx-value-field="foreign_bass_mode"
-                                                phx-value-value="relative"
-                                                class={[
-                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                                  append_chord["foreign_bass_mode"] == "relative" &&
-                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                                  append_chord["foreign_bass_mode"] != "relative" &&
-                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                                ]}
+                                            <div class="flex items-center justify-between">
+                                              <label
+                                                for={"progression-append-foreign-bass-octave-#{stage_index}"}
+                                                class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
                                               >
-                                                Relative
-                                              </button>
-                                              <button
-                                                type="button"
-                                                phx-click="set_specify_progression_transform_mode"
-                                                phx-value-index={stage_index}
-                                                phx-value-field="foreign_bass_mode"
-                                                phx-value-value="absolute"
-                                                class={[
-                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                                  append_chord["foreign_bass_mode"] == "absolute" &&
-                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                                  append_chord["foreign_bass_mode"] != "absolute" &&
-                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                                ]}
-                                              >
-                                                Absolute
-                                              </button>
+                                                Bass Octave
+                                              </label>
+                                              <span class="font-mono text-xs text-zinc-200">
+                                                {append_chord["foreign_bass_octave"]}
+                                              </span>
                                             </div>
-
-                                            <div class="space-y-1">
-                                              <div class="flex items-center justify-between">
-                                                <label
-                                                  for={"progression-append-foreign-bass-octave-#{stage_index}"}
-                                                  class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
-                                                >
-                                                  Bass Octave
-                                                </label>
-                                                <span class="font-mono text-xs text-zinc-200">
-                                                  {append_chord["foreign_bass_octave"]}
-                                                </span>
-                                              </div>
-                                              <input
-                                                id={"progression-append-foreign-bass-octave-#{stage_index}"}
-                                                name={"specify_progression[transforms][#{stage_index}][opts][chord][foreign_bass_octave]"}
-                                                type="number"
-                                                min={
-                                                  if append_chord["foreign_bass_mode"] == "relative",
-                                                    do: "0",
-                                                    else: "-1"
-                                                }
-                                                max="9"
-                                                step="1"
-                                                value={append_chord["foreign_bass_octave"]}
-                                                class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
-                                              />
-                                            </div>
+                                            <input
+                                              id={"progression-append-foreign-bass-octave-#{stage_index}"}
+                                              name={"specify_progression[transforms][#{stage_index}][opts][chord][foreign_bass_octave]"}
+                                              type="number"
+                                              min={
+                                                if append_chord["foreign_bass_mode"] == "relative",
+                                                  do: "0",
+                                                  else: "-1"
+                                              }
+                                              max="9"
+                                              step="1"
+                                              value={append_chord["foreign_bass_octave"]}
+                                              class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                                            />
                                           </div>
                                         </div>
                                       </div>
+                                    </div>
 
-                                      <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-4">
-                                        <div class="space-y-1 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                    <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-4">
+                                      <div class="space-y-1 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                        <div class="flex items-center justify-between">
+                                          <label
+                                            for={"progression-append-octave-slider-#{stage_index}"}
+                                            class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
+                                          >
+                                            Octave
+                                          </label>
+                                          <span class="font-mono text-xs text-zinc-200">{append_chord[
+                                            "octave"
+                                          ]}</span>
+                                        </div>
+                                        <input
+                                          id={"progression-append-octave-slider-#{stage_index}"}
+                                          name={"specify_progression[transforms][#{stage_index}][opts][chord][octave]"}
+                                          type="range"
+                                          min="-1"
+                                          max="9"
+                                          step="1"
+                                          value={append_chord["octave"]}
+                                          class="w-full accent-emerald-400"
+                                        />
+                                      </div>
+
+                                      <div class="mt-2 space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                        <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                          Inversion Control
+                                        </label>
+
+                                        <div class="space-y-1">
                                           <div class="flex items-center justify-between">
                                             <label
-                                              for={"progression-append-octave-slider-#{stage_index}"}
+                                              for={"progression-append-inversion-slider-#{stage_index}"}
                                               class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
                                             >
-                                              Octave
+                                              Inversion
                                             </label>
                                             <span class="font-mono text-xs text-zinc-200">{append_chord[
-                                              "octave"
+                                              "inversion"
                                             ]}</span>
                                           </div>
                                           <input
-                                            id={"progression-append-octave-slider-#{stage_index}"}
-                                            name={"specify_progression[transforms][#{stage_index}][opts][chord][octave]"}
+                                            id={"progression-append-inversion-slider-#{stage_index}"}
+                                            name={"specify_progression[transforms][#{stage_index}][opts][chord][inversion]"}
                                             type="range"
-                                            min="-1"
-                                            max="9"
+                                            min="-24"
+                                            max="24"
                                             step="1"
-                                            value={append_chord["octave"]}
+                                            value={append_chord["inversion"]}
                                             class="w-full accent-emerald-400"
                                           />
                                         </div>
 
-                                        <div class="mt-2 space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                        <div class="space-y-1">
                                           <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                                            Inversion Control
+                                            Inversion Tracking
                                           </label>
-
-                                          <div class="space-y-1">
-                                            <div class="flex items-center justify-between">
-                                              <label
-                                                for={"progression-append-inversion-slider-#{stage_index}"}
-                                                class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
-                                              >
-                                                Inversion
-                                              </label>
-                                              <span class="font-mono text-xs text-zinc-200">{append_chord[
-                                                "inversion"
-                                              ]}</span>
-                                            </div>
-                                            <input
-                                              id={"progression-append-inversion-slider-#{stage_index}"}
-                                              name={"specify_progression[transforms][#{stage_index}][opts][chord][inversion]"}
-                                              type="range"
-                                              min="-24"
-                                              max="24"
-                                              step="1"
-                                              value={append_chord["inversion"]}
-                                              class="w-full accent-emerald-400"
-                                            />
-                                          </div>
-
-                                          <div class="space-y-1">
-                                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                                              Inversion Tracking
-                                            </label>
-                                            <div class="grid grid-cols-2 gap-1">
-                                              <button
-                                                type="button"
-                                                phx-click="set_specify_progression_transform_mode"
-                                                phx-value-index={stage_index}
-                                                phx-value-field="inversion_resolution_mode"
-                                                phx-value-value="per_step_centered"
-                                                class={[
-                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                                  append_chord["inversion_resolution_mode"] ==
-                                                    "per_step_centered" &&
-                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                                  append_chord["inversion_resolution_mode"] !=
-                                                    "per_step_centered" &&
-                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                                ]}
-                                              >
-                                                Per-step centered
-                                              </button>
-                                              <button
-                                                type="button"
-                                                phx-click="set_specify_progression_transform_mode"
-                                                phx-value-index={stage_index}
-                                                phx-value-field="inversion_resolution_mode"
-                                                phx-value-value="anchor_then_wander"
-                                                class={[
-                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                                  append_chord["inversion_resolution_mode"] ==
-                                                    "anchor_then_wander" &&
-                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                                  append_chord["inversion_resolution_mode"] !=
-                                                    "anchor_then_wander" &&
-                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                                ]}
-                                              >
-                                                Anchor then wander
-                                              </button>
-                                            </div>
+                                          <div class="grid grid-cols-2 gap-1">
+                                            <button
+                                              type="button"
+                                              phx-click="set_specify_progression_transform_mode"
+                                              phx-value-index={stage_index}
+                                              phx-value-field="inversion_resolution_mode"
+                                              phx-value-value="per_step_centered"
+                                              class={[
+                                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                append_chord["inversion_resolution_mode"] ==
+                                                  "per_step_centered" &&
+                                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                append_chord["inversion_resolution_mode"] !=
+                                                  "per_step_centered" &&
+                                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                              ]}
+                                            >
+                                              Per-step centered
+                                            </button>
+                                            <button
+                                              type="button"
+                                              phx-click="set_specify_progression_transform_mode"
+                                              phx-value-index={stage_index}
+                                              phx-value-field="inversion_resolution_mode"
+                                              phx-value-value="anchor_then_wander"
+                                              class={[
+                                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                append_chord["inversion_resolution_mode"] ==
+                                                  "anchor_then_wander" &&
+                                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                append_chord["inversion_resolution_mode"] !=
+                                                  "anchor_then_wander" &&
+                                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                              ]}
+                                            >
+                                              Anchor then wander
+                                            </button>
                                           </div>
                                         </div>
+                                      </div>
 
-                                        <div class="mt-2 space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                      <div class="mt-2 space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                                        <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                          Voicing Control
+                                        </label>
+
+                                        <div class="space-y-1">
                                           <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                                            Voicing Control
+                                            Voicing Type
                                           </label>
-
-                                          <div class="space-y-1">
-                                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                                              Voicing Type
-                                            </label>
-                                            <div class="grid grid-cols-2 gap-1">
-                                              <button
-                                                type="button"
-                                                phx-click="set_specify_progression_transform_mode"
-                                                phx-value-index={stage_index}
-                                                phx-value-field="voicing_type"
-                                                phx-value-value="close"
-                                                class={[
-                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                                  append_chord["voicing_type"] == "close" &&
-                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                                  append_chord["voicing_type"] != "close" &&
-                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                                ]}
-                                              >
-                                                Close
-                                              </button>
-                                              <button
-                                                type="button"
-                                                phx-click="set_specify_progression_transform_mode"
-                                                phx-value-index={stage_index}
-                                                phx-value-field="voicing_type"
-                                                phx-value-value="open"
-                                                class={[
-                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                                  append_chord["voicing_type"] == "open" &&
-                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                                  append_chord["voicing_type"] != "open" &&
-                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                                ]}
-                                              >
-                                                Open
-                                              </button>
-                                            </div>
-                                          </div>
-
-                                          <div class="space-y-1 rounded-sm border border-zinc-700/70 bg-zinc-900/50 p-2">
-                                            <div class="flex items-center justify-between">
-                                              <label
-                                                for={"progression-append-voice-count-slider-#{stage_index}"}
-                                                class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
-                                              >
-                                                Voice Count
-                                              </label>
-                                              <span class="font-mono text-xs text-zinc-200">
-                                                {if append_chord["voice_count"] in [nil, ""],
-                                                  do: "Auto (min #{append_min_voice_count})",
-                                                  else: append_chord["voice_count"]}
-                                              </span>
-                                            </div>
-                                            <input
-                                              id={"progression-append-voice-count-slider-#{stage_index}"}
-                                              name={"specify_progression[transforms][#{stage_index}][opts][chord][voice_count]"}
-                                              type="range"
-                                              min={append_min_voice_count}
-                                              max="12"
-                                              step="1"
-                                              value={append_voice_count_slider_value}
-                                              class="w-full accent-emerald-400"
-                                            />
-                                            <div class="flex items-center justify-between">
-                                              <p class="font-mono text-[10px] text-zinc-500">
-                                                Minimum: {append_min_voice_count}
-                                              </p>
-                                              <button
-                                                type="button"
-                                                phx-click="set_specify_progression_transform_voice_count_auto"
-                                                phx-value-index={stage_index}
-                                                class={[
-                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] transition-colors duration-150",
-                                                  append_chord["voice_count"] in [nil, ""] &&
-                                                    "border-emerald-300 bg-emerald-400/20 text-emerald-100",
-                                                  append_chord["voice_count"] not in [nil, ""] &&
-                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-300 hover:border-zinc-500"
-                                                ]}
-                                              >
-                                                Auto/Min
-                                              </button>
-                                            </div>
-                                          </div>
-
-                                          <div class="space-y-1">
-                                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                                              Doubling
-                                            </label>
-                                            <div class="grid grid-cols-2 gap-1">
-                                              <button
-                                                :for={mode <- pad_chord_doubling_modes()}
-                                                type="button"
-                                                phx-click="set_specify_progression_transform_mode"
-                                                phx-value-index={stage_index}
-                                                phx-value-field="doubling"
-                                                phx-value-value={mode.value}
-                                                class={[
-                                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                                  append_chord["doubling"] == mode.value &&
-                                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                                  append_chord["doubling"] != mode.value &&
-                                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                                ]}
-                                              >
-                                                {mode.label}
-                                              </button>
-                                            </div>
+                                          <div class="grid grid-cols-2 gap-1">
+                                            <button
+                                              type="button"
+                                              phx-click="set_specify_progression_transform_mode"
+                                              phx-value-index={stage_index}
+                                              phx-value-field="voicing_type"
+                                              phx-value-value="close"
+                                              class={[
+                                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                append_chord["voicing_type"] == "close" &&
+                                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                append_chord["voicing_type"] != "close" &&
+                                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                              ]}
+                                            >
+                                              Close
+                                            </button>
+                                            <button
+                                              type="button"
+                                              phx-click="set_specify_progression_transform_mode"
+                                              phx-value-index={stage_index}
+                                              phx-value-field="voicing_type"
+                                              phx-value-value="open"
+                                              class={[
+                                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                append_chord["voicing_type"] == "open" &&
+                                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                append_chord["voicing_type"] != "open" &&
+                                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                              ]}
+                                            >
+                                              Open
+                                            </button>
                                           </div>
                                         </div>
-                                      </div>
-                                    </div>
 
-                                    <div class="ui-radius-table space-y-3 border border-zinc-700/60 bg-black/30 p-3">
-                                      <div class="flex items-center justify-between gap-2">
-                                        <div class="min-w-0">
-                                          <p class="truncate font-mono text-xs text-zinc-100">
-                                            <%= case pad_chord_spec_from_values(append_chord) do %>
-                                              <% {:ok, chord_spec} -> %>
-                                                {ChordSpec.symbol_label(chord_spec)}
-                                              <% _ -> %>
-                                                Preview unavailable
-                                            <% end %>
-                                          </p>
+                                        <div class="space-y-1 rounded-sm border border-zinc-700/70 bg-zinc-900/50 p-2">
+                                          <div class="flex items-center justify-between">
+                                            <label
+                                              for={"progression-append-voice-count-slider-#{stage_index}"}
+                                              class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
+                                            >
+                                              Voice Count
+                                            </label>
+                                            <span class="font-mono text-xs text-zinc-200">
+                                              {if append_chord["voice_count"] in [nil, ""],
+                                                do: "Auto (min #{append_min_voice_count})",
+                                                else: append_chord["voice_count"]}
+                                            </span>
+                                          </div>
+                                          <input
+                                            id={"progression-append-voice-count-slider-#{stage_index}"}
+                                            name={"specify_progression[transforms][#{stage_index}][opts][chord][voice_count]"}
+                                            type="range"
+                                            min={append_min_voice_count}
+                                            max="12"
+                                            step="1"
+                                            value={append_voice_count_slider_value}
+                                            class="w-full accent-emerald-400"
+                                          />
+                                          <div class="flex items-center justify-between">
+                                            <p class="font-mono text-[10px] text-zinc-500">
+                                              Minimum: {append_min_voice_count}
+                                            </p>
+                                            <button
+                                              type="button"
+                                              phx-click="set_specify_progression_transform_voice_count_auto"
+                                              phx-value-index={stage_index}
+                                              class={[
+                                                "rounded-sm border px-2 py-1 font-mono text-[10px] transition-colors duration-150",
+                                                append_chord["voice_count"] in [nil, ""] &&
+                                                  "border-emerald-300 bg-emerald-400/20 text-emerald-100",
+                                                append_chord["voice_count"] not in [nil, ""] &&
+                                                  "border-zinc-700 bg-zinc-900/80 text-zinc-300 hover:border-zinc-500"
+                                              ]}
+                                            >
+                                              Auto/Min
+                                            </button>
+                                          </div>
                                         </div>
 
-                                        <button
-                                          type="button"
-                                          phx-click="play_specify_progression_append_transform_chord"
-                                          phx-value-index={stage_index}
-                                          disabled={append_preview_notes == []}
-                                          class="rounded-sm border border-emerald-300 bg-emerald-400/20 px-3 py-1.5 font-mono text-xs font-semibold text-emerald-100 transition-colors duration-150 enabled:hover:bg-emerald-400/30 disabled:cursor-not-allowed disabled:opacity-40"
-                                        >
-                                          Play Chord
-                                        </button>
-                                      </div>
-
-                                      <div class="space-y-2">
-                                        <div class="flex items-center justify-between gap-3 font-mono text-[11px] text-zinc-300">
-                                          <label
-                                            for={"progression-append-range-min-slider-#{stage_index}"}
-                                            class="text-zinc-300"
-                                          >
-                                            Register
+                                        <div class="space-y-1">
+                                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                                            Doubling
                                           </label>
-                                          <div class="grid grid-cols-3 gap-3 text-right">
-                                            <span>{pad_chord_slider_note_text(
-                                              append_chord,
-                                              "range_min",
-                                              21
-                                            )}</span>
-                                            <span>{pad_chord_slider_note_text(
-                                              append_chord,
-                                              "center_note",
-                                              60
-                                            )}</span>
-                                            <span>{pad_chord_slider_note_text(
-                                              append_chord,
-                                              "range_max",
-                                              108
-                                            )}</span>
-                                          </div>
-                                        </div>
-
-                                        <div class="register-slider-shell relative h-8">
-                                          <div class="absolute inset-y-0 left-[0.5682%] right-[0.5682%]">
-                                            <div class="pointer-events-none absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 rounded bg-zinc-700/70">
-                                            </div>
-                                            <div
-                                              class="pointer-events-none absolute top-1/2 h-2 -translate-y-1/2 rounded bg-emerald-300/55"
-                                              style={
-                                                "left: #{pad_chord_slider_note_percent(append_chord, "range_min", 21)}%; width: #{pad_chord_slider_range_width_percent(append_chord)}%;"
-                                              }
+                                          <div class="grid grid-cols-2 gap-1">
+                                            <button
+                                              :for={mode <- pad_chord_doubling_modes()}
+                                              type="button"
+                                              phx-click="set_specify_progression_transform_mode"
+                                              phx-value-index={stage_index}
+                                              phx-value-field="doubling"
+                                              phx-value-value={mode.value}
+                                              class={[
+                                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                                append_chord["doubling"] == mode.value &&
+                                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                                append_chord["doubling"] != mode.value &&
+                                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                              ]}
                                             >
-                                            </div>
-                                            <div
-                                              class="pointer-events-none absolute top-1/2 z-10 h-4 w-1.5 -translate-y-1/2 rounded bg-emerald-500"
-                                              style={"left: calc(#{pad_chord_slider_note_percent(append_chord, "center_note", 60)}% - 0.1875rem);"}
-                                            >
-                                            </div>
-
-                                            <input
-                                              id={"progression-append-range-min-slider-#{stage_index}"}
-                                              name={"specify_progression[transforms][#{stage_index}][opts][chord][range_min]"}
-                                              type="range"
-                                              min="21"
-                                              max="108"
-                                              step="1"
-                                              value={
-                                                pad_chord_slider_note_value(
-                                                  append_chord,
-                                                  "range_min",
-                                                  21
-                                                )
-                                              }
-                                              class="register-range-input register-range-min absolute inset-0"
-                                            />
-                                            <input
-                                              id={"progression-append-center-note-slider-#{stage_index}"}
-                                              name={"specify_progression[transforms][#{stage_index}][opts][chord][center_note]"}
-                                              type="range"
-                                              min="21"
-                                              max="108"
-                                              step="1"
-                                              value={
-                                                pad_chord_slider_note_value(
-                                                  append_chord,
-                                                  "center_note",
-                                                  60
-                                                )
-                                              }
-                                              class="register-range-input register-range-center absolute inset-0"
-                                            />
-                                            <input
-                                              id={"progression-append-range-max-slider-#{stage_index}"}
-                                              name={"specify_progression[transforms][#{stage_index}][opts][chord][range_max]"}
-                                              type="range"
-                                              min="21"
-                                              max="108"
-                                              step="1"
-                                              value={
-                                                pad_chord_slider_note_value(
-                                                  append_chord,
-                                                  "range_max",
-                                                  108
-                                                )
-                                              }
-                                              class="register-range-input register-range-max absolute inset-0"
-                                            />
+                                              {mode.label}
+                                            </button>
                                           </div>
                                         </div>
                                       </div>
-
-                                      <MenschWeb.FullPianoKeyboard.keyboard
-                                        id={"specify-progression-append-preview-#{stage_index}"}
-                                        keys={
-                                          pad_chord_preview_keyboard_keys(
-                                            append_chord,
-                                            append_preview
-                                          )
-                                        }
-                                        height_class="h-36"
-                                        color_mode={:dark}
-                                      />
                                     </div>
                                   </div>
-                                <% end %>
 
-                                <%= if transform_id == "append_scale_generated_chords" do %>
-                                  <% family_options =
-                                    source_scale_family_options(@scale_families, opts) %>
-                                  <% mode_options = source_scale_mode_options(@scale_families, opts) %>
-                                  <% strategy_options =
-                                    source_strategy_options(@chord_strategies, opts) %>
-                                  <% shape_options = source_shape_options(@chord_strategies, opts) %>
-                                  <div class="mt-2 grid gap-2 md:grid-cols-2">
-                                    <input
-                                      type="text"
-                                      name={"specify_progression[transforms][#{stage_index}][opts][tonic]"}
-                                      value={Map.get(opts, "tonic", "c")}
-                                      placeholder="Tonic"
-                                      class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
-                                    />
-                                    <select
-                                      name={"specify_progression[transforms][#{stage_index}][opts][family]"}
-                                      class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
-                                    >
-                                      <option
-                                        :for={item <- family_options}
-                                        value={item.value}
-                                        selected={item.selected}
-                                      >
-                                        {item.label}
-                                      </option>
-                                    </select>
-                                    <select
-                                      name={"specify_progression[transforms][#{stage_index}][opts][scale_mode]"}
-                                      class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
-                                    >
-                                      <option
-                                        :for={item <- mode_options}
-                                        value={item.value}
-                                        selected={item.selected}
-                                      >
-                                        {item.label}
-                                      </option>
-                                    </select>
-                                    <select
-                                      name={"specify_progression[transforms][#{stage_index}][opts][strategy]"}
-                                      class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
-                                    >
-                                      <option
-                                        :for={item <- strategy_options}
-                                        value={item.value}
-                                        selected={item.selected}
-                                      >
-                                        {item.label}
-                                      </option>
-                                    </select>
-                                    <select
-                                      name={"specify_progression[transforms][#{stage_index}][opts][shape]"}
-                                      class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100 md:col-span-2"
-                                    >
-                                      <option
-                                        :for={item <- shape_options}
-                                        value={item.value}
-                                        selected={item.selected}
-                                      >
-                                        {item.label}
-                                      </option>
-                                    </select>
-                                  </div>
-                                <% end %>
+                                  <div class="ui-radius-table space-y-3 border border-zinc-700/60 bg-black/30 p-3">
+                                    <div class="flex items-center justify-between gap-2">
+                                      <div class="min-w-0">
+                                        <p class="truncate font-mono text-xs text-zinc-100">
+                                          <%= case pad_chord_spec_from_values(append_chord) do %>
+                                            <% {:ok, chord_spec} -> %>
+                                              {ChordSpec.symbol_label(chord_spec)}
+                                            <% _ -> %>
+                                              Preview unavailable
+                                          <% end %>
+                                        </p>
+                                      </div>
 
-                                <%= if transform_id == "transpose_all" do %>
-                                  <label class="mt-2 block space-y-1">
-                                    <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">Semitones</span>
-                                    <input
-                                      type="number"
-                                      name={"specify_progression[transforms][#{stage_index}][opts][semitones]"}
-                                      value={Map.get(opts, "semitones", 12)}
-                                      class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
-                                    />
-                                  </label>
-                                <% end %>
-
-                                <%= if transform_id == "ensure_bass_ascending" do %>
-                                  <label class="mt-2 inline-flex items-center gap-2 font-mono text-xs text-zinc-200">
-                                    <input
-                                      type="checkbox"
-                                      name={"specify_progression[transforms][#{stage_index}][opts][include_foreign_bass]"}
-                                      value="true"
-                                      checked={
-                                        Map.get(opts, "include_foreign_bass", false) in [
-                                          true,
-                                          "true",
-                                          "1",
-                                          1,
-                                          "on"
-                                        ]
-                                      }
-                                      class="size-3 rounded border border-zinc-700 bg-zinc-950 text-cyan-400"
-                                    /> Include Foreign Bass
-                                  </label>
-                                <% end %>
-
-                                <%= if transform_id == "reorder_chord_progression" do %>
-                                  <% order =
-                                    normalize_reorder_order(
-                                      Map.get(opts, "order", []),
-                                      length(stage_progression.chords)
-                                    ) %>
-                                  <div class="mt-2 space-y-2">
-                                    <div
-                                      :for={
-                                        {chord_spec, position} <-
-                                          Enum.with_index(
-                                            Enum.map(order, &Enum.at(stage_progression.chords, &1))
-                                          )
-                                      }
-                                      :if={is_struct(chord_spec, ChordSpec)}
-                                      class="flex items-center gap-2 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2"
-                                    >
-                                      <span class="w-6 text-center font-mono text-xs text-zinc-400">{position +
-                                        1}</span>
-                                      <span class="min-w-0 flex-1 truncate font-mono text-xs text-zinc-100">{ChordSpec.symbol_label(
-                                        chord_spec
-                                      )}</span>
                                       <button
                                         type="button"
-                                        phx-click="move_specify_progression_reorder_chord"
+                                        phx-click="play_specify_progression_append_transform_chord"
                                         phx-value-index={stage_index}
-                                        phx-value-position={position}
-                                        phx-value-direction="up"
-                                        disabled={position == 0}
-                                        class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 enabled:hover:border-zinc-500 disabled:opacity-40"
-                                      >Up</button>
-                                      <button
-                                        type="button"
-                                        phx-click="move_specify_progression_reorder_chord"
-                                        phx-value-index={stage_index}
-                                        phx-value-position={position}
-                                        phx-value-direction="down"
-                                        disabled={position == length(order) - 1}
-                                        class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 enabled:hover:border-zinc-500 disabled:opacity-40"
-                                      >Down</button>
-                                    </div>
-                                  </div>
-                                <% end %>
-
-                                <%= if transform_id == "delete_chords_from_progression" do %>
-                                  <% deleted_indices =
-                                    normalize_deleted_indices(
-                                      Map.get(opts, "deleted_indices", []),
-                                      length(stage_progression.chords)
-                                    ) %>
-                                  <div class="mt-2 space-y-2">
-                                    <div
-                                      :for={
-                                        {chord_spec, chord_idx} <-
-                                          Enum.with_index(stage_progression.chords)
-                                      }
-                                      class={[
-                                        "flex items-center gap-2 rounded-sm border p-2",
-                                        chord_idx in deleted_indices &&
-                                          "border-rose-700/70 bg-rose-950/20",
-                                        chord_idx not in deleted_indices &&
-                                          "border-zinc-700/70 bg-zinc-950/70"
-                                      ]}
-                                    >
-                                      <span class="w-6 text-center font-mono text-xs text-zinc-400">{chord_idx +
-                                        1}</span>
-                                      <span class="min-w-0 flex-1 truncate font-mono text-xs text-zinc-100">{ChordSpec.symbol_label(
-                                        chord_spec
-                                      )}</span>
-                                      <button
-                                        type="button"
-                                        phx-click="toggle_specify_progression_delete_chord"
-                                        phx-value-index={stage_index}
-                                        phx-value-chord_index={chord_idx}
-                                        class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 hover:border-zinc-400"
+                                        disabled={append_preview_notes == []}
+                                        class="rounded-sm border border-emerald-300 bg-emerald-400/20 px-3 py-1.5 font-mono text-xs font-semibold text-emerald-100 transition-colors duration-150 enabled:hover:bg-emerald-400/30 disabled:cursor-not-allowed disabled:opacity-40"
                                       >
-                                        <%= if chord_idx in deleted_indices do %>
-                                          Keep
-                                        <% else %>
-                                          Delete
-                                        <% end %>
+                                        Play Chord
                                       </button>
                                     </div>
+
+                                    <div class="space-y-2">
+                                      <div class="flex items-center justify-between gap-3 font-mono text-[11px] text-zinc-300">
+                                        <label
+                                          for={"progression-append-range-min-slider-#{stage_index}"}
+                                          class="text-zinc-300"
+                                        >
+                                          Register
+                                        </label>
+                                        <div class="grid grid-cols-3 gap-3 text-right">
+                                          <span>{pad_chord_slider_note_text(
+                                            append_chord,
+                                            "range_min",
+                                            21
+                                          )}</span>
+                                          <span>{pad_chord_slider_note_text(
+                                            append_chord,
+                                            "center_note",
+                                            60
+                                          )}</span>
+                                          <span>{pad_chord_slider_note_text(
+                                            append_chord,
+                                            "range_max",
+                                            108
+                                          )}</span>
+                                        </div>
+                                      </div>
+
+                                      <div class="register-slider-shell relative h-8">
+                                        <div class="absolute inset-y-0 left-[0.5682%] right-[0.5682%]">
+                                          <div class="pointer-events-none absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 rounded bg-zinc-700/70">
+                                          </div>
+                                          <div
+                                            class="pointer-events-none absolute top-1/2 h-2 -translate-y-1/2 rounded bg-emerald-300/55"
+                                            style={
+                                                "left: #{pad_chord_slider_note_percent(append_chord, "range_min", 21)}%; width: #{pad_chord_slider_range_width_percent(append_chord)}%;"
+                                              }
+                                          >
+                                          </div>
+                                          <div
+                                            class="pointer-events-none absolute top-1/2 z-10 h-4 w-1.5 -translate-y-1/2 rounded bg-emerald-500"
+                                            style={"left: calc(#{pad_chord_slider_note_percent(append_chord, "center_note", 60)}% - 0.1875rem);"}
+                                          >
+                                          </div>
+
+                                          <input
+                                            id={"progression-append-range-min-slider-#{stage_index}"}
+                                            name={"specify_progression[transforms][#{stage_index}][opts][chord][range_min]"}
+                                            type="range"
+                                            min="21"
+                                            max="108"
+                                            step="1"
+                                            value={
+                                              pad_chord_slider_note_value(
+                                                append_chord,
+                                                "range_min",
+                                                21
+                                              )
+                                            }
+                                            class="register-range-input register-range-min absolute inset-0"
+                                          />
+                                          <input
+                                            id={"progression-append-center-note-slider-#{stage_index}"}
+                                            name={"specify_progression[transforms][#{stage_index}][opts][chord][center_note]"}
+                                            type="range"
+                                            min="21"
+                                            max="108"
+                                            step="1"
+                                            value={
+                                              pad_chord_slider_note_value(
+                                                append_chord,
+                                                "center_note",
+                                                60
+                                              )
+                                            }
+                                            class="register-range-input register-range-center absolute inset-0"
+                                          />
+                                          <input
+                                            id={"progression-append-range-max-slider-#{stage_index}"}
+                                            name={"specify_progression[transforms][#{stage_index}][opts][chord][range_max]"}
+                                            type="range"
+                                            min="21"
+                                            max="108"
+                                            step="1"
+                                            value={
+                                              pad_chord_slider_note_value(
+                                                append_chord,
+                                                "range_max",
+                                                108
+                                              )
+                                            }
+                                            class="register-range-input register-range-max absolute inset-0"
+                                          />
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <MenschWeb.FullPianoKeyboard.keyboard
+                                      id={"specify-progression-append-preview-#{stage_index}"}
+                                      keys={
+                                        pad_chord_preview_keyboard_keys(
+                                          append_chord,
+                                          append_preview
+                                        )
+                                      }
+                                      height_class="h-36"
+                                      color_mode={:dark}
+                                    />
                                   </div>
-                                <% end %>
-                              </div>
-                            <% end %>
-                          </div>
+                                </div>
+                              <% end %>
+
+                              <%= if transform_id == "append_scale_generated_chords" do %>
+                                <% family_options =
+                                  source_scale_family_options(@scale_families, opts) %>
+                                <% mode_options = source_scale_mode_options(@scale_families, opts) %>
+                                <% strategy_options =
+                                  source_strategy_options(@chord_strategies, opts) %>
+                                <% shape_options = source_shape_options(@chord_strategies, opts) %>
+                                <div class="mt-2 grid gap-2 md:grid-cols-2">
+                                  <input
+                                    type="text"
+                                    name={"specify_progression[transforms][#{stage_index}][opts][tonic]"}
+                                    value={Map.get(opts, "tonic", "c")}
+                                    placeholder="Tonic"
+                                    class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
+                                  />
+                                  <select
+                                    name={"specify_progression[transforms][#{stage_index}][opts][family]"}
+                                    class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
+                                  >
+                                    <option
+                                      :for={item <- family_options}
+                                      value={item.value}
+                                      selected={item.selected}
+                                    >
+                                      {item.label}
+                                    </option>
+                                  </select>
+                                  <select
+                                    name={"specify_progression[transforms][#{stage_index}][opts][scale_mode]"}
+                                    class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
+                                  >
+                                    <option
+                                      :for={item <- mode_options}
+                                      value={item.value}
+                                      selected={item.selected}
+                                    >
+                                      {item.label}
+                                    </option>
+                                  </select>
+                                  <select
+                                    name={"specify_progression[transforms][#{stage_index}][opts][strategy]"}
+                                    class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
+                                  >
+                                    <option
+                                      :for={item <- strategy_options}
+                                      value={item.value}
+                                      selected={item.selected}
+                                    >
+                                      {item.label}
+                                    </option>
+                                  </select>
+                                  <select
+                                    name={"specify_progression[transforms][#{stage_index}][opts][shape]"}
+                                    class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100 md:col-span-2"
+                                  >
+                                    <option
+                                      :for={item <- shape_options}
+                                      value={item.value}
+                                      selected={item.selected}
+                                    >
+                                      {item.label}
+                                    </option>
+                                  </select>
+                                </div>
+                              <% end %>
+
+                              <%= if transform_id == "transpose_all" do %>
+                                <label class="mt-2 block space-y-1">
+                                  <span class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">Semitones</span>
+                                  <input
+                                    type="number"
+                                    name={"specify_progression[transforms][#{stage_index}][opts][semitones]"}
+                                    value={Map.get(opts, "semitones", 12)}
+                                    class="w-full rounded-sm border border-zinc-700 bg-zinc-950/60 px-2 py-1 font-mono text-xs text-zinc-100"
+                                  />
+                                </label>
+                              <% end %>
+
+                              <%= if transform_id == "ensure_bass_ascending" do %>
+                                <label class="mt-2 inline-flex items-center gap-2 font-mono text-xs text-zinc-200">
+                                  <input
+                                    type="checkbox"
+                                    name={"specify_progression[transforms][#{stage_index}][opts][include_foreign_bass]"}
+                                    value="true"
+                                    checked={
+                                      Map.get(opts, "include_foreign_bass", false) in [
+                                        true,
+                                        "true",
+                                        "1",
+                                        1,
+                                        "on"
+                                      ]
+                                    }
+                                    class="size-3 rounded border border-zinc-700 bg-zinc-950 text-cyan-400"
+                                  /> Include Foreign Bass
+                                </label>
+                              <% end %>
+
+                              <%= if transform_id == "reorder_chord_progression" do %>
+                                <% order =
+                                  normalize_reorder_order(
+                                    Map.get(opts, "order", []),
+                                    length(stage_progression.chords)
+                                  ) %>
+                                <div class="mt-2 space-y-2">
+                                  <div
+                                    :for={
+                                      {chord_spec, position} <-
+                                        Enum.with_index(
+                                          Enum.map(order, &Enum.at(stage_progression.chords, &1))
+                                        )
+                                    }
+                                    :if={is_struct(chord_spec, ChordSpec)}
+                                    class="flex items-center gap-2 rounded-sm border border-zinc-700/70 bg-zinc-950/70 p-2"
+                                  >
+                                    <span class="w-6 text-center font-mono text-xs text-zinc-400">{position +
+                                      1}</span>
+                                    <span class="min-w-0 flex-1 truncate font-mono text-xs text-zinc-100">{ChordSpec.symbol_label(
+                                      chord_spec
+                                    )}</span>
+                                    <button
+                                      type="button"
+                                      phx-click="move_specify_progression_reorder_chord"
+                                      phx-value-index={stage_index}
+                                      phx-value-position={position}
+                                      phx-value-direction="up"
+                                      disabled={position == 0}
+                                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 enabled:hover:border-zinc-500 disabled:opacity-40"
+                                    >Up</button>
+                                    <button
+                                      type="button"
+                                      phx-click="move_specify_progression_reorder_chord"
+                                      phx-value-index={stage_index}
+                                      phx-value-position={position}
+                                      phx-value-direction="down"
+                                      disabled={position == length(order) - 1}
+                                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 enabled:hover:border-zinc-500 disabled:opacity-40"
+                                    >Down</button>
+                                  </div>
+                                </div>
+                              <% end %>
+
+                              <%= if transform_id == "delete_chords_from_progression" do %>
+                                <% deleted_indices =
+                                  normalize_deleted_indices(
+                                    Map.get(opts, "deleted_indices", []),
+                                    length(stage_progression.chords)
+                                  ) %>
+                                <div class="mt-2 space-y-2">
+                                  <div
+                                    :for={
+                                      {chord_spec, chord_idx} <-
+                                        Enum.with_index(stage_progression.chords)
+                                    }
+                                    class={[
+                                      "flex items-center gap-2 rounded-sm border p-2",
+                                      chord_idx in deleted_indices &&
+                                        "border-rose-700/70 bg-rose-950/20",
+                                      chord_idx not in deleted_indices &&
+                                        "border-zinc-700/70 bg-zinc-950/70"
+                                    ]}
+                                  >
+                                    <span class="w-6 text-center font-mono text-xs text-zinc-400">{chord_idx +
+                                      1}</span>
+                                    <span class="min-w-0 flex-1 truncate font-mono text-xs text-zinc-100">{ChordSpec.symbol_label(
+                                      chord_spec
+                                    )}</span>
+                                    <button
+                                      type="button"
+                                      phx-click="toggle_specify_progression_delete_chord"
+                                      phx-value-index={stage_index}
+                                      phx-value-chord_index={chord_idx}
+                                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 hover:border-zinc-400"
+                                    >
+                                      <%= if chord_idx in deleted_indices do %>
+                                        Keep
+                                      <% else %>
+                                        Delete
+                                      <% end %>
+                                    </button>
+                                  </div>
+                                </div>
+                              <% end %>
+                            </div>
+                          <% end %>
                         </div>
-                      <% {:error, reason} -> %>
-                        <p class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-2 font-mono text-[11px] text-rose-100">
-                          Pipeline error: {format_specify_progression_reason(reason)}
-                        </p>
-                    <% end %>
-
-                    <div class="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        phx-click="close_specify_progression_modal"
-                        class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              </div>
-            <% end %>
-
-            <%= if @show_specify_pad_chord_modal do %>
-              <% pad_values = pad_chord_form_values(@specify_pad_chord_form) %>
-              <% min_voice_count = pad_chord_minimum_voice_count(pad_values) %>
-              <% voice_count_slider_value = pad_chord_voice_count_slider_value(pad_values) %>
-              <% pad_preview = pad_chord_preview_result(pad_values) %>
-              <% pad_preview_notes = pad_chord_preview_notes(pad_preview) %>
-              <div class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4">
-                <div class="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h4 class="font-mono text-sm text-zinc-100">
-                        {pad_chord_modal_title(assigns)}
-                      </h4>
-                      <p class="mt-1 font-mono text-xs text-zinc-400">
-                        {selection_scope_label(current_selection_scope(assigns))}
+                      </div>
+                    <% {:error, reason} -> %>
+                      <p class="rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-2 font-mono text-[11px] text-rose-100">
+                        Pipeline error: {format_specify_progression_reason(reason)}
                       </p>
-                    </div>
+                  <% end %>
 
+                  <div class="flex items-center justify-end gap-2">
                     <button
-                      id="specify-pad-chord-modal-close"
                       type="button"
-                      phx-click="close_specify_pad_chord_modal"
-                      class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
+                      phx-click="close_specify_progression_modal"
+                      class="rounded-sm border border-zinc-600 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
                     >
-                      Close
+                      Cancel
                     </button>
                   </div>
+                </form>
+              </div>
+            </div>
+          <% end %>
 
-                  <p
-                    :if={is_binary(@specify_pad_chord_error) and @specify_pad_chord_error != ""}
-                    class="mt-3 rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 font-mono text-[11px] text-rose-100"
+          <%= if @show_specify_pad_chord_modal do %>
+            <% pad_values = pad_chord_form_values(@specify_pad_chord_form) %>
+            <% min_voice_count = pad_chord_minimum_voice_count(pad_values) %>
+            <% voice_count_slider_value = pad_chord_voice_count_slider_value(pad_values) %>
+            <% pad_preview = pad_chord_preview_result(pad_values) %>
+            <% pad_preview_notes = pad_chord_preview_notes(pad_preview) %>
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4">
+              <div class="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 class="font-mono text-sm text-zinc-100">
+                      {pad_chord_modal_title(assigns)}
+                    </h4>
+                    <p class="mt-1 font-mono text-xs text-zinc-400">
+                      {selection_scope_label(current_selection_scope(assigns))}
+                    </p>
+                  </div>
+
+                  <button
+                    id="specify-pad-chord-modal-close"
+                    type="button"
+                    phx-click="close_specify_pad_chord_modal"
+                    class="rounded-sm border border-zinc-600 px-2 py-1 font-mono text-[11px] text-zinc-200 transition-colors duration-150 hover:border-zinc-400"
                   >
-                    {@specify_pad_chord_error}
-                  </p>
+                    Close
+                  </button>
+                </div>
 
-                  <.form
-                    for={@specify_pad_chord_form}
-                    id="specify-pad-chord-form"
-                    phx-change="specify_pad_chord_change"
-                    phx-submit="submit_specify_pad_chord"
-                    class="mt-3 space-y-4"
-                  >
-                    <input type="hidden" name="pad_chord[root]" value={pad_values["root"]} />
-                    <input type="hidden" name="pad_chord[quality]" value={pad_values["quality"]} />
-                    <input
-                      type="hidden"
-                      name="pad_chord[foreign_bass_pitch_class]"
-                      value={pad_values["foreign_bass_pitch_class"]}
-                    />
-                    <input
-                      type="hidden"
-                      name="pad_chord[foreign_bass_mode]"
-                      value={pad_values["foreign_bass_mode"]}
-                    />
-                    <input
-                      type="hidden"
-                      name="pad_chord[inversion_resolution_mode]"
-                      value={pad_values["inversion_resolution_mode"]}
-                    />
-                    <input type="hidden" name="pad_chord[doubling]" value={pad_values["doubling"]} />
-                    <input
-                      type="hidden"
-                      name="pad_chord[voicing_type]"
-                      value={pad_values["voicing_type"]}
-                    />
+                <p
+                  :if={is_binary(@specify_pad_chord_error) and @specify_pad_chord_error != ""}
+                  class="mt-3 rounded-sm border border-rose-700/80 bg-rose-900/20 px-2 py-1.5 font-mono text-[11px] text-rose-100"
+                >
+                  {@specify_pad_chord_error}
+                </p>
 
-                    <div class="grid gap-4 lg:grid-cols-3">
-                      <div class="ui-radius-table space-y-3 border border-zinc-700/60 bg-black/30 p-4">
-                        <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-3">
-                          <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                            Harmonic Identity
-                          </h3>
-                          <p class="font-mono text-[11px] text-zinc-300">
-                            {pad_chord_identity_summary(pad_values)}
-                          </p>
+                <.form
+                  for={@specify_pad_chord_form}
+                  id="specify-pad-chord-form"
+                  phx-change="specify_pad_chord_change"
+                  phx-submit="submit_specify_pad_chord"
+                  class="mt-3 space-y-4"
+                >
+                  <input type="hidden" name="pad_chord[root]" value={pad_values["root"]} />
+                  <input type="hidden" name="pad_chord[quality]" value={pad_values["quality"]} />
+                  <input
+                    type="hidden"
+                    name="pad_chord[foreign_bass_pitch_class]"
+                    value={pad_values["foreign_bass_pitch_class"]}
+                  />
+                  <input
+                    type="hidden"
+                    name="pad_chord[foreign_bass_mode]"
+                    value={pad_values["foreign_bass_mode"]}
+                  />
+                  <input
+                    type="hidden"
+                    name="pad_chord[inversion_resolution_mode]"
+                    value={pad_values["inversion_resolution_mode"]}
+                  />
+                  <input type="hidden" name="pad_chord[doubling]" value={pad_values["doubling"]} />
+                  <input
+                    type="hidden"
+                    name="pad_chord[voicing_type]"
+                    value={pad_values["voicing_type"]}
+                  />
+
+                  <div class="grid gap-4 lg:grid-cols-3">
+                    <div class="ui-radius-table space-y-3 border border-zinc-700/60 bg-black/30 p-4">
+                      <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-3">
+                        <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                          Harmonic Identity
+                        </h3>
+                        <p class="font-mono text-[11px] text-zinc-300">
+                          {pad_chord_identity_summary(pad_values)}
+                        </p>
+                      </div>
+
+                      <div class="space-y-3">
+                        <MenschWeb.PitchClassKeyboard.mini
+                          id="pad-chord-root-pitch-class-keyboard"
+                          label="Root"
+                          event="set_pad_chord_root_pitch_class"
+                          selected_key={pad_chord_selected_root_keyboard_key(pad_values)}
+                          selected_key_color="#9bf25a"
+                        />
+
+                        <div class="space-y-1">
+                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">Quality</label>
+                          <div class="rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                            <div class="mb-1 grid grid-cols-5 gap-1">
+                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Major</span>
+                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Minor</span>
+                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dominant</span>
+                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Suspended</span>
+                              <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dim/Aug</span>
+                            </div>
+
+                            <div class="grid grid-cols-5 grid-rows-6 gap-1">
+                              <button
+                                :for={tile <- pad_chord_quality_tiles()}
+                                type="button"
+                                phx-click="set_pad_chord_quality"
+                                phx-value-quality={tile.value}
+                                class={[
+                                  "h-9 rounded-md border font-mono text-[10px] font-semibold transition-colors duration-150",
+                                  tile.position,
+                                  pad_values["quality"] == tile.value &&
+                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                  pad_values["quality"] != tile.value &&
+                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                                ]}
+                                title={tile.value}
+                              >
+                                {tile.label}
+                              </button>
+                            </div>
+                          </div>
                         </div>
+                      </div>
 
-                        <div class="space-y-3">
-                          <MenschWeb.PitchClassKeyboard.mini
-                            id="pad-chord-root-pitch-class-keyboard"
-                            label="Root"
-                            event="set_pad_chord_root_pitch_class"
-                            selected_key={pad_chord_selected_root_keyboard_key(pad_values)}
-                            selected_key_color="#9bf25a"
-                          />
+                      <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                        <MenschWeb.PitchClassKeyboard.mini
+                          id="pad-chord-foreign-bass-pitch-class-keyboard"
+                          label="Foreign Bass Pitch"
+                          event="set_pad_chord_foreign_bass_pitch_class"
+                          selected_key={pad_chord_selected_foreign_bass_keyboard_key(pad_values)}
+                          selected_key_color="#ff4d6d"
+                          header_action={true}
+                          header_action_label="No Foreign Bass"
+                          header_action_value=""
+                          clear_label="No Foreign Bass"
+                        />
+                      </div>
+                    </div>
+
+                    <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-4">
+                      <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                        <div class="space-y-2">
+                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                            Bass Placement
+                          </label>
+                          <div class="grid grid-cols-2 gap-1">
+                            <button
+                              type="button"
+                              phx-click="set_pad_chord_foreign_bass_mode"
+                              phx-value-mode="relative"
+                              class={[
+                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                pad_values["foreign_bass_mode"] == "relative" &&
+                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                pad_values["foreign_bass_mode"] != "relative" &&
+                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                              ]}
+                            >
+                              Relative
+                            </button>
+                            <button
+                              type="button"
+                              phx-click="set_pad_chord_foreign_bass_mode"
+                              phx-value-mode="absolute"
+                              class={[
+                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                pad_values["foreign_bass_mode"] == "absolute" &&
+                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                pad_values["foreign_bass_mode"] != "absolute" &&
+                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                              ]}
+                            >
+                              Absolute
+                            </button>
+                          </div>
 
                           <div class="space-y-1">
-                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">Quality</label>
-                            <div class="rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
-                              <div class="mb-1 grid grid-cols-5 gap-1">
-                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Major</span>
-                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Minor</span>
-                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dominant</span>
-                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Suspended</span>
-                                <span class="px-1 font-mono text-[9px] uppercase tracking-wide text-zinc-500">Dim/Aug</span>
-                              </div>
-
-                              <div class="grid grid-cols-5 grid-rows-6 gap-1">
-                                <button
-                                  :for={tile <- pad_chord_quality_tiles()}
-                                  type="button"
-                                  phx-click="set_pad_chord_quality"
-                                  phx-value-quality={tile.value}
-                                  class={[
-                                    "h-9 rounded-md border font-mono text-[10px] font-semibold transition-colors duration-150",
-                                    tile.position,
-                                    pad_values["quality"] == tile.value &&
-                                      "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                    pad_values["quality"] != tile.value &&
-                                      "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                  ]}
-                                  title={tile.value}
-                                >
-                                  {tile.label}
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
-                          <MenschWeb.PitchClassKeyboard.mini
-                            id="pad-chord-foreign-bass-pitch-class-keyboard"
-                            label="Foreign Bass Pitch"
-                            event="set_pad_chord_foreign_bass_pitch_class"
-                            selected_key={pad_chord_selected_foreign_bass_keyboard_key(pad_values)}
-                            selected_key_color="#ff4d6d"
-                            header_action={true}
-                            header_action_label="No Foreign Bass"
-                            header_action_value=""
-                            clear_label="No Foreign Bass"
-                          />
-                        </div>
-                      </div>
-
-                      <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-4">
-                        <div class="space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
-                          <div class="space-y-2">
-                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                              Bass Placement
-                            </label>
-                            <div class="grid grid-cols-2 gap-1">
-                              <button
-                                type="button"
-                                phx-click="set_pad_chord_foreign_bass_mode"
-                                phx-value-mode="relative"
-                                class={[
-                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                  pad_values["foreign_bass_mode"] == "relative" &&
-                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                  pad_values["foreign_bass_mode"] != "relative" &&
-                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                ]}
+                            <div class="flex items-center justify-between">
+                              <label
+                                for="pad-chord-foreign-bass-octave"
+                                class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
                               >
-                                Relative
-                              </button>
-                              <button
-                                type="button"
-                                phx-click="set_pad_chord_foreign_bass_mode"
-                                phx-value-mode="absolute"
-                                class={[
-                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                  pad_values["foreign_bass_mode"] == "absolute" &&
-                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                  pad_values["foreign_bass_mode"] != "absolute" &&
-                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                ]}
-                              >
-                                Absolute
-                              </button>
+                                Bass Octave
+                              </label>
+                              <span class="font-mono text-xs text-zinc-200">
+                                {pad_values["foreign_bass_octave"]}
+                              </span>
                             </div>
-
-                            <div class="space-y-1">
-                              <div class="flex items-center justify-between">
-                                <label
-                                  for="pad-chord-foreign-bass-octave"
-                                  class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
-                                >
-                                  Bass Octave
-                                </label>
-                                <span class="font-mono text-xs text-zinc-200">
-                                  {pad_values["foreign_bass_octave"]}
-                                </span>
-                              </div>
-                              <input
-                                id="pad-chord-foreign-bass-octave"
-                                name="pad_chord[foreign_bass_octave]"
-                                type="number"
-                                min={
-                                  if pad_values["foreign_bass_mode"] == "relative",
-                                    do: "0",
-                                    else: "-1"
-                                }
-                                max="9"
-                                step="1"
-                                value={pad_values["foreign_bass_octave"]}
-                                class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
-                              />
-                            </div>
+                            <input
+                              id="pad-chord-foreign-bass-octave"
+                              name="pad_chord[foreign_bass_octave]"
+                              type="number"
+                              min={
+                                if pad_values["foreign_bass_mode"] == "relative",
+                                  do: "0",
+                                  else: "-1"
+                              }
+                              max="9"
+                              step="1"
+                              value={pad_values["foreign_bass_octave"]}
+                              class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+                            />
                           </div>
                         </div>
                       </div>
+                    </div>
 
-                      <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-4">
-                        <div class="space-y-1 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                    <div class="ui-radius-table border border-zinc-700/60 bg-black/30 p-4">
+                      <div class="space-y-1 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                        <div class="flex items-center justify-between">
+                          <label
+                            for="pad-chord-octave-slider"
+                            class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
+                          >
+                            Octave
+                          </label>
+                          <span class="font-mono text-xs text-zinc-200">{pad_values["octave"]}</span>
+                        </div>
+                        <input
+                          id="pad-chord-octave-slider"
+                          name="pad_chord[octave]"
+                          type="range"
+                          min="-1"
+                          max="9"
+                          step="1"
+                          value={pad_values["octave"]}
+                          class="w-full accent-emerald-400"
+                        />
+                      </div>
+
+                      <div class="mt-2 space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                        <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                          Inversion Control
+                        </label>
+
+                        <div class="space-y-1">
                           <div class="flex items-center justify-between">
                             <label
-                              for="pad-chord-octave-slider"
+                              for="pad-chord-inversion-slider"
                               class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
                             >
-                              Octave
+                              Inversion
                             </label>
-                            <span class="font-mono text-xs text-zinc-200">{pad_values["octave"]}</span>
+                            <span class="font-mono text-xs text-zinc-200">{pad_values["inversion"]}</span>
                           </div>
                           <input
-                            id="pad-chord-octave-slider"
-                            name="pad_chord[octave]"
+                            id="pad-chord-inversion-slider"
+                            name="pad_chord[inversion]"
                             type="range"
-                            min="-1"
-                            max="9"
+                            min="-24"
+                            max="24"
                             step="1"
-                            value={pad_values["octave"]}
+                            value={pad_values["inversion"]}
                             class="w-full accent-emerald-400"
                           />
                         </div>
 
-                        <div class="mt-2 space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                        <div class="space-y-1">
                           <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                            Inversion Control
+                            Inversion Tracking
                           </label>
-
-                          <div class="space-y-1">
-                            <div class="flex items-center justify-between">
-                              <label
-                                for="pad-chord-inversion-slider"
-                                class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
-                              >
-                                Inversion
-                              </label>
-                              <span class="font-mono text-xs text-zinc-200">{pad_values["inversion"]}</span>
-                            </div>
-                            <input
-                              id="pad-chord-inversion-slider"
-                              name="pad_chord[inversion]"
-                              type="range"
-                              min="-24"
-                              max="24"
-                              step="1"
-                              value={pad_values["inversion"]}
-                              class="w-full accent-emerald-400"
-                            />
+                          <div class="grid grid-cols-2 gap-1">
+                            <button
+                              type="button"
+                              phx-click="set_pad_chord_inversion_resolution_mode"
+                              phx-value-mode="per_step_centered"
+                              class={[
+                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                pad_values["inversion_resolution_mode"] == "per_step_centered" &&
+                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                pad_values["inversion_resolution_mode"] != "per_step_centered" &&
+                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                              ]}
+                            >
+                              Per-step centered
+                            </button>
+                            <button
+                              type="button"
+                              phx-click="set_pad_chord_inversion_resolution_mode"
+                              phx-value-mode="anchor_then_wander"
+                              class={[
+                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                pad_values["inversion_resolution_mode"] == "anchor_then_wander" &&
+                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                pad_values["inversion_resolution_mode"] != "anchor_then_wander" &&
+                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                              ]}
+                            >
+                              Anchor then wander
+                            </button>
                           </div>
+                        </div>
+                      </div>
 
-                          <div class="space-y-1">
-                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                              Inversion Tracking
-                            </label>
-                            <div class="grid grid-cols-2 gap-1">
-                              <button
-                                type="button"
-                                phx-click="set_pad_chord_inversion_resolution_mode"
-                                phx-value-mode="per_step_centered"
-                                class={[
-                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                  pad_values["inversion_resolution_mode"] == "per_step_centered" &&
-                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                  pad_values["inversion_resolution_mode"] != "per_step_centered" &&
-                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                ]}
-                              >
-                                Per-step centered
-                              </button>
-                              <button
-                                type="button"
-                                phx-click="set_pad_chord_inversion_resolution_mode"
-                                phx-value-mode="anchor_then_wander"
-                                class={[
-                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                  pad_values["inversion_resolution_mode"] == "anchor_then_wander" &&
-                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                  pad_values["inversion_resolution_mode"] != "anchor_then_wander" &&
-                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                ]}
-                              >
-                                Anchor then wander
-                              </button>
-                            </div>
+                      <div class="mt-2 space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                        <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                          Voicing Control
+                        </label>
+
+                        <div class="space-y-1">
+                          <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
+                            Voicing Type
+                          </label>
+                          <div class="grid grid-cols-2 gap-1">
+                            <button
+                              type="button"
+                              phx-click="set_pad_chord_voicing_type"
+                              phx-value-voicing_type="close"
+                              class={[
+                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                pad_values["voicing_type"] == "close" &&
+                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                pad_values["voicing_type"] != "close" &&
+                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                              ]}
+                            >
+                              Close
+                            </button>
+                            <button
+                              type="button"
+                              phx-click="set_pad_chord_voicing_type"
+                              phx-value-voicing_type="open"
+                              class={[
+                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                pad_values["voicing_type"] == "open" &&
+                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                pad_values["voicing_type"] != "open" &&
+                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                              ]}
+                            >
+                              Open
+                            </button>
                           </div>
                         </div>
 
-                        <div class="mt-2 space-y-2 rounded-md border border-zinc-700/70 bg-zinc-950/60 p-2">
+                        <div class="space-y-1 rounded-sm border border-zinc-700/70 bg-zinc-900/50 p-2">
+                          <div class="flex items-center justify-between">
+                            <label
+                              for="pad-chord-voice-count-slider"
+                              class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
+                            >
+                              Voice Count
+                            </label>
+                            <span class="font-mono text-xs text-zinc-200">
+                              {if pad_values["voice_count"] in [nil, ""],
+                                do: "Auto (min #{min_voice_count})",
+                                else: pad_values["voice_count"]}
+                            </span>
+                          </div>
+                          <input
+                            id="pad-chord-voice-count-slider"
+                            name="pad_chord[voice_count]"
+                            type="range"
+                            min={min_voice_count}
+                            max="12"
+                            step="1"
+                            value={voice_count_slider_value}
+                            class="w-full accent-emerald-400"
+                          />
+                          <div class="flex items-center justify-between">
+                            <p class="font-mono text-[10px] text-zinc-500">
+                              Minimum: {min_voice_count}
+                            </p>
+                            <button
+                              type="button"
+                              phx-click="set_pad_chord_voice_count_auto"
+                              class={[
+                                "rounded-sm border px-2 py-1 font-mono text-[10px] transition-colors duration-150",
+                                pad_values["voice_count"] in [nil, ""] &&
+                                  "border-emerald-300 bg-emerald-400/20 text-emerald-100",
+                                pad_values["voice_count"] not in [nil, ""] &&
+                                  "border-zinc-700 bg-zinc-900/80 text-zinc-300 hover:border-zinc-500"
+                              ]}
+                            >
+                              Auto/Min
+                            </button>
+                          </div>
+                        </div>
+
+                        <div class="space-y-1">
                           <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                            Voicing Control
+                            Doubling
                           </label>
-
-                          <div class="space-y-1">
-                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                              Voicing Type
-                            </label>
-                            <div class="grid grid-cols-2 gap-1">
-                              <button
-                                type="button"
-                                phx-click="set_pad_chord_voicing_type"
-                                phx-value-voicing_type="close"
-                                class={[
-                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                  pad_values["voicing_type"] == "close" &&
-                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                  pad_values["voicing_type"] != "close" &&
-                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                ]}
-                              >
-                                Close
-                              </button>
-                              <button
-                                type="button"
-                                phx-click="set_pad_chord_voicing_type"
-                                phx-value-voicing_type="open"
-                                class={[
-                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                  pad_values["voicing_type"] == "open" &&
-                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                  pad_values["voicing_type"] != "open" &&
-                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                ]}
-                              >
-                                Open
-                              </button>
-                            </div>
-                          </div>
-
-                          <div class="space-y-1 rounded-sm border border-zinc-700/70 bg-zinc-900/50 p-2">
-                            <div class="flex items-center justify-between">
-                              <label
-                                for="pad-chord-voice-count-slider"
-                                class="font-mono text-[11px] uppercase tracking-wide text-zinc-400"
-                              >
-                                Voice Count
-                              </label>
-                              <span class="font-mono text-xs text-zinc-200">
-                                {if pad_values["voice_count"] in [nil, ""],
-                                  do: "Auto (min #{min_voice_count})",
-                                  else: pad_values["voice_count"]}
-                              </span>
-                            </div>
-                            <input
-                              id="pad-chord-voice-count-slider"
-                              name="pad_chord[voice_count]"
-                              type="range"
-                              min={min_voice_count}
-                              max="12"
-                              step="1"
-                              value={voice_count_slider_value}
-                              class="w-full accent-emerald-400"
-                            />
-                            <div class="flex items-center justify-between">
-                              <p class="font-mono text-[10px] text-zinc-500">
-                                Minimum: {min_voice_count}
-                              </p>
-                              <button
-                                type="button"
-                                phx-click="set_pad_chord_voice_count_auto"
-                                class={[
-                                  "rounded-sm border px-2 py-1 font-mono text-[10px] transition-colors duration-150",
-                                  pad_values["voice_count"] in [nil, ""] &&
-                                    "border-emerald-300 bg-emerald-400/20 text-emerald-100",
-                                  pad_values["voice_count"] not in [nil, ""] &&
-                                    "border-zinc-700 bg-zinc-900/80 text-zinc-300 hover:border-zinc-500"
-                                ]}
-                              >
-                                Auto/Min
-                              </button>
-                            </div>
-                          </div>
-
-                          <div class="space-y-1">
-                            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-400">
-                              Doubling
-                            </label>
-                            <div class="grid grid-cols-2 gap-1">
-                              <button
-                                :for={mode <- pad_chord_doubling_modes()}
-                                type="button"
-                                phx-click="set_pad_chord_doubling"
-                                phx-value-doubling={mode.value}
-                                class={[
-                                  "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
-                                  pad_values["doubling"] == mode.value &&
-                                    "border-emerald-300 bg-emerald-400/25 text-emerald-100",
-                                  pad_values["doubling"] != mode.value &&
-                                    "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
-                                ]}
-                              >
-                                {mode.label}
-                              </button>
-                            </div>
+                          <div class="grid grid-cols-2 gap-1">
+                            <button
+                              :for={mode <- pad_chord_doubling_modes()}
+                              type="button"
+                              phx-click="set_pad_chord_doubling"
+                              phx-value-doubling={mode.value}
+                              class={[
+                                "rounded-sm border px-2 py-1 font-mono text-[10px] font-semibold transition-colors duration-150",
+                                pad_values["doubling"] == mode.value &&
+                                  "border-emerald-300 bg-emerald-400/25 text-emerald-100",
+                                pad_values["doubling"] != mode.value &&
+                                  "border-zinc-700 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500"
+                              ]}
+                            >
+                              {mode.label}
+                            </button>
                           </div>
                         </div>
                       </div>
                     </div>
+                  </div>
 
-                    <div class="ui-radius-table space-y-3 border border-zinc-700/60 bg-black/30 p-3">
-                      <div class="flex items-center justify-between">
-                        <h5 class="font-mono text-sm text-zinc-200">Final Notes Keyboard</h5>
-                        <div class="flex items-center gap-3">
-                          <p class="font-mono text-[11px] text-zinc-400">
-                            Highlighted: {length(pad_preview_notes)} / 88
-                          </p>
-                          <button
-                            type="button"
-                            phx-click="play_specify_pad_chord_preview"
-                            disabled={pad_preview_notes == []}
-                            class={[
-                              "rounded-sm border px-3 py-1 font-mono text-[11px] font-semibold transition-colors duration-150",
-                              pad_preview_notes == [] &&
-                                "cursor-not-allowed border-zinc-800 bg-zinc-950/70 text-zinc-600 opacity-50",
-                              pad_preview_notes != [] &&
-                                "border-emerald-300 bg-emerald-400/20 text-emerald-100 hover:bg-emerald-400/30"
-                            ]}
-                          >
-                            Play Chord
-                          </button>
+                  <div class="ui-radius-table space-y-3 border border-zinc-700/60 bg-black/30 p-3">
+                    <div class="flex items-center justify-between">
+                      <h5 class="font-mono text-sm text-zinc-200">Final Notes Keyboard</h5>
+                      <div class="flex items-center gap-3">
+                        <p class="font-mono text-[11px] text-zinc-400">
+                          Highlighted: {length(pad_preview_notes)} / 88
+                        </p>
+                        <button
+                          type="button"
+                          phx-click="play_specify_pad_chord_preview"
+                          disabled={pad_preview_notes == []}
+                          class={[
+                            "rounded-sm border px-3 py-1 font-mono text-[11px] font-semibold transition-colors duration-150",
+                            pad_preview_notes == [] &&
+                              "cursor-not-allowed border-zinc-800 bg-zinc-950/70 text-zinc-600 opacity-50",
+                            pad_preview_notes != [] &&
+                              "border-emerald-300 bg-emerald-400/20 text-emerald-100 hover:bg-emerald-400/30"
+                          ]}
+                        >
+                          Play Chord
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="space-y-2">
+                      <div class="flex items-center justify-between gap-3 font-mono text-[11px] text-zinc-300">
+                        <label for="pad-chord-range-min-slider" class="text-zinc-300">Register</label>
+                        <div class="grid grid-cols-3 gap-3 text-right">
+                          <span>{pad_chord_slider_note_text(pad_values, "range_min", 21)}</span>
+                          <span>{pad_chord_slider_note_text(pad_values, "center_note", 60)}</span>
+                          <span>{pad_chord_slider_note_text(pad_values, "range_max", 108)}</span>
                         </div>
                       </div>
 
-                      <div class="space-y-2">
-                        <div class="flex items-center justify-between gap-3 font-mono text-[11px] text-zinc-300">
-                          <label for="pad-chord-range-min-slider" class="text-zinc-300">Register</label>
-                          <div class="grid grid-cols-3 gap-3 text-right">
-                            <span>{pad_chord_slider_note_text(pad_values, "range_min", 21)}</span>
-                            <span>{pad_chord_slider_note_text(pad_values, "center_note", 60)}</span>
-                            <span>{pad_chord_slider_note_text(pad_values, "range_max", 108)}</span>
+                      <div class="register-slider-shell relative h-8">
+                        <div class="absolute inset-y-0 left-[0.5682%] right-[0.5682%]">
+                          <div class="pointer-events-none absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 rounded bg-zinc-700/70">
                           </div>
-                        </div>
-
-                        <div class="register-slider-shell relative h-8">
-                          <div class="absolute inset-y-0 left-[0.5682%] right-[0.5682%]">
-                            <div class="pointer-events-none absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 rounded bg-zinc-700/70">
-                            </div>
-                            <div
-                              class="pointer-events-none absolute top-1/2 h-2 -translate-y-1/2 rounded bg-emerald-300/55"
-                              style={
+                          <div
+                            class="pointer-events-none absolute top-1/2 h-2 -translate-y-1/2 rounded bg-emerald-300/55"
+                            style={
                                 "left: #{pad_chord_slider_note_percent(pad_values, "range_min", 21)}%; width: #{pad_chord_slider_range_width_percent(pad_values)}%;"
                               }
-                            >
-                            </div>
-                            <div
-                              class="pointer-events-none absolute top-1/2 z-10 h-4 w-1.5 -translate-y-1/2 rounded bg-emerald-500"
-                              style={"left: calc(#{pad_chord_slider_note_percent(pad_values, "center_note", 60)}% - 0.1875rem);"}
-                            >
-                            </div>
-
-                            <input
-                              id="pad-chord-range-min-slider"
-                              name="pad_chord[range_min]"
-                              type="range"
-                              min="21"
-                              max="108"
-                              step="1"
-                              value={pad_chord_slider_note_value(pad_values, "range_min", 21)}
-                              class="register-range-input register-range-min absolute inset-0"
-                            />
-                            <input
-                              id="pad-chord-center-note-slider"
-                              name="pad_chord[center_note]"
-                              type="range"
-                              min="21"
-                              max="108"
-                              step="1"
-                              value={pad_chord_slider_note_value(pad_values, "center_note", 60)}
-                              class="register-range-input register-range-center absolute inset-0"
-                            />
-                            <input
-                              id="pad-chord-range-max-slider"
-                              name="pad_chord[range_max]"
-                              type="range"
-                              min="21"
-                              max="108"
-                              step="1"
-                              value={pad_chord_slider_note_value(pad_values, "range_max", 108)}
-                              class="register-range-input register-range-max absolute inset-0"
-                            />
+                          >
                           </div>
+                          <div
+                            class="pointer-events-none absolute top-1/2 z-10 h-4 w-1.5 -translate-y-1/2 rounded bg-emerald-500"
+                            style={"left: calc(#{pad_chord_slider_note_percent(pad_values, "center_note", 60)}% - 0.1875rem);"}
+                          >
+                          </div>
+
+                          <input
+                            id="pad-chord-range-min-slider"
+                            name="pad_chord[range_min]"
+                            type="range"
+                            min="21"
+                            max="108"
+                            step="1"
+                            value={pad_chord_slider_note_value(pad_values, "range_min", 21)}
+                            class="register-range-input register-range-min absolute inset-0"
+                          />
+                          <input
+                            id="pad-chord-center-note-slider"
+                            name="pad_chord[center_note]"
+                            type="range"
+                            min="21"
+                            max="108"
+                            step="1"
+                            value={pad_chord_slider_note_value(pad_values, "center_note", 60)}
+                            class="register-range-input register-range-center absolute inset-0"
+                          />
+                          <input
+                            id="pad-chord-range-max-slider"
+                            name="pad_chord[range_max]"
+                            type="range"
+                            min="21"
+                            max="108"
+                            step="1"
+                            value={pad_chord_slider_note_value(pad_values, "range_max", 108)}
+                            class="register-range-input register-range-max absolute inset-0"
+                          />
                         </div>
                       </div>
-
-                      <MenschWeb.FullPianoKeyboard.keyboard
-                        id="specify-pad-chord-preview-keyboard"
-                        keys={pad_chord_preview_keyboard_keys(pad_values, pad_preview)}
-                        height_class="h-36"
-                        color_mode={:dark}
-                      />
                     </div>
 
-                    <div class="flex items-center justify-end gap-2">
-                      <button
-                        id="specify-pad-chord-play"
-                        type="button"
-                        phx-click="play_specify_pad_chord_preview"
-                        disabled={pad_preview_notes == []}
-                        class={[
-                          "rounded-sm border px-3 py-1.5 font-mono text-xs font-semibold transition-colors duration-150",
-                          pad_preview_notes == [] &&
-                            "cursor-not-allowed border-zinc-800 bg-zinc-950/70 text-zinc-600 opacity-50",
-                          pad_preview_notes != [] &&
-                            "border-emerald-300 bg-emerald-400/20 text-emerald-100 hover:bg-emerald-400/30"
-                        ]}
-                      >
-                        Play Chord
-                      </button>
-                      <button
-                        id="specify-pad-chord-save"
-                        type="submit"
-                        class="rounded-sm border border-cyan-600/70 bg-cyan-900/20 px-3 py-1.5 font-mono text-xs text-cyan-100 transition-colors duration-150 hover:border-cyan-400"
-                      >
-                        Save Chord
-                      </button>
-                    </div>
-                  </.form>
-                </div>
+                    <MenschWeb.FullPianoKeyboard.keyboard
+                      id="specify-pad-chord-preview-keyboard"
+                      keys={pad_chord_preview_keyboard_keys(pad_values, pad_preview)}
+                      height_class="h-36"
+                      color_mode={:dark}
+                    />
+                  </div>
+
+                  <div class="flex items-center justify-end gap-2">
+                    <button
+                      id="specify-pad-chord-play"
+                      type="button"
+                      phx-click="play_specify_pad_chord_preview"
+                      disabled={pad_preview_notes == []}
+                      class={[
+                        "rounded-sm border px-3 py-1.5 font-mono text-xs font-semibold transition-colors duration-150",
+                        pad_preview_notes == [] &&
+                          "cursor-not-allowed border-zinc-800 bg-zinc-950/70 text-zinc-600 opacity-50",
+                        pad_preview_notes != [] &&
+                          "border-emerald-300 bg-emerald-400/20 text-emerald-100 hover:bg-emerald-400/30"
+                      ]}
+                    >
+                      Play Chord
+                    </button>
+                    <button
+                      id="specify-pad-chord-save"
+                      type="submit"
+                      class="rounded-sm border border-cyan-600/70 bg-cyan-900/20 px-3 py-1.5 font-mono text-xs text-cyan-100 transition-colors duration-150 hover:border-cyan-400"
+                    >
+                      Save Chord
+                    </button>
+                  </div>
+                </.form>
               </div>
-            <% end %>
-          </div>
+            </div>
+          <% end %>
+        </div>
 
-          <div
-            :if={@matrices == []}
-            class="rounded-sm border border-zinc-700/70 bg-zinc-950/40 p-3"
+        <div
+          :if={@matrices == []}
+          class="rounded-sm border border-zinc-700/70 bg-zinc-950/40 p-3"
+        >
+          <form
+            id="create-group-matrix-form"
+            class="flex justify-end"
           >
-            <form
-              id="create-group-matrix-form"
-              class="flex justify-end"
+            <.subtle_action_button
+              id="clone-leader-matrix"
+              phx-click="create_group_matrix"
             >
-              <.white_action_button
-                id="clone-leader-matrix"
-                phx-click="create_group_matrix"
-              >
-                Create Leader Matrix
-              </.white_action_button>
-            </form>
-          </div>
+              Create Leader Matrix
+            </.subtle_action_button>
+          </form>
         </div>
       </section>
     </Layouts.app>
