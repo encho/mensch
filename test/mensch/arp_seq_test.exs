@@ -196,4 +196,35 @@ defmodule Mensch.ArpSeqTest do
 
     assert first_note_on.midi_note == Enum.at(chord_notes, 1)
   end
+
+  test "non-frame-aligned note_length_mbeats still emits note_off" do
+    sample_context = SampleContext.new!(%{bpm: 120, time_signature: {4, 4}, frame_mbeats: 50})
+
+    timeline_context = %TimelineContext{
+      start_beat: %BeatPosition{bar: 0, beat: 0, mbeat: 0},
+      duration_mbeats: 4000
+    }
+
+    chord_spec =
+      ChordSpec.new!(%{
+        harmonic_identity: %{root: :c, quality: :maj7},
+        octave: 4,
+        inversion: 0
+      })
+
+    machine =
+      ArpSeq.new(%{
+        length: 16,
+        selection_mode: :voicing,
+        note_length_mbeats: 225,
+        defaults: %{note: 1, microtiming: 0},
+        trigs: %{1 => %{}}
+      })
+
+    rendered =
+      Machine.build_frame_sequence(machine, chord_spec, sample_context, timeline_context, [])
+
+    assert Enum.any?(rendered.frames, fn frame -> Enum.any?(frame.notes, & &1.note_on) end)
+    assert Enum.any?(rendered.frames, fn frame -> Enum.any?(frame.notes, & &1.note_off) end)
+  end
 end

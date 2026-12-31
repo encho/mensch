@@ -22,6 +22,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   alias Mensch.SampleContext
   alias Mensch.SampleBlueprint
   alias Mensch.SampleDb
+  alias MenschWeb.ArpSequencerComponents
   alias MenschWeb.ChordMatrix.GroupLive.NoteMatrix
 
   import MenschWeb.ChordMatrix.GroupLive.Components
@@ -39,6 +40,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   @default_columns 8
   @default_preset_pad_sound_mbeats 4000
   @default_preset_pad_silence_mbeats 0
+  @group_arp_seq_max_steps 64
   @specify_progression_transform_ids [
     "ensure_bass_ascending",
     "transpose_all",
@@ -3795,6 +3797,80 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   end
 
   @impl true
+  def handle_event("group_randomize_sequencer_steps", _params, socket) do
+    case update_group_arp_seq_machine_settings(socket, fn settings ->
+           randomize_group_arp_seq_steps(settings, 40)
+         end) do
+      {:ok, socket} ->
+        {:noreply, put_flash(socket, :info, "Randomized sequencer steps")}
+
+      {:error, socket} ->
+        {:noreply, put_flash(socket, :error, "ArpSeq blueprint is not selected")}
+    end
+  end
+
+  @impl true
+  def handle_event("group_fill_all_sequencer_steps", _params, socket) do
+    case update_group_arp_seq_machine_settings(socket, &fill_all_group_arp_seq_steps/1) do
+      {:ok, socket} ->
+        {:noreply, put_flash(socket, :info, "Filled all sequencer steps")}
+
+      {:error, socket} ->
+        {:noreply, put_flash(socket, :error, "ArpSeq blueprint is not selected")}
+    end
+  end
+
+  @impl true
+  def handle_event("group_randomize_active_step_notes", _params, socket) do
+    case update_group_arp_seq_machine_settings(socket, &randomize_group_arp_seq_active_notes/1) do
+      {:ok, socket} ->
+        {:noreply, put_flash(socket, :info, "Randomized note for all active steps")}
+
+      {:error, socket} ->
+        {:noreply, put_flash(socket, :error, "ArpSeq blueprint is not selected")}
+    end
+  end
+
+  @impl true
+  def handle_event("group_increase_active_step_notes_linearly", _params, socket) do
+    case update_group_arp_seq_machine_settings(
+           socket,
+           &increase_group_arp_seq_active_notes_linearly/1
+         ) do
+      {:ok, socket} ->
+        {:noreply, put_flash(socket, :info, "Increased note linearly for all active steps")}
+
+      {:error, socket} ->
+        {:noreply, put_flash(socket, :error, "ArpSeq blueprint is not selected")}
+    end
+  end
+
+  @impl true
+  def handle_event("group_randomize_active_step_microtiming", _params, socket) do
+    case update_group_arp_seq_machine_settings(
+           socket,
+           &randomize_group_arp_seq_active_microtiming/1
+         ) do
+      {:ok, socket} ->
+        {:noreply, put_flash(socket, :info, "Randomized microtiming for all active steps")}
+
+      {:error, socket} ->
+        {:noreply, put_flash(socket, :error, "ArpSeq blueprint is not selected")}
+    end
+  end
+
+  @impl true
+  def handle_event("group_reset_active_step_microtiming", _params, socket) do
+    case update_group_arp_seq_machine_settings(socket, &reset_group_arp_seq_active_microtiming/1) do
+      {:ok, socket} ->
+        {:noreply, put_flash(socket, :info, "Reset microtiming to 0 for all active steps")}
+
+      {:error, socket} ->
+        {:noreply, put_flash(socket, :error, "ArpSeq blueprint is not selected")}
+    end
+  end
+
+  @impl true
   def handle_event("save_edit_group_preset_modal", %{"preset_edit" => params}, socket) do
     case socket.assigns.editing_preset_id do
       preset_id when is_binary(preset_id) ->
@@ -5594,9 +5670,9 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
           <%= if @show_edit_preset_modal do %>
             <div
               id="group-preset-edit-modal"
-              class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 px-4"
+              class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-zinc-950/70 px-4 py-6"
             >
-              <div class="w-full max-w-xl rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
+              <div class="w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-sm border border-zinc-600 bg-zinc-900 p-4 shadow-2xl">
                 <div class="flex items-start justify-between gap-3">
                   <div>
                     <h4 class="font-mono text-sm text-zinc-100">
@@ -5657,14 +5733,40 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       Machine Configuration
                     </h5>
 
+                    <div :if={
+                      arp_seq_blueprint_selected?(
+                        @edit_preset_form[:blueprint_id].value,
+                        @edit_preset_machine_settings
+                      )
+                    }>
+                      <ArpSequencerComponents.group_preset_editor machine_settings={
+                        @edit_preset_machine_settings
+                      } />
+                    </div>
+
                     <div
-                      :if={@edit_preset_machine_schema == []}
+                      :if={
+                        not arp_seq_blueprint_selected?(
+                          @edit_preset_form[:blueprint_id].value,
+                          @edit_preset_machine_settings
+                        ) and
+                          @edit_preset_machine_schema == []
+                      }
                       class="font-mono text-xs text-zinc-400"
                     >
                       No parameters required for this machine.
                     </div>
 
-                    <div :if={@edit_preset_machine_schema != []} class="grid gap-2 md:grid-cols-3">
+                    <div
+                      :if={
+                        not arp_seq_blueprint_selected?(
+                          @edit_preset_form[:blueprint_id].value,
+                          @edit_preset_machine_settings
+                        ) and
+                          @edit_preset_machine_schema != []
+                      }
+                      class="grid gap-2 md:grid-cols-3"
+                    >
                       <div :for={field <- @edit_preset_machine_schema} class="space-y-1">
                         <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">
                           {field.label}
@@ -9495,6 +9597,176 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
       {parsed, ""} -> parsed
       _ -> default
     end
+  end
+
+  defp arp_seq_blueprint_selected?(form_blueprint_id, machine_settings)
+       when is_map(machine_settings) do
+    selected_blueprint_id =
+      normalize_blueprint_id(form_blueprint_id) ||
+        normalize_blueprint_id(Map.get(machine_settings, "blueprint_id"))
+
+    selected_blueprint_id == "arp_seq__step_sequencer"
+  end
+
+  defp arp_seq_blueprint_selected?(_form_blueprint_id, _machine_settings), do: false
+
+  defp normalize_blueprint_id(value) when is_binary(value) do
+    normalized = String.trim(value)
+    if normalized == "", do: nil, else: normalized
+  end
+
+  defp normalize_blueprint_id(_value), do: nil
+
+  defp update_group_arp_seq_machine_settings(socket, updater) when is_function(updater, 1) do
+    current_settings = socket.assigns.edit_preset_machine_settings
+    form_blueprint_id = socket.assigns.edit_preset_form[:blueprint_id].value
+
+    selected_blueprint_id =
+      normalize_blueprint_id(form_blueprint_id) || current_settings["blueprint_id"]
+
+    if selected_blueprint_id == "arp_seq__step_sequencer" do
+      updated_settings =
+        current_settings
+        |> updater.()
+        |> normalize_group_arp_machine_settings(selected_blueprint_id)
+
+      {:ok,
+       socket
+       |> assign(:edit_preset_machine_settings, updated_settings)
+       |> assign(:edit_preset_machine_schema, machine_settings_schema(updated_settings))}
+    else
+      {:error, socket}
+    end
+  end
+
+  defp normalize_group_arp_machine_settings(machine_settings, blueprint_id)
+       when is_map(machine_settings) and is_binary(blueprint_id) do
+    normalize_machine_settings(blueprint_id, Map.get(machine_settings, "additional", %{}))
+  end
+
+  defp randomize_group_arp_seq_steps(machine_settings, active_step_probability)
+       when is_map(machine_settings) and is_integer(active_step_probability) do
+    length = group_arp_seq_length(machine_settings)
+    probability = active_step_probability / 100.0
+    steps = Enum.to_list(1..length)
+
+    active_steps =
+      steps
+      |> Enum.filter(fn _step -> :rand.uniform() <= probability end)
+      |> case do
+        [] when steps != [] -> [Enum.random(steps)]
+        selected -> selected
+      end
+
+    additional = Map.get(machine_settings, "additional", %{})
+
+    updated_additional =
+      Enum.reduce(1..@group_arp_seq_max_steps, additional, fn step, acc ->
+        step_key = "step_#{step}_active"
+        note_key = "step_#{step}_note"
+        micro_key = "step_#{step}_microtiming"
+
+        if step in active_steps do
+          acc
+          |> Map.put(step_key, "1")
+          |> Map.put(note_key, Enum.random(1..4))
+          |> Map.put(micro_key, Enum.random(-200..200))
+        else
+          Map.put(acc, step_key, "0")
+        end
+      end)
+
+    %{"blueprint_id" => machine_settings["blueprint_id"], "additional" => updated_additional}
+  end
+
+  defp fill_all_group_arp_seq_steps(machine_settings) when is_map(machine_settings) do
+    length = group_arp_seq_length(machine_settings)
+    additional = Map.get(machine_settings, "additional", %{})
+
+    updated_additional =
+      Enum.reduce(1..@group_arp_seq_max_steps, additional, fn step, acc ->
+        Map.put(acc, "step_#{step}_active", if(step <= length, do: "1", else: "0"))
+      end)
+
+    %{"blueprint_id" => machine_settings["blueprint_id"], "additional" => updated_additional}
+  end
+
+  defp randomize_group_arp_seq_active_notes(machine_settings) when is_map(machine_settings) do
+    additional = Map.get(machine_settings, "additional", %{})
+
+    updated_additional =
+      Enum.reduce(1..@group_arp_seq_max_steps, additional, fn step, acc ->
+        if group_arp_seq_step_active?(acc, step) do
+          Map.put(acc, "step_#{step}_note", Enum.random(1..8))
+        else
+          acc
+        end
+      end)
+
+    %{"blueprint_id" => machine_settings["blueprint_id"], "additional" => updated_additional}
+  end
+
+  defp increase_group_arp_seq_active_notes_linearly(machine_settings)
+       when is_map(machine_settings) do
+    additional = Map.get(machine_settings, "additional", %{})
+
+    active_steps =
+      1..@group_arp_seq_max_steps
+      |> Enum.filter(&group_arp_seq_step_active?(additional, &1))
+
+    updated_additional =
+      active_steps
+      |> Enum.with_index(1)
+      |> Enum.reduce(additional, fn {step, note_index}, acc ->
+        Map.put(acc, "step_#{step}_note", note_index)
+      end)
+
+    %{"blueprint_id" => machine_settings["blueprint_id"], "additional" => updated_additional}
+  end
+
+  defp randomize_group_arp_seq_active_microtiming(machine_settings)
+       when is_map(machine_settings) do
+    additional = Map.get(machine_settings, "additional", %{})
+
+    updated_additional =
+      Enum.reduce(1..@group_arp_seq_max_steps, additional, fn step, acc ->
+        if group_arp_seq_step_active?(acc, step) do
+          Map.put(acc, "step_#{step}_microtiming", Enum.random(-200..200))
+        else
+          acc
+        end
+      end)
+
+    %{"blueprint_id" => machine_settings["blueprint_id"], "additional" => updated_additional}
+  end
+
+  defp reset_group_arp_seq_active_microtiming(machine_settings) when is_map(machine_settings) do
+    additional = Map.get(machine_settings, "additional", %{})
+
+    updated_additional =
+      Enum.reduce(1..@group_arp_seq_max_steps, additional, fn step, acc ->
+        if group_arp_seq_step_active?(acc, step) do
+          Map.put(acc, "step_#{step}_microtiming", 0)
+        else
+          acc
+        end
+      end)
+
+    %{"blueprint_id" => machine_settings["blueprint_id"], "additional" => updated_additional}
+  end
+
+  defp group_arp_seq_step_active?(additional, step)
+       when is_map(additional) and is_integer(step) do
+    Map.get(additional, "step_#{step}_active", "0") == "1"
+  end
+
+  defp group_arp_seq_length(machine_settings) when is_map(machine_settings) do
+    machine_settings
+    |> Map.get("additional", %{})
+    |> Map.get("length", 16)
+    |> parse_int_or_default(16)
+    |> max(1)
+    |> min(64)
   end
 
   defp parse_tonic(value) when is_binary(value) do

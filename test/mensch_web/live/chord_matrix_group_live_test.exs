@@ -1415,6 +1415,142 @@ defmodule MenschWeb.ChordMatrix.GroupLiveTest do
     assert render(view) =~ "Deleted 1 sample(s)"
   end
 
+  test "shows arp sequencer editor in group preset modal", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set ArpSeq Preset UI")
+
+    assert {:ok, %{matrix: _matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 1)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-open-add-preset-modal")
+    |> render_click()
+
+    assert has_element?(view, "#group-preset-edit-modal")
+
+    view
+    |> form("#group-edit-preset-form", %{
+      "preset_edit" => %{
+        "name" => "Arp Preset",
+        "pad_sound_mbeats" => "4000",
+        "pad_silence_mbeats" => "0",
+        "blueprint_id" => "arp_seq__step_sequencer"
+      }
+    })
+    |> render_change()
+
+    assert has_element?(view, "#group-edit-preset-arp-seq-editor")
+    assert has_element?(view, "#group-edit-preset-arp-seq-grid")
+    assert has_element?(view, "input[name='preset_edit[additional][length]']")
+    assert has_element?(view, "input[name='preset_edit[additional][note_length_mbeats]']")
+    assert has_element?(view, "input[name='preset_edit[additional][step_1_note]']")
+    assert has_element?(view, "input[name='preset_edit[additional][step_1_microtiming]']")
+  end
+
+  test "shows arp sequencer editor when editing existing arpseq preset", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set ArpSeq Preset Edit Visibility")
+
+    assert {:ok, %{matrix: _matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 1)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-open-add-preset-modal")
+    |> render_click()
+
+    view
+    |> form("#group-edit-preset-form", %{
+      "preset_edit" => %{
+        "name" => "Arp Existing",
+        "pad_sound_mbeats" => "4000",
+        "pad_silence_mbeats" => "0",
+        "blueprint_id" => "arp_seq__step_sequencer"
+      }
+    })
+    |> render_submit()
+
+    assert render(view) =~ "Preset added"
+
+    assert {:ok, refreshed_group} = ChordMatrixFolders.fetch_group(group.id)
+
+    existing_preset =
+      refreshed_group
+      |> active_preset_set_record()
+      |> Map.get(:presets, [])
+      |> Enum.find(&(&1.name == "Arp Existing"))
+
+    assert is_map(existing_preset)
+
+    render_hook(view, "open_group_preset_pad_context_menu", %{
+      "x" => "180",
+      "y" => "220",
+      "preset_id" => existing_preset.id
+    })
+
+    view
+    |> element("#preset-pad-context-edit")
+    |> render_click()
+
+    assert has_element?(view, "#group-preset-edit-modal")
+    assert has_element?(view, "#group-edit-preset-arp-seq-editor")
+    assert has_element?(view, "#group-edit-preset-arp-seq-grid")
+    assert has_element?(view, "#group-edit-preset-arp-randomize-steps-button")
+    assert has_element?(view, "#group-edit-preset-arp-randomize-active-notes-button")
+    assert has_element?(view, "#group-edit-preset-arp-increase-active-notes-linearly-button")
+    assert has_element?(view, "#group-edit-preset-arp-randomize-active-microtiming-button")
+    assert has_element?(view, "#group-edit-preset-arp-reset-active-microtiming-button")
+    assert has_element?(view, "#group-edit-preset-arp-fill-all-steps-button")
+
+    view
+    |> element("#group-edit-preset-arp-fill-all-steps-button")
+    |> render_click()
+
+    assert render(view) =~ "Filled all sequencer steps"
+  end
+
+  test "group arp seq editor reflects configured length beyond 16", %{conn: conn} do
+    assert {:ok, group} = ChordMatrixFolders.create_group("Set ArpSeq 32 Steps")
+
+    assert {:ok, %{matrix: _matrix_record}} =
+             ChordMatrixFolders.create_matrix_for_group(group.id, 1, 1)
+
+    {:ok, view, _html} = live(conn, ~p"/chord-matrix-groups/#{group.id}")
+
+    view
+    |> element("#group-open-add-preset-modal")
+    |> render_click()
+
+    view
+    |> form("#group-edit-preset-form", %{
+      "preset_edit" => %{
+        "name" => "Arp 32",
+        "pad_sound_mbeats" => "4000",
+        "pad_silence_mbeats" => "0",
+        "blueprint_id" => "arp_seq__step_sequencer"
+      }
+    })
+    |> render_change()
+
+    view
+    |> form("#group-edit-preset-form", %{
+      "preset_edit" => %{
+        "name" => "Arp 32",
+        "pad_sound_mbeats" => "4000",
+        "pad_silence_mbeats" => "0",
+        "blueprint_id" => "arp_seq__step_sequencer",
+        "additional" => %{
+          "length" => "32"
+        }
+      }
+    })
+    |> render_change()
+
+    assert has_element?(view, "input[name='preset_edit[additional][step_32_note]']")
+    refute has_element?(view, "input[name='preset_edit[additional][step_33_note]']")
+  end
+
   test "supports edit and delete from preset pad context menu", %{conn: conn} do
     assert {:ok, group} = ChordMatrixFolders.create_group("Set Context Preset Actions")
 

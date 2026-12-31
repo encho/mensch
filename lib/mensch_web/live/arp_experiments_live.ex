@@ -9,7 +9,6 @@ defmodule MenschWeb.ArpExperimentsLive do
   alias Mensch.Machines.ArpSeq
   alias Mensch.Player
   alias Mensch.SampleContext
-  alias Mensch.SampleBlueprints.ArpSeq, as: ArpSeqBlueprint
   alias MenschWeb.ChordMatrix.GroupLive.NoteMatrix
   alias MenschWeb.ArpSequencerComponents
 
@@ -530,221 +529,17 @@ defmodule MenschWeb.ArpExperimentsLive do
           </div>
         </div>
 
-        <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/45 p-3">
-          <div class="mb-3 flex items-center justify-between gap-2">
-            <div>
-              <h2 class="font-mono text-xs uppercase tracking-wide text-zinc-300">
-                ArpSeq Blueprint Editor
-              </h2>
-              <p id="arp-blueprint-id" class="mt-1 font-mono text-[11px] text-zinc-400">
-                {ArpSeqBlueprint.id()} / {ArpSeqBlueprint.label()}
-              </p>
-            </div>
-          </div>
-
-          <div class="mb-3 rounded-sm border border-zinc-700/70 bg-black/30 px-3 py-2">
-            <p class="font-mono text-[10px] uppercase tracking-wide text-zinc-400">
-              Pattern Status
-            </p>
-            <p id="arp-pattern-summary" class="font-mono text-xs text-zinc-100">
-              {active_trig_count(@pattern)} active trig(s), length {@pattern.length}
-            </p>
-          </div>
-
-          <div class="mb-2 flex items-center justify-between gap-2">
-            <h2 class="font-mono text-xs uppercase tracking-wide text-zinc-300">
-              Sequencer Steps
-            </h2>
-
-            <div class="flex items-center gap-2">
-              <.form
-                for={@machine_settings_form}
-                id="arp-machine-settings-form"
-                phx-change="update_machine_settings"
-                class="flex items-center gap-2"
-              >
-                <.input
-                  field={@machine_settings_form[:sequencer_length]}
-                  type="number"
-                  min="1"
-                  step="1"
-                  label="sequencer_length"
-                />
-                <.input
-                  field={@machine_settings_form[:note_length_mbeats]}
-                  type="number"
-                  min="1"
-                  step="1"
-                  label="note_length_mbeats"
-                />
-              </.form>
-
-              <.form
-                for={@randomizer_form}
-                id="arp-randomizer-form"
-                phx-change="update_randomizer"
-                class="flex items-center gap-2"
-              >
-                <.input
-                  field={@randomizer_form[:active_step_probability]}
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="1"
-                  label="active_step_probability"
-                />
-              </.form>
-
-              <button
-                id="arp-randomize-steps-button"
-                type="button"
-                phx-click="randomize_sequencer_steps"
-                class="rounded-sm border border-cyan-500/70 bg-cyan-900/20 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-cyan-100 transition-colors duration-150 hover:border-cyan-300"
-              >
-                Randomize Steps
-              </button>
-
-              <button
-                id="arp-randomize-active-notes-button"
-                type="button"
-                phx-click="randomize_active_step_notes"
-                class="rounded-sm border border-sky-500/70 bg-sky-900/20 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-sky-100 transition-colors duration-150 hover:border-sky-300"
-              >
-                Randomize Active Notes
-              </button>
-
-              <button
-                id="arp-increase-active-notes-linearly-button"
-                type="button"
-                phx-click="increase_active_step_notes_linearly"
-                class="rounded-sm border border-blue-500/70 bg-blue-900/20 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-blue-100 transition-colors duration-150 hover:border-blue-300"
-              >
-                Increase Active Notes Linearly
-              </button>
-
-              <button
-                id="arp-randomize-active-microtiming-button"
-                type="button"
-                phx-click="randomize_active_step_microtiming"
-                class="rounded-sm border border-fuchsia-500/70 bg-fuchsia-900/20 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-fuchsia-100 transition-colors duration-150 hover:border-fuchsia-300"
-              >
-                Randomize Active Microtiming
-              </button>
-
-              <button
-                id="arp-reset-active-microtiming-button"
-                type="button"
-                phx-click="reset_active_step_microtiming"
-                class="rounded-sm border border-amber-500/70 bg-amber-900/20 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-amber-100 transition-colors duration-150 hover:border-amber-300"
-              >
-                Reset Active Microtiming
-              </button>
-
-              <button
-                id="arp-fill-all-steps-button"
-                type="button"
-                phx-click="fill_all_sequencer_steps"
-                class="rounded-sm border border-emerald-500/70 bg-emerald-900/20 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-emerald-100 transition-colors duration-150 hover:border-emerald-300"
-              >
-                Fill All Steps
-              </button>
-            </div>
-          </div>
-          <ArpSequencerComponents.step_grid pattern={@pattern} selected_step={@selected_step} />
-          <div class="mt-3 rounded-sm border border-zinc-700/70 bg-black/25 p-3">
-            <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
-              Blueprint Controls (ArpSeq Sequencer Input)
-            </h3>
-            <p class="mt-1 font-mono text-[10px] text-zinc-400">
-              Pattern Defaults and Selected Step controls below are part of this ArpSeq blueprint editor.
-            </p>
-
-            <div class="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
-              <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/45 p-3">
-                <h2 class="mb-2 font-mono text-xs uppercase tracking-wide text-zinc-300">
-                  Pattern Defaults (Blueprint)
-                </h2>
-
-                <.form
-                  for={@defaults_form}
-                  id="arp-defaults-form"
-                  phx-change="update_defaults"
-                  class="space-y-2"
-                >
-                  <.input field={@defaults_form[:note]} type="number" min="1" label="note" />
-                  <.input
-                    field={@defaults_form[:microtiming]}
-                    type="number"
-                    step="1"
-                    label="microtiming_mbeats"
-                  />
-                </.form>
-              </div>
-
-              <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/45 p-3">
-                <h2 class="mb-2 font-mono text-xs uppercase tracking-wide text-zinc-300">
-                  Selected Step {@selected_step} (Blueprint)
-                </h2>
-
-                <p class="mb-2 font-mono text-[11px] text-zinc-300">
-                  Status: {if Pattern.active_step?(@pattern, @selected_step),
-                    do: "active",
-                    else: "rest"}
-                </p>
-
-                <.form
-                  for={@selected_trig_form}
-                  id="arp-selected-trig-form"
-                  phx-change="update_selected_trig"
-                  class="space-y-2"
-                >
-                  <.input field={@selected_trig_form[:note]} type="number" min="1" label="note" />
-                  <.input
-                    field={@selected_trig_form[:microtiming]}
-                    type="number"
-                    step="1"
-                    label="microtiming_mbeats"
-                  />
-                </.form>
-
-                <div class="mt-3 overflow-x-auto rounded-sm border border-zinc-700/70 bg-black/30">
-                  <table class="w-full min-w-[22rem] text-left font-mono text-xs text-zinc-200">
-                    <thead>
-                      <tr class="border-b border-zinc-700/70 text-zinc-400">
-                        <th class="px-2 py-1.5 font-normal">Param</th>
-                        <th class="px-2 py-1.5 font-normal">Value</th>
-                        <th class="px-2 py-1.5 font-normal">Lock</th>
-                        <th class="px-2 py-1.5 font-normal">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr
-                        :for={key <- param_keys()}
-                        class="border-b border-zinc-700/40 last:border-b-0"
-                      >
-                        <td class="px-2 py-1.5">{key}</td>
-                        <td class="px-2 py-1.5">{Map.get(@selected_step_params, key)}</td>
-                        <td class="px-2 py-1.5">
-                          {if Map.has_key?(@trig_overrides, key), do: "override", else: "default"}
-                        </td>
-                        <td class="px-2 py-1.5">
-                          <button
-                            type="button"
-                            phx-click="clear_selected_trig_lock"
-                            phx-value-key={Atom.to_string(key)}
-                            class="rounded-sm border border-zinc-600 bg-zinc-900/70 px-2 py-1 font-mono text-[10px] text-zinc-100 transition-colors duration-150 hover:border-zinc-400"
-                          >
-                            Clear Lock
-                          </button>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <ArpSequencerComponents.experiments_editor
+          pattern={@pattern}
+          selected_step={@selected_step}
+          machine_settings_form={@machine_settings_form}
+          randomizer_form={@randomizer_form}
+          defaults_form={@defaults_form}
+          selected_trig_form={@selected_trig_form}
+          selected_step_params={@selected_step_params}
+          trig_overrides={@trig_overrides}
+          param_keys={param_keys()}
+        />
 
         <div class="grid grid-cols-1 gap-3 lg:grid-cols-[22rem_1fr]">
           <div class="rounded-sm border border-zinc-700/70 bg-zinc-950/45 p-3">
@@ -1343,12 +1138,6 @@ defmodule MenschWeb.ArpExperimentsLive do
       _ -> {:error, :invalid_selected_step}
     end
   end
-
-  defp active_trig_count(%Pattern{} = pattern) do
-    map_size(pattern.trigs)
-  end
-
-  defp active_trig_count(_pattern), do: 0
 
   defp randomize_pattern_steps(%Pattern{} = pattern, active_step_probability)
        when is_integer(active_step_probability) do

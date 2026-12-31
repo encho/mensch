@@ -108,7 +108,8 @@ defmodule Mensch.Machine.Pipeline do
 
     NoteFrame.from_note_plan_item(note, %{
       note_on: local_elapsed_mbeats == 0,
-      note_off: local_elapsed_mbeats == note.duration_mbeats,
+      # Use >= to guarantee note-off even when duration is not frame-aligned.
+      note_off: local_elapsed_mbeats >= note.duration_mbeats,
       pressure: modulated_pressure,
       bend: modulated_bend,
       slide: modulated_slide
@@ -161,7 +162,12 @@ defmodule Mensch.Machine.Pipeline do
     common = Map.fetch!(render_context, :common)
     chord_end_mbeat = common.chord_start_mbeat + common.chord_duration_mbeats
     frame_mbeats = common.frame_mbeats
-    note_end_mbeat = min(note.start_mbeat + note.duration_mbeats, chord_end_mbeat)
+
+    note_end_mbeat =
+      note.start_mbeat
+      |> Kernel.+(note.duration_mbeats)
+      |> snap_up_mbeats(frame_mbeats)
+      |> min(chord_end_mbeat)
 
     for at_mbeat <- note.start_mbeat..note_end_mbeat//frame_mbeats do
       %{
@@ -202,6 +208,11 @@ defmodule Mensch.Machine.Pipeline do
 
   defp snap_mbeats(mbeats, mbeats_per_frame),
     do: round(mbeats / mbeats_per_frame) * mbeats_per_frame
+
+  defp snap_up_mbeats(mbeats, mbeats_per_frame)
+       when is_integer(mbeats) and is_integer(mbeats_per_frame) and mbeats_per_frame > 0 do
+    div(mbeats + mbeats_per_frame - 1, mbeats_per_frame) * mbeats_per_frame
+  end
 
   defp absolute_chord_start_mbeat(opts) do
     case Keyword.get(opts, :absolute_chord_start_mbeat, 0) do
