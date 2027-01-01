@@ -18,9 +18,9 @@ defmodule MenschWeb.ArpExperimentsLive do
   @default_active_step_probability 40
   @default_note_length_mbeats 250
   @default_modulation_settings %{
-    "modulation_profile" => "constant",
+    "modulation_profile" => "pressure_drop_slide_bloom",
     "base_pressure" => "100",
-    "base_slide" => "0",
+    "base_slide" => "20",
     "base_bend" => "0.0",
     "pressure_curve" => "sine",
     "pressure_min" => "30.0",

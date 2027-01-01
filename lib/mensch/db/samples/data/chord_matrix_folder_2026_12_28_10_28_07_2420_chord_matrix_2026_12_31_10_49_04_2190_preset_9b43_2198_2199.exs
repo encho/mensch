@@ -1,8 +1,10 @@
 %{
-  id: "chord_matrix_folder_2026_12_28_10_28_07_2420_chord_matrix_2026_12_31_10_49_04_2190_preset_9b43_2198_2199",
+  id:
+    "chord_matrix_folder_2026_12_28_10_28_07_2420_chord_matrix_2026_12_31_10_49_04_2190_preset_9b43_2198_2199",
   version: 1,
   sample: %Mensch.SampleDefinition{
-    id: "chord_matrix_folder_2026_12_28_10_28_07_2420_chord_matrix_2026_12_31_10_49_04_2190_preset_9b43_2198_2199",
+    id:
+      "chord_matrix_folder_2026_12_28_10_28_07_2420_chord_matrix_2026_12_31_10_49_04_2190_preset_9b43_2198_2199",
     folder: "Generated",
     name: "French House - perform",
     chord_matrix_group_id: "chord_matrix_folder_2026_12_28_10_28_07_2420",

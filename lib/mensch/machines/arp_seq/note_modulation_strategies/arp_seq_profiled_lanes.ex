@@ -86,16 +86,16 @@ defmodule Mensch.Machines.ArpSeq.NoteModulationStrategies.ArpSeqProfiledLanes do
           params: map()
         }
 
-  defstruct profile: :constant,
+  defstruct profile: :pressure_drop_slide_bloom,
             params: %{}
 
   @spec default() :: t()
   def default do
     %__MODULE__{
-      profile: :constant,
+      profile: :pressure_drop_slide_bloom,
       params: %{
         base_pressure: 100,
-        base_slide: 0,
+        base_slide: 20,
         base_bend: 0.0,
         pressure_curve: :sine,
         pressure_min: 30.0,

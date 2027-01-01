@@ -146,7 +146,7 @@ defmodule Mensch.SampleBlueprintTest do
 
     assert %Mensch.Machines.ArpSeq{sequencer: sequencer} = entry.machine
     assert %{} = sequencer
-    assert sequencer.modulation.profile == "constant"
+    assert sequencer.modulation.profile == "pressure_drop_slide_bloom"
     assert is_map(sequencer.modulation)
     assert sequencer.note_length_mbeats == 250
     assert map_size(sequencer.trigs) >= 1

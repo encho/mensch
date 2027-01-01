@@ -29,12 +29,12 @@ This document describes the ArpSeq modulation profiles exactly as currently impl
 
 ## Default profile and parameter defaults
 
-Default profile: `constant`
+Default profile: `pressure_drop_slide_bloom`
 
 Default parameter values:
 
 - `base_pressure`: `100`
-- `base_slide`: `0`
+- `base_slide`: `20`
 - `base_bend`: `0.0`
 - `pressure_curve`: `sine`
 - `pressure_min`: `30.0`

@@ -67,7 +67,7 @@ defmodule Mensch.SampleBlueprints.ArpSeq do
           %{label: "rise", value: "rise"},
           %{label: "motion_stack", value: "motion_stack"}
         ],
-        default: "constant"
+        default: "pressure_drop_slide_bloom"
       },
       %{
         name: "base_pressure",
@@ -77,7 +77,7 @@ defmodule Mensch.SampleBlueprints.ArpSeq do
         max: 127,
         default: 100
       },
-      %{name: "base_slide", label: "base_slide", type: :int, min: 0, max: 127, default: 0},
+      %{name: "base_slide", label: "base_slide", type: :int, min: 0, max: 127, default: 20},
       %{name: "base_bend", label: "base_bend", type: :float, min: -1.0, max: 1.0, default: 0.0},
       %{
         name: "pressure_curve",
@@ -413,9 +413,9 @@ defmodule Mensch.SampleBlueprints.ArpSeq do
         "default_note" => @default_pattern.defaults.note,
         "default_microtiming" => @default_pattern.defaults.microtiming,
         "modulation_schema_version" => @latest_modulation_schema_version,
-        "modulation_profile" => "constant",
+        "modulation_profile" => "pressure_drop_slide_bloom",
         "base_pressure" => 100,
-        "base_slide" => 0,
+        "base_slide" => 20,
         "base_bend" => 0.0,
         "pressure_curve" => "sine",
         "pressure_min" => 30.0,
