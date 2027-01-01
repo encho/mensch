@@ -17,6 +17,45 @@ defmodule MenschWeb.ArpExperimentsLive do
   @param_keys [:note, :microtiming]
   @default_active_step_probability 40
   @default_note_length_mbeats 250
+  @default_modulation_settings %{
+    "modulation_profile" => "constant",
+    "base_pressure" => "100",
+    "base_slide" => "0",
+    "base_bend" => "0.0",
+    "pressure_curve" => "sine",
+    "pressure_min" => "30.0",
+    "pressure_max" => "110.0",
+    "pressure_cycles_per_bar" => "4.0",
+    "pressure_shift_mbeats" => "0.0",
+    "pressure_mode" => "add",
+    "pressure_attack_mbeats" => "140.0",
+    "pressure_decay_mbeats" => "180.0",
+    "pressure_release_mbeats" => "220.0",
+    "pressure_sustain_level" => "0.55",
+    "pressure_start_value" => "0.0",
+    "pressure_peak_value" => "127.0",
+    "pressure_end_value" => "0.0",
+    "pressure_interpolation" => "ease_out",
+    "slide_curve" => "saw_up",
+    "slide_peak_value" => "120.0",
+    "slide_baseline_value" => "0.0",
+    "slide_cycle_length_mbeats" => "1000.0",
+    "slide_sleep_duration_mbeats" => "500.0",
+    "slide_saw_duration_mbeats" => "500.0",
+    "bend_curve" => "sine",
+    "bend_min" => "-0.15",
+    "bend_max" => "0.15",
+    "bend_cycles_per_bar" => "6.0",
+    "bend_shift_mbeats" => "0.0",
+    "bend_mode" => "add",
+    "rise_target" => "pressure",
+    "rise_start_value" => "0.0",
+    "rise_end_value" => "110.0",
+    "rise_span_mbeats" => "4000.0",
+    "rise_shift_mbeats" => "0.0",
+    "rise_interpolation" => "ease_in_out",
+    "stack_intensity" => "1.0"
+  }
 
   @impl true
   def mount(_params, _session, socket) do
@@ -44,10 +83,12 @@ defmodule MenschWeb.ArpExperimentsLive do
      |> assign(:specify_chord_error, nil)
      |> assign(:active_step_probability, @default_active_step_probability)
      |> assign(:note_length_mbeats, @default_note_length_mbeats)
+     |> assign(:modulation_settings, @default_modulation_settings)
      |> assign(:error_message, nil)
      |> assign_editor_forms()
      |> assign_randomizer_form()
-     |> assign_machine_settings_form()}
+     |> assign_machine_settings_form()
+     |> assign_modulation_form()}
   end
 
   @impl true
@@ -303,6 +344,20 @@ defmodule MenschWeb.ArpExperimentsLive do
   end
 
   @impl true
+  def handle_event("update_modulation_settings", %{"modulation" => params}, socket)
+      when is_map(params) do
+    updated_modulation_settings =
+      socket.assigns.modulation_settings
+      |> Map.merge(params)
+      |> sanitize_modulation_settings()
+
+    {:noreply,
+     socket
+     |> assign(:modulation_settings, updated_modulation_settings)
+     |> assign_modulation_form()}
+  end
+
+  @impl true
   def handle_event("play_arp_seq", _params, socket) do
     case play_arp_seq_once(socket) do
       {:ok, socket, cycle_interval_ms} ->
@@ -539,6 +594,8 @@ defmodule MenschWeb.ArpExperimentsLive do
           selected_step_params={@selected_step_params}
           trig_overrides={@trig_overrides}
           param_keys={param_keys()}
+          modulation_form={@modulation_form}
+          modulation_settings={@modulation_settings}
         />
 
         <div class="grid grid-cols-1 gap-3 lg:grid-cols-[22rem_1fr]">
@@ -648,7 +705,7 @@ defmodule MenschWeb.ArpExperimentsLive do
                   @right_panel_tab == :raw && "block",
                   @right_panel_tab != :raw && "hidden"
                 ]}
-              >{inspect(canonical_render_inputs(@arp_render_context_inputs, @pattern, @note_length_mbeats), pretty: true, limit: :infinity)}</pre>
+              >{inspect(canonical_render_inputs(@arp_render_context_inputs, @pattern, @note_length_mbeats, @modulation_settings), pretty: true, limit: :infinity)}</pre>
 
               <pre
                 id="arp-performance-debug-printout"
@@ -802,13 +859,15 @@ defmodule MenschWeb.ArpExperimentsLive do
   defp canonical_render_inputs(
          arp_render_context_inputs,
          %Pattern{} = pattern,
-         note_length_mbeats
+         note_length_mbeats,
+         modulation_settings
        )
        when is_map(arp_render_context_inputs) do
     sequencer =
       pattern
       |> ArpSequencer.to_machine_input()
       |> Map.put(:note_length_mbeats, note_length_mbeats)
+      |> Map.put(:modulation, modulation_settings)
 
     %{
       chord_spec: Map.fetch!(arp_render_context_inputs, :chord_spec),
@@ -836,6 +895,7 @@ defmodule MenschWeb.ArpExperimentsLive do
         socket.assigns.pattern
         |> ArpSequencer.to_machine_input()
         |> Map.put(:note_length_mbeats, socket.assigns.note_length_mbeats)
+        |> Map.put(:modulation, socket.assigns.modulation_settings)
       )
 
     case ArpSeq.build_performance(machine_input) do
@@ -970,6 +1030,43 @@ defmodule MenschWeb.ArpExperimentsLive do
       )
     )
   end
+
+  defp assign_modulation_form(socket) do
+    assign(socket, :modulation_form, to_form(socket.assigns.modulation_settings, as: :modulation))
+  end
+
+  defp sanitize_modulation_settings(modulation_settings) when is_map(modulation_settings) do
+    allowed_profile_values = [
+      "constant",
+      "pulse_pressure",
+      "swell_envelope",
+      "pulse_swell",
+      "slide_saw_groove",
+      "bend_vibrato",
+      "pressure_drop_slide_bloom",
+      "rise",
+      "motion_stack"
+    ]
+
+    modulation_settings =
+      case Map.get(modulation_settings, "modulation_profile") do
+        profile when is_binary(profile) ->
+          if profile in allowed_profile_values do
+            modulation_settings
+          else
+            Map.put(modulation_settings, "modulation_profile", "constant")
+          end
+
+        _ ->
+          Map.put(modulation_settings, "modulation_profile", "constant")
+      end
+
+    Enum.reduce(@default_modulation_settings, %{}, fn {key, default_value}, acc ->
+      Map.put(acc, key, to_string(Map.get(modulation_settings, key, default_value)))
+    end)
+  end
+
+  defp sanitize_modulation_settings(_modulation_settings), do: @default_modulation_settings
 
   defp apply_defaults_updates(pattern, params) when is_map(params) do
     Enum.reduce_while(@param_keys, {:ok, pattern}, fn key, {:ok, current_pattern} ->

@@ -13,7 +13,7 @@ defmodule Mensch.Machines.ArpSeq do
   alias Mensch.Machine.NotePlanItem
   alias Mensch.Machine.Pipeline
   alias Mensch.Machine.RenderContextCommon
-  alias Mensch.Machines.ArpSeq.NoteModulationStrategies.ArpSeqConstantLanes
+  alias Mensch.Machines.ArpSeq.NoteModulationStrategies.ArpSeqProfiledLanes
   alias Mensch.Performance
   alias Mensch.SampleContext
   alias Mensch.TimelineContext
@@ -22,9 +22,6 @@ defmodule Mensch.Machines.ArpSeq do
   @chord_instance_id 0
   @note_on_velocity 100
   @note_off_velocity 77
-  @default_pressure 100
-  @default_bend 0.0
-  @default_slide 0
   @default_note_length_mbeats 250
   @default_frame_mbeats 125
 
@@ -66,6 +63,8 @@ defmodule Mensch.Machines.ArpSeq do
 
   @spec controls(t()) :: map()
   def controls(%__MODULE__{sequencer: sequencer}) do
+    modulation_strategy = ArpSeqProfiledLanes.from_sequencer(sequencer)
+
     %{
       length: normalize_length(sequencer),
       selection_mode: Map.get(sequencer, :selection_mode, :voicing),
@@ -74,7 +73,9 @@ defmodule Mensch.Machines.ArpSeq do
         normalize_note_length_mbeats(
           Map.get(sequencer, :note_length_mbeats),
           @default_note_length_mbeats
-        )
+        ),
+      modulation_profile: modulation_strategy.profile,
+      modulation_params: modulation_strategy.params
     }
   end
 
@@ -200,8 +201,8 @@ defmodule Mensch.Machines.ArpSeq do
 
   @impl Pipeline
   @spec modulation_strategy(t(), RenderContext.t()) :: struct()
-  def modulation_strategy(%__MODULE__{}, %RenderContext{}) do
-    %ArpSeqConstantLanes{pressure: @default_pressure, bend: @default_bend, slide: @default_slide}
+  def modulation_strategy(%__MODULE__{sequencer: sequencer}, %RenderContext{}) do
+    ArpSeqProfiledLanes.from_sequencer(sequencer)
   end
 
   defp maybe_note_plan_item(

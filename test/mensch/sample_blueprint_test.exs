@@ -113,4 +113,42 @@ defmodule Mensch.SampleBlueprintTest do
              }
            } = entry.machine
   end
+
+  test "materialize_single_entry migrates legacy ArpSeq additional params to latest modulation schema" do
+    chord_spec =
+      ChordSpec.new!(%{
+        harmonic_identity: %ChordSpec.HarmonicIdentity{root: :c, quality: :maj7},
+        octave: 3,
+        inversion: 0
+      })
+
+    opts = %{
+      name: "ArpSeq Legacy Migration",
+      blueprint_id: "arp_seq__step_sequencer",
+      bpm: 120,
+      time_signature: {4, 4},
+      frame_mbeats: 50,
+      chord_duration_mbeats: 4000,
+      silence_after_chord_mbeats: 0,
+      blueprint_additional_params: %{
+        "length" => 16,
+        "note_length_mbeats" => 250,
+        "default_note" => 1,
+        "default_microtiming" => 0,
+        "step_1_active" => "1",
+        "step_1_note" => 1,
+        "step_1_microtiming" => 0
+      },
+      chord: chord_spec
+    }
+
+    assert {:ok, %{sample_entry: entry}} = SampleBlueprint.materialize_single_entry(opts)
+
+    assert %Mensch.Machines.ArpSeq{sequencer: sequencer} = entry.machine
+    assert %{} = sequencer
+    assert sequencer.modulation.profile == "constant"
+    assert is_map(sequencer.modulation)
+    assert sequencer.note_length_mbeats == 250
+    assert map_size(sequencer.trigs) >= 1
+  end
 end

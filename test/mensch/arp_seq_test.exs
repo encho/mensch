@@ -227,4 +227,57 @@ defmodule Mensch.ArpSeqTest do
     assert Enum.any?(rendered.frames, fn frame -> Enum.any?(frame.notes, & &1.note_on) end)
     assert Enum.any?(rendered.frames, fn frame -> Enum.any?(frame.notes, & &1.note_off) end)
   end
+
+  test "pulse pressure profile modulates pressure across frames" do
+    sample_context = SampleContext.new!(%{bpm: 120, time_signature: {4, 4}, frame_mbeats: 50})
+
+    timeline_context = %TimelineContext{
+      start_beat: %BeatPosition{bar: 0, beat: 0, mbeat: 0},
+      duration_mbeats: 4000
+    }
+
+    chord_spec =
+      ChordSpec.new!(%{
+        harmonic_identity: %{root: :c, quality: :maj7},
+        octave: 4,
+        inversion: 0
+      })
+
+    machine =
+      ArpSeq.new(%{
+        length: 16,
+        selection_mode: :voicing,
+        note_length_mbeats: 2000,
+        defaults: %{note: 1, microtiming: 0},
+        trigs: %{1 => %{}},
+        modulation: %{
+          profile: "pulse_pressure",
+          pressure_curve: "triangle",
+          pressure_min: 5.0,
+          pressure_max: 120.0,
+          pressure_cycles_per_bar: 1.0,
+          pressure_shift_mbeats: 0.0,
+          pressure_mode: "add"
+        }
+      })
+
+    rendered =
+      Machine.build_frame_sequence(machine, chord_spec, sample_context, timeline_context, [])
+
+    pressure_at_start =
+      rendered.frames
+      |> Enum.find(&(&1.at_mbeat == 0))
+      |> Map.fetch!(:notes)
+      |> Enum.find(&(&1.note_on == true))
+      |> Map.fetch!(:pressure)
+
+    pressure_at_mid =
+      rendered.frames
+      |> Enum.find(&(&1.at_mbeat == 1000))
+      |> Map.fetch!(:notes)
+      |> List.first()
+      |> Map.fetch!(:pressure)
+
+    assert pressure_at_start != pressure_at_mid
+  end
 end

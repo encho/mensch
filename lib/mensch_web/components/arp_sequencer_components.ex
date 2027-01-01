@@ -102,6 +102,8 @@ defmodule MenschWeb.ArpSequencerComponents do
   attr :selected_step_params, :map, required: true
   attr :trig_overrides, :map, required: true
   attr :param_keys, :list, required: true
+  attr :modulation_form, :any, required: true
+  attr :modulation_settings, :map, required: true
 
   def experiments_editor(assigns) do
     ~H"""
@@ -158,6 +160,31 @@ defmodule MenschWeb.ArpSequencerComponents do
                 value={@machine_settings_form[:note_length_mbeats].value}
                 class="ml-1 w-24 rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 text-xs text-zinc-100"
               />
+            </label>
+          </form>
+
+          <form
+            id="arp-modulation-form"
+            phx-change="update_modulation_settings"
+            class="flex items-center gap-2"
+          >
+            <label class="font-mono text-[10px] text-zinc-300">
+              modulation_profile
+              <select
+                name="modulation[modulation_profile]"
+                value={Map.get(@modulation_settings, "modulation_profile", "constant")}
+                class="ml-1 w-40 rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 text-xs text-zinc-100"
+              >
+                <option value="constant">constant</option>
+                <option value="pulse_pressure">pulse_pressure</option>
+                <option value="swell_envelope">swell_envelope</option>
+                <option value="pulse_swell">pulse_swell</option>
+                <option value="slide_saw_groove">slide_saw_groove</option>
+                <option value="bend_vibrato">bend_vibrato</option>
+                <option value="pressure_drop_slide_bloom">pressure_drop_slide_bloom</option>
+                <option value="rise">rise</option>
+                <option value="motion_stack">motion_stack</option>
+              </select>
             </label>
           </form>
 
@@ -298,6 +325,21 @@ defmodule MenschWeb.ArpSequencerComponents do
           </div>
         </div>
       </div>
+
+      <div class="mt-3 rounded-sm border border-zinc-700/70 bg-black/25 p-3">
+        <h3 class="font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+          Modulation Profile
+        </h3>
+        <p class="mt-1 font-mono text-[10px] text-zinc-400">
+          All profile modulation terms are anchored to :note.
+        </p>
+
+        <.modulation_editor_fields
+          input_prefix="modulation"
+          profile={Map.get(@modulation_settings, "modulation_profile", "constant")}
+          values={@modulation_settings}
+        />
+      </div>
     </div>
     """
   end
@@ -368,6 +410,68 @@ defmodule MenschWeb.ArpSequencerComponents do
             name={input_name(@input_prefix, "default_microtiming")}
             value={machine_value(@machine_settings, "default_microtiming", "0")}
             class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+          />
+        </div>
+      </div>
+
+      <div class="rounded-sm border border-zinc-800 bg-zinc-950/60 p-2">
+        <p class="mb-2 font-mono text-[10px] uppercase tracking-wide text-zinc-400">
+          Modulation Profile
+        </p>
+
+        <div class="grid gap-2 md:grid-cols-3">
+          <div class="space-y-1">
+            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+              modulation_profile
+            </label>
+            <select
+              name={input_name(@input_prefix, "modulation_profile")}
+              class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+            >
+              <option
+                :for={
+                  profile <- [
+                    "constant",
+                    "pulse_pressure",
+                    "swell_envelope",
+                    "pulse_swell",
+                    "slide_saw_groove",
+                    "bend_vibrato",
+                    "pressure_drop_slide_bloom",
+                    "rise",
+                    "motion_stack"
+                  ]
+                }
+                value={profile}
+                selected={
+                  machine_value(@machine_settings, "modulation_profile", "constant") == profile
+                }
+              >
+                {profile}
+              </option>
+            </select>
+          </div>
+
+          <div class="space-y-1">
+            <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">
+              modulation_schema_version
+            </label>
+            <input
+              type="number"
+              min="2"
+              max="2"
+              name={input_name(@input_prefix, "modulation_schema_version")}
+              value={machine_value(@machine_settings, "modulation_schema_version", "2")}
+              class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+            />
+          </div>
+        </div>
+
+        <div class="mt-3">
+          <.modulation_editor_fields
+            input_prefix={@input_prefix}
+            profile={machine_value(@machine_settings, "modulation_profile", "constant")}
+            values={Map.get(@machine_settings, "additional", %{})}
           />
         </div>
       </div>
@@ -528,5 +632,401 @@ defmodule MenschWeb.ArpSequencerComponents do
       {parsed, ""} -> parsed
       _ -> fallback
     end
+  end
+
+  attr :input_prefix, :string, required: true
+  attr :profile, :string, required: true
+  attr :values, :map, required: true
+
+  def modulation_editor_fields(assigns) do
+    ~H"""
+    <div class="space-y-3">
+      <div class="grid gap-2 md:grid-cols-3">
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="base_pressure"
+          label="base_pressure"
+          min="0"
+          max="127"
+          step="1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="base_slide"
+          label="base_slide"
+          min="0"
+          max="127"
+          step="1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="base_bend"
+          label="base_bend"
+          min="-1.0"
+          max="1.0"
+          step="0.01"
+        />
+      </div>
+
+      <div
+        :if={@profile in ["pulse_pressure", "pulse_swell", "motion_stack"]}
+        class="grid gap-2 md:grid-cols-3"
+      >
+        <.modulation_select_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_curve"
+          label="pressure_curve"
+          options={["sine", "triangle", "square"]}
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_min"
+          label="pressure_min"
+          min="-127"
+          max="127"
+          step="0.1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_max"
+          label="pressure_max"
+          min="-127"
+          max="127"
+          step="0.1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_cycles_per_bar"
+          label="pressure_cycles_per_bar"
+          min="0.01"
+          max="128"
+          step="0.01"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_shift_mbeats"
+          label="pressure_shift_mbeats"
+          min="-10000"
+          max="10000"
+          step="0.1"
+        />
+        <.modulation_select_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_mode"
+          label="pressure_mode"
+          options={["add", "multiply"]}
+        />
+      </div>
+
+      <div
+        :if={@profile in ["swell_envelope", "pulse_swell", "motion_stack"]}
+        class="grid gap-2 md:grid-cols-4"
+      >
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_attack_mbeats"
+          label="pressure_attack_mbeats"
+          min="0"
+          max="4000"
+          step="1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_decay_mbeats"
+          label="pressure_decay_mbeats"
+          min="0"
+          max="4000"
+          step="1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_release_mbeats"
+          label="pressure_release_mbeats"
+          min="0"
+          max="4000"
+          step="1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_sustain_level"
+          label="pressure_sustain_level"
+          min="0"
+          max="1"
+          step="0.01"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_start_value"
+          label="pressure_start_value"
+          min="0"
+          max="127"
+          step="0.1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_peak_value"
+          label="pressure_peak_value"
+          min="0"
+          max="127"
+          step="0.1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_end_value"
+          label="pressure_end_value"
+          min="0"
+          max="127"
+          step="0.1"
+        />
+        <.modulation_select_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="pressure_interpolation"
+          label="pressure_interpolation"
+          options={["linear", "ease_in", "ease_out", "ease_in_out"]}
+        />
+      </div>
+
+      <div :if={@profile in ["slide_saw_groove", "motion_stack"]} class="grid gap-2 md:grid-cols-3">
+        <.modulation_select_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="slide_curve"
+          label="slide_curve"
+          options={["saw_up", "saw_down"]}
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="slide_peak_value"
+          label="slide_peak_value"
+          min="0"
+          max="127"
+          step="0.1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="slide_baseline_value"
+          label="slide_baseline_value"
+          min="0"
+          max="127"
+          step="0.1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="slide_cycle_length_mbeats"
+          label="slide_cycle_length_mbeats"
+          min="1"
+          max="20000"
+          step="1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="slide_sleep_duration_mbeats"
+          label="slide_sleep_duration_mbeats"
+          min="0"
+          max="20000"
+          step="1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="slide_saw_duration_mbeats"
+          label="slide_saw_duration_mbeats"
+          min="1"
+          max="20000"
+          step="1"
+        />
+      </div>
+
+      <div :if={@profile in ["bend_vibrato", "motion_stack"]} class="grid gap-2 md:grid-cols-3">
+        <.modulation_select_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="bend_curve"
+          label="bend_curve"
+          options={["sine", "triangle", "square"]}
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="bend_min"
+          label="bend_min"
+          min="-1"
+          max="1"
+          step="0.01"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="bend_max"
+          label="bend_max"
+          min="-1"
+          max="1"
+          step="0.01"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="bend_cycles_per_bar"
+          label="bend_cycles_per_bar"
+          min="0.01"
+          max="128"
+          step="0.01"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="bend_shift_mbeats"
+          label="bend_shift_mbeats"
+          min="-10000"
+          max="10000"
+          step="0.1"
+        />
+        <.modulation_select_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="bend_mode"
+          label="bend_mode"
+          options={["add", "multiply"]}
+        />
+      </div>
+
+      <div :if={@profile == "rise"} class="grid gap-2 md:grid-cols-3">
+        <.modulation_select_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="rise_target"
+          label="rise_target"
+          options={["pressure", "slide", "both"]}
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="rise_start_value"
+          label="rise_start_value"
+          min="-127"
+          max="127"
+          step="0.1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="rise_end_value"
+          label="rise_end_value"
+          min="-127"
+          max="127"
+          step="0.1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="rise_span_mbeats"
+          label="rise_span_mbeats"
+          min="1"
+          max="20000"
+          step="1"
+        />
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="rise_shift_mbeats"
+          label="rise_shift_mbeats"
+          min="-10000"
+          max="10000"
+          step="0.1"
+        />
+        <.modulation_select_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="rise_interpolation"
+          label="rise_interpolation"
+          options={["linear", "ease_in", "ease_out", "ease_in_out"]}
+        />
+      </div>
+
+      <div :if={@profile == "motion_stack"} class="grid gap-2 md:grid-cols-3">
+        <.modulation_number_input
+          input_prefix={@input_prefix}
+          values={@values}
+          key_name="stack_intensity"
+          label="stack_intensity"
+          min="0"
+          max="2"
+          step="0.01"
+        />
+      </div>
+    </div>
+    """
+  end
+
+  attr :input_prefix, :string, required: true
+  attr :values, :map, required: true
+  attr :key_name, :string, required: true
+  attr :label, :string, required: true
+  attr :min, :string, required: true
+  attr :max, :string, required: true
+  attr :step, :string, required: true
+
+  def modulation_number_input(assigns) do
+    ~H"""
+    <div class="space-y-1">
+      <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">{@label}</label>
+      <input
+        type="number"
+        min={@min}
+        max={@max}
+        step={@step}
+        name={input_name(@input_prefix, @key_name)}
+        value={Map.get(@values, @key_name, "")}
+        class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+      />
+    </div>
+    """
+  end
+
+  attr :input_prefix, :string, required: true
+  attr :values, :map, required: true
+  attr :key_name, :string, required: true
+  attr :label, :string, required: true
+  attr :options, :list, required: true
+
+  def modulation_select_input(assigns) do
+    ~H"""
+    <div class="space-y-1">
+      <label class="block font-mono text-[11px] uppercase tracking-wide text-zinc-300">{@label}</label>
+      <select
+        name={input_name(@input_prefix, @key_name)}
+        class="w-full rounded-sm border border-zinc-700 bg-zinc-900/80 px-2 py-1 font-mono text-xs text-zinc-100"
+      >
+        <option
+          :for={option <- @options}
+          value={option}
+          selected={Map.get(@values, @key_name, "") == option}
+        >
+          {option}
+        </option>
+      </select>
+    </div>
+    """
   end
 end
