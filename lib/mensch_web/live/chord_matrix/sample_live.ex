@@ -351,6 +351,14 @@ defmodule MenschWeb.ChordMatrix.SampleLive do
             </div>
 
             <div class="ui-gap-control flex items-center justify-end">
+              <.link
+                id="download-sample-folder"
+                href={~p"/exports/sample/#{@active_sample_index}/folder.zip"}
+                class="inline-flex h-9 items-center rounded-sm border border-zinc-600/80 px-3 font-mono text-[11px] uppercase tracking-wide text-zinc-300 transition-colors duration-150 hover:bg-[#2fd5c8]/12 hover:text-[#a6f6ef]"
+              >
+                Download Folder
+              </.link>
+
               <div class="ui-radius-btn inline-flex h-9 items-center overflow-hidden border border-zinc-600/80">
                 <button
                   type="button"

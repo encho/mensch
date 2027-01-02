@@ -17,10 +17,14 @@
       },
       inserted_at: "2026-12-28T10:28:07Z",
       updated_at: "2026-12-29T13:20:07Z",
-      matrix_ids: ["chord_matrix_2026_12_28_10_28_12_2425",
-       "chord_matrix_2026_12_28_14_02_42_21952", "chord_matrix_2026_12_28_14_05_54_25770",
-       "chord_matrix_2026_12_29_13_12_57_33150", "chord_matrix_2026_12_29_13_17_24_34811",
-       "chord_matrix_2026_12_29_13_20_07_43347"],
+      matrix_ids: [
+        "chord_matrix_2026_12_28_10_28_12_2425",
+        "chord_matrix_2026_12_28_14_02_42_21952",
+        "chord_matrix_2026_12_28_14_05_54_25770",
+        "chord_matrix_2026_12_29_13_12_57_33150",
+        "chord_matrix_2026_12_29_13_17_24_34811",
+        "chord_matrix_2026_12_29_13_20_07_43347"
+      ],
       manual_acceptances: %{}
     },
     %{
@@ -30,17 +34,24 @@
       leader_matrix_id: "chord_matrix_2026_12_31_10_49_04_2190",
       validity: %{
         status: :invalid,
-        invalid_matrix_ids: ["chord_matrix_2026_12_29_13_31_05_43447",
-         "chord_matrix_2026_12_30_12_05_09_198", "chord_matrix_2026_12_30_12_06_32_920",
-         "chord_matrix_2026_12_30_12_16_53_1036"],
+        invalid_matrix_ids: [
+          "chord_matrix_2026_12_29_13_31_05_43447",
+          "chord_matrix_2026_12_30_12_05_09_198",
+          "chord_matrix_2026_12_30_12_06_32_920",
+          "chord_matrix_2026_12_30_12_16_53_1036"
+        ],
         accepted_matrix_ids: [],
         checked_at: "2026-12-31T10:55:47Z"
       },
       inserted_at: "2026-12-29T13:31:03Z",
       updated_at: "2026-12-31T10:55:47Z",
-      matrix_ids: ["chord_matrix_2026_12_29_13_31_05_43447", "chord_matrix_2026_12_30_12_05_09_198",
-       "chord_matrix_2026_12_30_12_06_32_920", "chord_matrix_2026_12_30_12_16_53_1036",
-       "chord_matrix_2026_12_31_10_49_04_2190"],
+      matrix_ids: [
+        "chord_matrix_2026_12_29_13_31_05_43447",
+        "chord_matrix_2026_12_30_12_05_09_198",
+        "chord_matrix_2026_12_30_12_06_32_920",
+        "chord_matrix_2026_12_30_12_16_53_1036",
+        "chord_matrix_2026_12_31_10_49_04_2190"
+      ],
       manual_acceptances: %{}
     }
   ],
@@ -597,7 +608,7 @@
           name: "perform",
           color: nil,
           pad_sound_mbeats: 4000,
-          pad_silence_mbeats: 0
+          pad_silence_mbeats: 2000
         },
         %{
           id: "preset_d33a_2548_2549",
@@ -846,17 +857,17 @@
           pad_silence_mbeats: 0
         }
       ],
-      active_preset_id: "preset_d33a_2548_2549",
+      active_preset_id: "preset_9b43_2198_2199",
       frame_mbeats: 40,
       time_signature: {4, 4},
       leader_preset_id: "preset_default_2422",
       validity: %{
         status: :invalid,
         invalid_preset_ids: ["preset_890e_271_272"],
-        checked_at: "2027-01-01T19:53:03Z"
+        checked_at: "2027-01-02T10:16:30Z"
       },
       inserted_at: "2026-12-28T10:28:07Z",
-      updated_at: "2027-01-01T19:53:03Z"
+      updated_at: "2027-01-02T10:16:30Z"
     },
     %{
       id: "preset_set_59469",
@@ -894,5 +905,5 @@
   active_preset_set_id: "preset_set_2423",
   validity: %{status: :unknown, invalid_matrix_ids: [], accepted_matrix_ids: [], checked_at: nil},
   inserted_at: "2026-12-28T10:28:07Z",
-  updated_at: "2027-01-01T20:38:16Z"
+  updated_at: "2027-01-02T10:16:30Z"
 }
