@@ -493,6 +493,40 @@ defmodule MenschWeb.ExportController do
       return fx_index, preset_applied, preset_used
     end
 
+    -- Snapshot current project render-related settings so we can restore them
+    -- after script-driven rendering, avoiding persistent global setting drift.
+    local function capture_render_context()
+      local bounds_flag = reaper.GetSetProjectInfo(0, "RENDER_BOUNDSFLAG", 0, false)
+      local _, render_file = reaper.GetSetProjectInfo_String(0, "RENDER_FILE", "", false)
+      local _, render_pattern = reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", "", false)
+      local loop_start, loop_end = reaper.GetSet_LoopTimeRange(false, false, 0, 0, false)
+
+      return {
+        bounds_flag = bounds_flag,
+        render_file = render_file,
+        render_pattern = render_pattern,
+        loop_start = loop_start,
+        loop_end = loop_end
+      }
+    end
+
+    local function restore_render_context(context)
+      if type(context) ~= "table" then
+        return
+      end
+
+      if type(context.bounds_flag) == "number" then
+        reaper.GetSetProjectInfo(0, "RENDER_BOUNDSFLAG", context.bounds_flag, true)
+      end
+
+      reaper.GetSetProjectInfo_String(0, "RENDER_FILE", tostring(context.render_file or ""), true)
+      reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", tostring(context.render_pattern or ""), true)
+
+      local loop_start = tonumber(context.loop_start) or 0
+      local loop_end = tonumber(context.loop_end) or 0
+      reaper.GetSet_LoopTimeRange(true, false, loop_start, loop_end, false)
+    end
+
     -- Render only the selected track to the target location/name.
     -- Uses REAPER's current render format settings (configure once as WAV).
     local function render_selected_track_to_target(track, base_dir, render_target_path, render_start_time, render_end_time)
@@ -515,6 +549,8 @@ defmodule MenschWeb.ExportController do
       -- Ensure the track routes to master for render-through-master mode.
       reaper.SetMediaTrackInfo_Value(track, "B_MAINSEND", 1)
 
+      local previous_render_context = capture_render_context()
+
       -- Use an explicit time selection derived from the imported MIDI item.
       reaper.GetSet_LoopTimeRange(true, false, render_start_time, render_end_time, false)
 
@@ -525,6 +561,8 @@ defmodule MenschWeb.ExportController do
 
       -- Render project using current render settings and auto-close dialog.
       reaper.Main_OnCommand(42230, 0)
+
+      restore_render_context(previous_render_context)
 
       return path_join(target_dir, render_pattern .. ".wav")
     end

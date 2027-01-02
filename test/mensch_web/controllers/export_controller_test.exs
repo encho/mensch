@@ -256,6 +256,8 @@ defmodule MenschWeb.ExportControllerTest do
     assert script =~ "local function run_after_seconds(seconds, callback)"
     assert script =~ "reaper.defer(tick)"
     assert script =~ "local function render_selected_track_to_target"
+    assert script =~ "local function capture_render_context()"
+    assert script =~ "local function restore_render_context(context)"
     assert script =~ "local function split_render_target"
     assert script =~ "normalized = normalized:gsub(string.char(92), \"/\")"
     assert script =~ "local function try_set_exact_vst_preset"
@@ -267,10 +269,12 @@ defmodule MenschWeb.ExportControllerTest do
     assert script =~ "run_after_seconds(CONFIG.preset_settle_seconds, continue_to_render)"
     assert script =~ "reaper.TrackList_AdjustWindows(false)"
     assert script =~ "reaper.GetSet_LoopTimeRange(true, false, render_start_time, render_end_time, false)"
+    assert script =~ "local previous_render_context = capture_render_context()"
     assert script =~ "reaper.SetMediaTrackInfo_Value(track, \"B_MAINSEND\", 1)"
     refute script =~ "RENDER_SETTINGS"
     assert script =~ "reaper.GetSetProjectInfo(0, \"RENDER_BOUNDSFLAG\", 1, true)"
     assert script =~ "reaper.GetSetProjectInfo_String(0, \"RENDER_FILE\", target_dir, true)"
+    assert script =~ "restore_render_context(previous_render_context)"
 
     assert script =~
              "reaper.GetSetProjectInfo_String(0, \"RENDER_PATTERN\", render_pattern, true)"
