@@ -185,7 +185,21 @@ defmodule MenschWeb.ExportController do
       time_signature = {#{time_signature_num}, #{time_signature_den}},
       wav_file_name = \"#{wav_file_name}\",
       midi_file_name = \"#{midi_file_name}\",
-      render_target_path = \"#{render_target_path}\"
+      render_target_path = \"#{render_target_path}\",
+      render_targets = {
+        {
+          type = "vst",
+          name = "VST3i: Ctrl-E (Expressive)",
+          preset = "Bell Glock",
+          settle_seconds = 2.0
+        },
+        {
+          type = "vst",
+          name = "VST3i: Ctrl-E (Expressive)",
+          preset = "Norwegian Sky",
+          settle_seconds = 2.0
+        }
+      }
     }
     """
   end
@@ -204,9 +218,7 @@ defmodule MenschWeb.ExportController do
 
     local CONFIG = {
       metadata_file = "metadata.lua",
-      vst_name = "VST3i: Ctrl-E (Expressive)",
-      vst_preset = "Bell Glock",
-      preset_settle_seconds = 2.0
+      default_settle_seconds = 2.0
     }
 
     -- Display an error in REAPER and stop script execution.
@@ -331,6 +343,73 @@ defmodule MenschWeb.ExportController do
       end
 
       return ts[1], ts[2]
+    end
+
+    -- Require render_targets as a non-empty array.
+    local function require_render_targets(metadata)
+      local render_targets = metadata.render_targets
+
+      if type(render_targets) ~= "table" or #render_targets == 0 then
+        fail("metadata.lua render_targets must be a non-empty array")
+      end
+
+      return render_targets
+    end
+
+    -- Collect all supported render targets.
+    -- Today we support VST targets and leave room for future target types
+    -- such as hardware synths in the same render_targets array.
+    local function collect_supported_render_targets(render_targets)
+      local supported = {}
+
+      for i, target in ipairs(render_targets) do
+        if type(target) == "table" then
+          local target_type = target.type or target.kind
+
+          if target_type == "vst" then
+            local vst_name = target.name or target.vst_name
+
+            if type(vst_name) == "string" and vst_name ~= "" then
+              local settle_seconds =
+                tonumber(target.settle_seconds)
+                or tonumber(target.preset_settle_seconds)
+                or CONFIG.default_settle_seconds
+
+              table.insert(supported, {
+                index = i,
+                type = "vst",
+                name = vst_name,
+                preset = target.preset or target.vst_preset,
+                settle_seconds = settle_seconds
+              })
+            end
+          end
+        end
+      end
+
+      if #supported == 0 then
+        fail("metadata.lua render_targets must include at least one supported vst target")
+      end
+
+      return supported
+    end
+
+    local function sanitize_pattern_suffix(value)
+      local suffix = tostring(value or "")
+      suffix = suffix:gsub("%s+", "_")
+      suffix = suffix:gsub("[^%w_%-]", "")
+
+      if suffix == "" then
+        return "target"
+      end
+
+      return suffix
+    end
+
+    local function build_render_pattern_for_target(base_pattern, render_target, sequence_index)
+      local preset_label = sanitize_pattern_suffix(render_target.preset)
+      local sequence_label = string.format("%02d", sequence_index)
+      return base_pattern .. "__" .. sequence_label .. "_" .. preset_label
     end
 
     -- Ensure there is a selected destination track for MIDI import.
@@ -461,36 +540,53 @@ defmodule MenschWeb.ExportController do
       reaper.defer(tick)
     end
 
-    -- Load the configured VST instrument on the track and attempt to apply preset.
-    local function load_vst_on_track(track)
-      if type(CONFIG.vst_name) ~= "string" or CONFIG.vst_name == "" then
-        fail("CONFIG.vst_name is missing")
+    -- Load a VST render target on the track and attempt to apply preset.
+    local function load_vst_on_track(track, render_target)
+      if type(render_target) ~= "table" then
+        fail("render target config is missing")
       end
 
-      local fx_index = reaper.TrackFX_AddByName(track, CONFIG.vst_name, false, -1)
+      if type(render_target.name) ~= "string" or render_target.name == "" then
+        fail("render target vst name is missing")
+      end
+
+      local fx_index = reaper.TrackFX_AddByName(track, render_target.name, false, -1)
 
       if fx_index < 0 then
-        fail("Failed to add VST on track: " .. CONFIG.vst_name)
+        fail("Failed to add VST on track: " .. render_target.name)
       end
 
       local preset_applied = false
       local preset_used = nil
 
-      if type(CONFIG.vst_preset) == "string" and CONFIG.vst_preset ~= "" then
+      if type(render_target.preset) == "string" and render_target.preset ~= "" then
         preset_applied, preset_used =
-          try_set_exact_vst_preset(track, fx_index, CONFIG.vst_preset)
+          try_set_exact_vst_preset(track, fx_index, render_target.preset)
 
         if not preset_applied then
           fail(
             "Failed to set exact VST preset: "
-              .. CONFIG.vst_preset
+              .. render_target.preset
               .. ". Ensure this exact REAPER host preset exists for "
-              .. CONFIG.vst_name
+              .. render_target.name
           )
         end
       end
 
       return fx_index, preset_applied, preset_used
+    end
+
+    local function clear_track_fx(track)
+      if not track then
+        return
+      end
+
+      local fx_count = reaper.TrackFX_GetCount(track)
+
+      while fx_count > 0 do
+        reaper.TrackFX_Delete(track, fx_count - 1)
+        fx_count = reaper.TrackFX_GetCount(track)
+      end
     end
 
     -- Snapshot current project render-related settings so we can restore them
@@ -529,9 +625,7 @@ defmodule MenschWeb.ExportController do
 
     -- Render only the selected track to the target location/name.
     -- Uses REAPER's current render format settings (configure once as WAV).
-    local function render_selected_track_to_target(track, base_dir, render_target_path, render_start_time, render_end_time)
-      local target_dir, render_pattern = split_render_target(base_dir, render_target_path)
-
+    local function render_selected_track_to_target(track, target_dir, render_pattern, render_start_time, render_end_time)
       if reaper.RecursiveCreateDirectory then
         reaper.RecursiveCreateDirectory(target_dir, 0)
       end
@@ -580,26 +674,39 @@ defmodule MenschWeb.ExportController do
     local midi_file_name = require_string(metadata, "midi_file_name")
     local wav_file_name = require_string(metadata, "wav_file_name")
     local render_target_path = require_string(metadata, "render_target_path")
+    local render_targets = require_render_targets(metadata)
+    local supported_render_targets = collect_supported_render_targets(render_targets)
+    local target_dir, base_render_pattern = split_render_target(base_dir, render_target_path)
 
     local track = ensure_target_track()
     local imported_midi_path, render_start_time, render_end_time, imported_item_length =
       import_midi_from_metadata(track, base_dir, midi_file_name)
-    local vst_fx_index, preset_applied, preset_used =
-      load_vst_on_track(track)
+    local rendered_wav_paths = {}
+    local per_target_reports = {}
+
+    clear_track_fx(track)
 
     -- Make newly imported content visible before the delayed render step.
     reaper.TrackList_AdjustWindows(false)
     reaper.UpdateArrange()
 
-    local function continue_to_render()
-      local rendered_wav_path =
-        render_selected_track_to_target(
-          track,
-          base_dir,
-          render_target_path,
-          render_start_time,
-          render_end_time
-        )
+    local function finish_and_report()
+      local target_lines = ""
+
+      for i, report in ipairs(per_target_reports) do
+        target_lines =
+          target_lines
+          .. "target[" .. tostring(i) .. "]_source_index: " .. tostring(report.source_index) .. "\\n"
+          .. "target[" .. tostring(i) .. "]_type: " .. tostring(report.type) .. "\\n"
+          .. "target[" .. tostring(i) .. "]_vst_name: " .. tostring(report.name) .. "\\n"
+          .. "target[" .. tostring(i) .. "]_vst_preset: " .. tostring(report.preset) .. "\\n"
+          .. "target[" .. tostring(i) .. "]_preset_settle_seconds: " .. tostring(report.settle_seconds) .. "\\n"
+          .. "target[" .. tostring(i) .. "]_vst_preset_applied: " .. tostring(report.preset_applied) .. "\\n"
+          .. "target[" .. tostring(i) .. "]_vst_preset_used: " .. tostring(report.preset_used) .. "\\n"
+          .. "target[" .. tostring(i) .. "]_vst_fx_index: " .. tostring(report.fx_index) .. "\\n"
+          .. "target[" .. tostring(i) .. "]_render_pattern: " .. tostring(report.render_pattern) .. "\\n"
+          .. "target[" .. tostring(i) .. "]_rendered_wav_path: " .. tostring(report.rendered_wav_path) .. "\\n"
+      end
 
       local summary =
         "Metadata loaded, MIDI imported, VST loaded, and render triggered\\n"
@@ -610,21 +717,69 @@ defmodule MenschWeb.ExportController do
         .. "imported_item_length: " .. tostring(imported_item_length) .. "\\n"
         .. "render_start_time: " .. tostring(render_start_time) .. "\\n"
         .. "render_end_time: " .. tostring(render_end_time) .. "\\n"
-        .. "vst_name: " .. CONFIG.vst_name .. "\\n"
-        .. "vst_preset: " .. tostring(CONFIG.vst_preset) .. "\\n"
-        .. "preset_settle_seconds: " .. tostring(CONFIG.preset_settle_seconds) .. "\\n"
-        .. "vst_preset_applied: " .. tostring(preset_applied) .. "\\n"
-        .. "vst_preset_used: " .. tostring(preset_used) .. "\\n"
-        .. "vst_fx_index: " .. tostring(vst_fx_index) .. "\\n"
-        .. "rendered_wav_path: " .. rendered_wav_path .. "\\n"
+        .. "render_targets_count: " .. tostring(#render_targets) .. "\\n"
+        .. "supported_render_targets_count: " .. tostring(#supported_render_targets) .. "\\n"
+        .. "rendered_targets_count: " .. tostring(#per_target_reports) .. "\\n"
         .. "wav_file_name: " .. wav_file_name .. "\\n"
-        .. "render_target_path: " .. render_target_path
+        .. "render_target_path: " .. render_target_path .. "\\n"
+        .. target_lines
 
       reaper.ShowMessageBox(summary, "Mensch Render", 0)
-      reaper.Undo_EndBlock("Mensch: load metadata + import MIDI + load VST + render WAV", -1)
+      reaper.Undo_EndBlock("Mensch: load metadata + import MIDI + render target chain", -1)
     end
 
-    run_after_seconds(CONFIG.preset_settle_seconds, continue_to_render)
+    local function render_next_target(target_position)
+      if target_position > #supported_render_targets then
+        clear_track_fx(track)
+        finish_and_report()
+        return
+      end
+
+      local active_target = supported_render_targets[target_position]
+
+      clear_track_fx(track)
+
+      local vst_fx_index, preset_applied, preset_used =
+        load_vst_on_track(track, active_target)
+
+      reaper.TrackList_AdjustWindows(false)
+      reaper.UpdateArrange()
+
+      local settle_seconds = tonumber(active_target.settle_seconds) or CONFIG.default_settle_seconds
+
+      run_after_seconds(settle_seconds, function()
+        local render_pattern =
+          build_render_pattern_for_target(base_render_pattern, active_target, target_position)
+
+        local rendered_wav_path =
+          render_selected_track_to_target(
+            track,
+            target_dir,
+            render_pattern,
+            render_start_time,
+            render_end_time
+          )
+
+        table.insert(rendered_wav_paths, rendered_wav_path)
+        table.insert(per_target_reports, {
+          source_index = active_target.index,
+          type = active_target.type,
+          name = active_target.name,
+          preset = active_target.preset,
+          settle_seconds = settle_seconds,
+          preset_applied = preset_applied,
+          preset_used = preset_used,
+          fx_index = vst_fx_index,
+          render_pattern = render_pattern,
+          rendered_wav_path = rendered_wav_path
+        })
+
+        clear_track_fx(track)
+        render_next_target(target_position + 1)
+      end)
+    end
+
+    render_next_target(1)
     """
   end
 
