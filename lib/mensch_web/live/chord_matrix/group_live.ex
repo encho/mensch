@@ -4081,7 +4081,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} midi_status={@midi_status} nav_active={:chord_matrix}>
-      <section class="mx-auto w-full max-w-7xl space-y-4">
+      <section class="w-full max-w-none space-y-4 px-2 sm:px-3 lg:px-4">
         <div class="flex w-full items-start gap-3">
           <div class="min-w-0 flex-1 space-y-2">
             <.form
@@ -4125,7 +4125,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
         <div :if={@group} class="space-y-4">
           <div class="space-y-4">
             <div class="flex flex-col gap-6 xl:flex-row">
-              <div class="flex flex-col gap-5 xl:basis-[calc(62%-0.75rem)] xl:max-w-[calc(62%-0.75rem)] xl:flex-none">
+              <div class="flex flex-col gap-5 xl:basis-[calc(72%-0.75rem)] xl:max-w-[calc(72%-0.75rem)] xl:flex-none">
                 <div class="order-2 space-y-3">
                   <div class="flex items-center gap-2">
                     <.heading3>
@@ -4321,8 +4321,8 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                       <% board = board_dimension_model(@matrices, @selected_matrix_id, @group) %>
                       <div
                         id="group-chord-matrix-board"
-                        class="inline-grid gap-1"
-                        style={"grid-template-columns: repeat(#{board.display_columns + 1}, minmax(0, 6rem));"}
+                        class="grid w-full gap-1"
+                        style={"grid-template-columns: repeat(#{board.display_columns + 1}, minmax(0, 1fr));"}
                       >
                         <div class="aspect-square w-full rounded-sm border border-zinc-800/60 bg-zinc-950/30">
                         </div>
@@ -4648,7 +4648,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                               <% else %>
                                 <div
                                   id={"group-pad-ghost-#{row}-#{col}"}
-                                  class="pointer-events-none relative aspect-square w-full overflow-hidden rounded-sm border border-rose-800/80 bg-rose-950/25 px-1.5 py-1"
+                                  class="pointer-events-none relative aspect-square w-full overflow-hidden rounded-sm border border-rose-800/80 bg-rose-950/25 px-1.5 py-1.5"
                                 >
                                   <span class="flex h-full w-full items-center justify-center font-mono text-[10px] text-rose-300/80 line-through">
                                     missing
@@ -4958,7 +4958,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
                 </div>
               </div>
 
-              <div class="flex flex-col gap-3 xl:basis-[calc(38%-0.75rem)] xl:max-w-[calc(38%-0.75rem)] xl:flex-none">
+              <div class="flex flex-col gap-3 xl:basis-[calc(28%-0.75rem)] xl:max-w-[calc(28%-0.75rem)] xl:flex-none">
                 <div class="order-2 space-y-2">
                   <div class="flex items-center gap-2">
                     <.heading3>
@@ -10513,7 +10513,7 @@ defmodule MenschWeb.ChordMatrix.GroupLive do
 
   defp pad_cell_classes(selected?, assigned?) do
     [
-      "relative aspect-square w-full overflow-hidden rounded-sm border px-1.5 py-1 text-left outline-none",
+      "relative aspect-square w-full overflow-hidden rounded-sm border px-1.5 py-1.5 text-left outline-none",
       "transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-out",
       "focus-visible:ring-2 focus-visible:ring-offset-0 focus-visible:[--tw-ring-color:var(--cm-pad-focus-ring)]",
       if(assigned?,
